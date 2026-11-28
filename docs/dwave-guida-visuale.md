@@ -27,7 +27,7 @@ Il **QUBO** è la funzione da minimizzare: premia i titoli di maggior peso MIS e
 
 ## 2. Perché un titolo può occupare più nodi?
 
-Tre titoli incompatibili a coppie formano questo **grafo logico**:
+**Grafo logico: triangolo**
 
 ```text
     A
@@ -35,29 +35,21 @@ Tre titoli incompatibili a coppie formano questo **grafo logico**:
   B---C
 ```
 
-Ogni lato del triangolo (A–B, A–C, B–C) indica che i due titoli collegati non possono essere selezionati insieme.
+**Grafo di destinazione: quadrato senza diagonali**
 
-Supponiamo che il grafo di destinazione sia invece un quadrato, senza diagonali. Il triangolo non si può disegnare su tre dei suoi nodi mantenendo tutti e tre i collegamenti. La soluzione è usare due nodi adiacenti per rappresentare il titolo A.
-
-```mermaid
-flowchart LR
-    subgraph LOG["Grafo logico: triangolo"]
-        A((A)) --- B((B))
-        B --- C((C))
-        C --- A
-    end
-    subgraph EMB["Grafo di destinazione: quadrato"]
-        A1((A1)) ---|chain_strength| A2((A2))
-        A2 ---|lambda_edge| CB((C))
-        CB ---|lambda_edge| BB((B))
-        BB ---|lambda_edge| A1
-    end
+```text
+  A1------A2
+   |      |
+   |      |
+   B------C
 ```
 
-**L'embedding** è la corrispondenza: A occupa la catena A1–A2, B e C occupano un nodo ciascuno. L'arco A–B è rappresentato da A1–B; l'arco A–C da A2–C; l'arco B–C resta diretto. Il quadrato è un esempio didattico, non una raffigurazione di Pegasus o Zephyr. Le etichette indicano il ruolo dei collegamenti, non i valori numerici programmati su una QPU.
+Ogni lato del triangolo (A–B, A–C, B–C) indica che i due titoli collegati non possono essere selezionati insieme. Il quadrato non offre tutti e tre i collegamenti usando solo tre nodi. Per conservarli, si usano due nodi adiacenti per rappresentare il titolo A.
 
-- **`chain_strength`** agisce *dentro* la catena: favorisce l'accordo tra le copie dello **stesso titolo**.
-- **`lambda_edge`** agisce *tra* titoli: penalizza la scelta contemporanea di **due titoli incompatibili**.
+**L'embedding** è la corrispondenza: A occupa la catena A1–A2, B e C occupano un nodo ciascuno. L'arco A–B è rappresentato da A1–B; l'arco A–C da A2–C; l'arco B–C resta diretto. Il quadrato è un esempio didattico, non una raffigurazione di Pegasus o Zephyr.
+
+- **`chain_strength`** agisce sul lato A1–A2: favorisce l'accordo tra le copie dello **stesso titolo**.
+- **`lambda_edge`** agisce sugli altri tre lati: penalizza la scelta contemporanea di **due titoli incompatibili**.
 
 Catene troppo deboli possono rompersi spesso. Nel simulatore, catene molto rigide possono invece ostacolare il passaggio da una scelta all'altra: aggiornare una sola copia può aumentare temporaneamente l'energia, anche quando cambiare l'intera catena sarebbe vantaggioso.
 
