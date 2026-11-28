@@ -2,8 +2,6 @@
 
 **Il QUBO dice che cosa ottimizzare. La topologia dice quali collegamenti si possono usare. L'embedding adatta il problema a quei collegamenti. Il campionatore cerca candidati.** Un embedding corretto non garantisce che il campionatore trovi un candidato valido.
 
-I diagrammi sono in Mermaid; le didascalie restano leggibili anche senza rendering.
-
 ## 1. Dove interviene D-Wave?
 
 ```mermaid
@@ -23,13 +21,23 @@ flowchart TD
 
 Nel **grafo logico**, un nodo è un titolo e un arco indica che due titoli non devono essere tenuti insieme nella fase di riduzione. La variabile binaria `δ_i` vale `1` se il titolo resta disponibile a SCIP e `0` altrimenti. Non è il peso del titolo nel portafoglio: quello è una variabile continua, `x_i`, che viene decisa dopo.
 
-Il **QUBO** è la funzione da minimizzare: premia i titoli di maggior peso MIS e aggiunge `lambda_edge` per ogni coppia incompatibile selezionata. Qui *energia* è il valore della funzione obiettivo. Un candidato con zero conflitti è un insieme indipendente valido; per essere ottimo deve anche avere il massimo peso totale. Il peso MIS e lo Sharpe finale misurano due cose diverse.
+Il **QUBO** è la funzione da minimizzare: premia i titoli di maggior peso MIS e aggiunge `lambda_edge` per ogni coppia incompatibile selezionata. Qui *energia* è il valore della funzione obiettivo. Un candidato con zero conflitti è un insieme indipendente valido; per essere ottimo deve anche avere il massimo peso totale. Il peso MIS e la funzione obiettivo finale misurano due cose diverse.
 
 **Pegasus** e **Zephyr** sono topologie, ossia schemi di collegamento tra qubit. Le QPU **Advantage** usano Pegasus; le **Advantage2** usano Zephyr. Nei test locali di QReduce, `pegasus_p16` e `zephyr_z12` sono grafi ideali: il campionatore è classico e non riproduce la fisica della QPU. Il ramo QPU nel diagramma è il percorso su hardware, non quello usato nei test. Una QPU reale può avere qubit o collegamenti non disponibili: un embedding locale va verificato sul suo grafo operativo prima di riusarlo.
 
 ## 2. Perché un titolo può occupare più nodi?
 
-Tre titoli incompatibili a coppie formano un triangolo. Supponiamo che il grafo di destinazione sia invece un quadrato, senza diagonali. Il triangolo non si può disegnare su tre dei suoi nodi mantenendo tutti e tre i collegamenti. La soluzione è usare due nodi adiacenti per rappresentare il titolo A.
+Tre titoli incompatibili a coppie formano questo **grafo logico**:
+
+```text
+    A
+   / \
+  B---C
+```
+
+Ogni lato del triangolo (A–B, A–C, B–C) indica che i due titoli collegati non possono essere selezionati insieme.
+
+Supponiamo che il grafo di destinazione sia invece un quadrato, senza diagonali. Il triangolo non si può disegnare su tre dei suoi nodi mantenendo tutti e tre i collegamenti. La soluzione è usare due nodi adiacenti per rappresentare il titolo A.
 
 ```mermaid
 flowchart LR
@@ -70,6 +78,8 @@ flowchart LR
 ```
 
 Il **decoding**, detto anche *unembedding*, ricava una decisione per titolo. Il voto di maggioranza risolve il disaccordo tra copie; non verifica gli archi di incompatibilità. La **validazione MIS** conta quei conflitti e può scartare il campione senza modificarlo. Il **repair**, invece, cambierebbe la selezione logica per cercare di eliminare i conflitti: non è stato usato nelle prove riportate qui.
+
+Il simulatore restituisce i campioni del modello embedded; è **qreduce** a eseguire il decoding tramite la libreria Ocean. Senza embedding, i campioni sono già espressi nelle variabili logiche e questo passaggio non serve.
 
 ## Scheda rapida dei parametri
 

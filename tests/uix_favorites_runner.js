@@ -56,7 +56,37 @@ function launch(store = new Map(), mode = "normal") {
     failWrites: () => { failWrites = true; } };
 }
 
+async function verifyLegacyChainStrength() {
+  const source = launch();
+  source.save("Preferito precedente");
+  const archive = JSON.parse(source.store.get(key));
+  delete archive.entries[0].fields.chainStrengthMode;
+  delete archive.entries[0].fields.misChainStrength;
+  source.dom.window.close();
+
+  // Both startup and import accept older archives without the chain-strength controls.
+  for (const imported of [false, true]) {
+    const app = launch(imported ? new Map() : new Map([[key, JSON.stringify(archive)]]));
+    if (imported) {
+      await app.importData(archive);
+      assert.match(app.$("favoritesMessage").textContent, /Importati 1 preferiti/);
+    }
+    assert.equal(app.$("importFavorites").disabled, false);
+    app.set("chainStrengthMode", "manual");
+    app.set("misChainStrength", "2");
+    app.select(archive.entries[0].name);
+    assert.equal(app.$("loadFavorite").disabled, false);
+    app.$("loadFavorite").click();
+    assert.equal(app.$("chainStrengthMode").value, "auto");
+    assert.equal(app.$("misChainStrength").value, "");
+    assert.doesNotMatch(app.$("cliPreview").textContent, /--mis-chain-strength/);
+    assert.deepEqual(app.errors, []);
+    app.dom.window.close();
+  }
+}
+
 async function main() {
+  if (family === "portfolio_mv" || family === "portfolio_sr") await verifyLegacyChainStrength();
   if (family === "portfolio_mv") {
     const preset = launch();
     for (const name of ["portfolio_500_classic", "portfolio_500_dwave"]) {
