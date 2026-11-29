@@ -65,6 +65,7 @@ def test_cli_risk_aversion_reaches_execution(monkeypatch, value):
     monkeypatch.setattr(sys, "argv", argv)
     assert cli.main() == 0
     assert seen[0]["risk_aversion"] == (1.0 if value is None else float(value))
+    assert seen[0]["command_line"] is None
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "-inf", "invalid"])

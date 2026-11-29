@@ -745,7 +745,7 @@ def main() -> int:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 
-    log_run_command(args.run_id)
+    command_line = log_run_command(args.run_id) if __name__ == "__main__" else None
 
     # Build generation policy
     generation_policy = default_generation_policy(
@@ -791,6 +791,7 @@ def main() -> int:
         upper_bound=args.upper_bound,
         min_selected_assets=args.min_selected_assets,
         max_selected_assets=args.max_selected_assets,
+        command_line=command_line,
     )
 
     print(run.run_directory)

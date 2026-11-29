@@ -17,7 +17,7 @@ from qreduce.artifacts.metadata import (
     utc_created_at,
 )
 from qreduce.domains import ReducibleProblemAdapter
-from qreduce.experiments.artifacts import ARTIFACT_SCHEMA_VERSION
+from qreduce.experiments.artifacts import ARTIFACT_SCHEMA_VERSION, COMMAND_LINE_FILENAME
 from qreduce.logging_context import logging_context
 from qreduce.models import ResolvedRunConfig
 from qreduce.pipeline import PipelineRunResult, run_pipeline
@@ -47,11 +47,13 @@ def run_experiment(
     classical_solver_registry: ClassicalSolverRegistry | None = None,
     output_root: str | Path = "outputs",
     experiment_metadata: Mapping[str, object] | None = None,
+    command_line: str | None = None,
 ) -> ExperimentRun:
     """Run QReduce once and persist a complete artifact directory for notebook loading.
 
     A normalized QReduce failure is still a completed experiment and is persisted.
     A serialization or publication error raises and leaves no final run directory.
+    If supplied, command_line is published as an optional text artifact.
 
     Behavior is determined by config.reduction.max_reduction_rounds:
     - 0: Classical-only baseline (no MIS, no reduction)
@@ -165,6 +167,7 @@ def run_experiment(
                     exported_file,
                     export_path,
                     is_external_export,
+                    command_line,
                 )
                 os.replace(temporary_root, destination)
             except Exception:
@@ -197,6 +200,7 @@ def _write_artifacts(
     exported: Path | None,
     export_path: Path | None,
     external_export: bool,
+    command_line: str | None,
 ) -> None:
     config = result.resolved_config.to_dict()
     problem_data = redact_metadata(to_primitive(problem))
@@ -230,6 +234,11 @@ def _write_artifacts(
     for filename, contents in files.items():
         _write_json(directory / filename, contents)
         content_hashes[filename] = sha256_hex(contents)
+
+    if command_line and command_line.strip():
+        command_bytes = (command_line + "\n").encode("utf-8")
+        (directory / COMMAND_LINE_FILENAME).write_bytes(command_bytes)
+        content_hashes[COMMAND_LINE_FILENAME] = sha256(command_bytes).hexdigest()
 
     model_export = None
     if exported is not None and export_path is not None:

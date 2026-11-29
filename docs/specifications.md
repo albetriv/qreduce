@@ -1296,7 +1296,13 @@ Per ogni run pubblicato dal runner interno, la struttura minima e`:
   canonical_mwis_problem.json       # presente se la compilation MIS e` disponibile
   run_result.json
   run_manifest.json
+  command_line.txt                  # opzionale, se il comando di avvio e` noto
 ```
+
+Quando disponibile, il comando di avvio viene salvato in `command_line.txt`
+come testo UTF-8 con quoting per shell POSIX. Il manifest ne registra l'hash
+SHA-256 dei byte. Senza un comando noto, il runner non crea il file e il
+loader non lo richiede.
 
 Il `run_id` identifica univocamente la directory entro `output_root`, anche
 tra esperimenti diversi; una directory gia` presente non deve essere sovrascritta.

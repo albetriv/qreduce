@@ -495,7 +495,7 @@ def main() -> int:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 
-    log_run_command(args.run_id)
+    command_line = log_run_command(args.run_id) if __name__ == "__main__" else None
 
     # Parse explicit tickers
     explicit_tickers = None
@@ -564,6 +564,7 @@ def main() -> int:
             output_root=args.output_root,
             selection_order=args.selection_order,
             random_seed=args.random_seed,
+            command_line=command_line,
         )
 
         print(run.run_directory)

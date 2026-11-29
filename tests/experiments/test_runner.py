@@ -175,6 +175,8 @@ def test_runner_persists_normalized_failure_for_notebook_analysis(
     assert run.result.run_result.run_status is RunStatus.FAILED
     assert run.run_directory == tmp_path / "run-001"
     loaded = load_experiment_run(run.run_directory)
+    assert not (run.run_directory / "command_line.txt").exists()
+    assert "command_line.txt" not in loaded.manifest["files"]
     assert loaded.manifest["experiment_id"] == "portfolio-reference"
     assert loaded.manifest["run_id"] == "run-001"
     assert loaded.result["run_result"]["run_status"] == "failed"

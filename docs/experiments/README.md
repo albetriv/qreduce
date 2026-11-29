@@ -50,9 +50,15 @@ Ogni run produce una directory `{output_root}/{run_id}/` contenente:
 | `problem.json`            | Problema serializzato                        | sempre        |
 | `experiment_metadata.json`| Metadati del run (timestamp, family, etc.)   | sempre        |
 | `run_manifest.json`       | Indice degli artifact con hash               | sempre        |
+| `command_line.txt`        | Comando di avvio del run                     | se disponibile |
 | `round_NN_result.json`    | Risultato di ogni round di riduzione         | se riduzione  |
 | `recovery_attempts.json`  | Tentativi di recovery eseguiti               | se recovery   |
 | `residual_model.lp`       | Export del modello residuo (interno)         | se prodotto   |
+
+Il comando è salvato come testo UTF-8 con quoting per shell POSIX e con il
+relativo hash nel manifest. Registra l'invocazione Python, senza includere le
+variabili d'ambiente. I run via API non includono il file, a meno che il
+chiamante non fornisca esplicitamente `command_line`.
 
 **Model export:**
 - **Interno** (default quando `--model-export` senza `--model-export-path`):

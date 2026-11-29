@@ -10,6 +10,7 @@ from pathlib import Path
 from qreduce.artifacts.metadata import sha256_hex
 
 ARTIFACT_SCHEMA_VERSION = "1.1"
+COMMAND_LINE_FILENAME = "command_line.txt"
 _SUPPORTED_SCHEMA_VERSIONS = frozenset({"1.0", "1.1"})
 _REQUIRED_ARTIFACT_FILES = (
     "config_used.json",
@@ -133,9 +134,17 @@ def load_experiment_run(run_directory: str | Path) -> ExperimentRunArtifacts:
     round_results, round_files = _load_round_results(directory, manifest)
     recovery_attempts, recovery_file = _load_recovery_attempts(directory, manifest)
 
-    # Build extra hashes for model export
-    model_export = manifest.get("model_export")
+    # Hash non-JSON artifacts as raw bytes.
     extra_hashes: dict[str, str] = {}
+    expected_hashes = manifest.get("files")
+    if isinstance(expected_hashes, dict) and COMMAND_LINE_FILENAME in expected_hashes:
+        try:
+            command_bytes = (directory / COMMAND_LINE_FILENAME).read_bytes()
+        except OSError as error:
+            raise ExperimentArtifactError(f"Cannot load artifact {COMMAND_LINE_FILENAME}.") from error
+        extra_hashes[COMMAND_LINE_FILENAME] = sha256(command_bytes).hexdigest()
+
+    model_export = manifest.get("model_export")
     if isinstance(model_export, dict) and model_export.get("external") is False:
         path = model_export.get("path")
         if not isinstance(path, str) or Path(path).suffix.lower() not in {".lp", ".mps"}:

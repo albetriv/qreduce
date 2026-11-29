@@ -250,11 +250,13 @@ def run_sharpe_portfolio_experiment(
     # Universe selection
     selection_order: str = "alphabetical",
     random_seed: int | None = None,
+    command_line: str | None = None,
 ) -> ExperimentRun:
     """Run a Sharpe portfolio experiment with QReduce.
 
     Args:
         run_id: Unique identifier for this run.
+        command_line: Optional invocation to persist alongside the run artifacts.
         csv_path: Path to S&P500 price CSV file.
         asset_count: Number of assets to select.
         explicit_tickers: Specific tickers to include.
@@ -400,6 +402,7 @@ def run_sharpe_portfolio_experiment(
         classical_solver_registry=builtin_classical_solver_registry(),
         output_root=output_root,
         experiment_metadata=metadata,
+        command_line=command_line,
     )
 
 

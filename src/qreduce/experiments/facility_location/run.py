@@ -50,6 +50,7 @@ def run(
     min_reduction_ratio=0.1,
     policy=None,
     model_export=False,
+    command_line: str | None = None,
 ):
     """Run a facility location experiment.
 
@@ -71,6 +72,7 @@ def run(
         min_reduction_ratio: Minimum reduction ratio.
         policy: Graph policy.
         model_export: Whether to export the residual model.
+        command_line: Optional invocation to persist alongside the run artifacts.
 
     Returns:
         ExperimentRun with the run directory and result.
@@ -136,6 +138,7 @@ def run(
         config,
         output_root=output_root,
         experiment_metadata=metadata,
+        command_line=command_line,
     )
 
 
@@ -204,7 +207,7 @@ def main():
         print(f"Error: {e}", file=sys.stderr)
         raise SystemExit(1) from None
 
-    log_run_command(args.run_id)
+    command_line = log_run_command(args.run_id) if __name__ == "__main__" else None
 
     policy = FacilityLocationGraphPolicy(
         args.alpha,
@@ -228,6 +231,7 @@ def main():
         recovery_attempts=args.recovery_attempts,
         min_reduction_ratio=args.min_reduction_ratio,
         model_export=args.model_export,
+        command_line=command_line,
         policy=policy,
     )
     print(result.run_directory)

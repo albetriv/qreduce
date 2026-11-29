@@ -1,4 +1,4 @@
-"""Integration tests for experiment CLI command logging."""
+"""Tests for experiment CLI command logging and persistence."""
 
 import os
 import shlex
@@ -8,6 +8,14 @@ from pathlib import Path
 
 import pytest
 import yaml
+
+from qreduce.experiments._cli_logging import log_run_command
+from qreduce.experiments.artifacts import ExperimentArtifactError, load_experiment_run
+
+
+def test_cli_command_unavailable(monkeypatch):
+    monkeypatch.delattr(sys, "orig_argv")
+    assert log_run_command("log-test") is None
 
 
 @pytest.mark.parametrize("experiment", ["portfolio_mv", "portfolio_sr", "facility_location.run"])
@@ -43,10 +51,21 @@ def test_experiment_cli_logs_python_invocation(tmp_path, monkeypatch, experiment
     result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
 
     assert result.returncode == 0, result.stderr
-    assert (output_root / "log-test" / "run_manifest.json").is_file()
+    run_directory = output_root / "log-test"
+    command_path = run_directory / "command_line.txt"
+    saved_command = command_path.read_text(encoding="utf-8")
+    assert saved_command == shlex.join(command) + "\n"
+    assert command_path.name in load_experiment_run(run_directory).manifest["files"]
     marker = "Experiment command line: "
     assert marker not in result.stderr
     log_lines = (tmp_path / "run.log").read_text(encoding="utf-8").splitlines()
     (line,) = [line for line in log_lines if marker in line]
     assert "[log-test:-:experiment_cli:-]" in line
     assert shlex.split(line.split(marker, 1)[1]) == command
+
+    command_path.write_text("different command\n", encoding="utf-8")
+    with pytest.raises(ExperimentArtifactError, match="Content hash mismatch.*command_line.txt"):
+        load_experiment_run(run_directory)
+    command_path.unlink()
+    with pytest.raises(ExperimentArtifactError, match="Cannot load artifact command_line.txt"):
+        load_experiment_run(run_directory)

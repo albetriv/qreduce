@@ -60,6 +60,7 @@ def run_portfolio_experiment(
     upper_bound: float = 0.7,
     min_selected_assets: int | None = None,
     max_selected_assets: int | None = None,
+    command_line: str | None = None,
 ) -> ExperimentRun:
     """Run and persist a synthetic portfolio experiment.
 
@@ -76,6 +77,7 @@ def run_portfolio_experiment(
 
     Args:
         run_id: Unique identifier for the run.
+        command_line: Optional invocation to persist alongside the run artifacts.
         output_root: Root directory for experiment artifacts.
         asset_count: Number of assets in the synthetic portfolio. Must be >= 6.
         risk_aversion: Risk aversion coefficient for the mean-variance objective.
@@ -190,4 +192,5 @@ def run_portfolio_experiment(
         config,
         output_root=output_root,
         experiment_metadata=experiment_metadata,
+        command_line=command_line,
     )
