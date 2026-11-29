@@ -2,7 +2,7 @@
 
 Le risposte in citazione sono pensate per essere dette a voce. Le note sotto le risposte servono per gli approfondimenti e distinguono i risultati documentati da ciò che resta da misurare.
 
-**Messaggio chiave:** il pilot deve verificare se conviene usare l’hardware quantistico per restringere il dominio, anziché per risolvere il modello completo. Non presuppone un vantaggio quantistico.
+**Messaggio chiave:** nel pilot il solve finale resta classico. Vogliamo misurare se usare una QPU per restringere il dominio aggiunge valore rispetto al solver sul modello completo e a una riduzione classica competitiva. Non presupponiamo un vantaggio quantistico.
 
 **Indice:** [Apertura](#apertura-partire-da-un-lavoro-di-intesa) · [Posizionamento](#posizionamento-e-alternative) · [Validazione](#validazione-ed-evidenze) · [Governance](#governance-e-operatività) · [Scheda tecnica](#scheda-tecnica-leap-cqm-qiskit-admm-e-qreduce) · [Pilot](#pilot-da-proporre) · [Riferimenti](#riferimenti-per-la-preparazione)
 
@@ -10,11 +10,11 @@ Le risposte in citazione sono pensate per essere dette a voce. Le note sotto le 
 
 > «Per scegliere il primo caso d’uso siamo partiti da un vostro lavoro, con altri coautori, sullo Sharpe ratio e sulla diversificazione: il paper di Mattesi et al. Nel paper, la QUBO rappresenta il problema finanziario, i pesi sono codificati in bit e la diversificazione settoriale entra nell’obiettivo. Con QReduce usiamo l’hardware quantistico per un compito diverso: generare candidati per restringere l’universo dei titoli. Il solver classico calcola poi i pesi continui con i vincoli del modello. Vogliamo misurare quando questa divisione del lavoro porta a una soluzione accettabile prima, o a una soluzione migliore entro la stessa scadenza.»
 
-`portfolio-sr` è **una variante ispirata al paper, non una replica**. L’impiego della QPU nella riduzione è lo scopo del progetto; i percorsi classici servono a misurarne il contributo.
+`portfolio-sr` è **una variante ispirata al paper, non una replica**.
 
 ## Posizionamento e alternative
 
-### 1. «Abbiamo già QRPO. Perché dovremmo fare un altro progetto?»
+### 1. «Abbiamo già il progetto Quantum Risk Portfolio Optimization. Perché dovremmo fare un altro progetto?»
 
 > «Non proporrei un secondo progetto generico sul portafoglio quantistico. QReduce testa un’ipotesi circoscritta: usare la QPU per decidere quali alternative lasciare al solver, senza trasferire alla QPU l’intera formulazione finanziaria. Se QRPO esplora già un’idea simile, confrontiamoci sullo stesso caso: non ha senso duplicare ciò che già funziona meglio.»
 
@@ -24,19 +24,19 @@ Le risposte in citazione sono pensate per essere dette a voce. Le note sotto le 
 
 > «Sì. Nel paper la diversificazione è una preferenza da bilanciare con lo Sharpe; nella demo QReduce, quando configurati, i limiti settoriali sono vincoli di ammissibilità. Anche la rappresentazione dei pesi è diversa. Non confronterei i valori delle due funzioni obiettivo come se fossero equivalenti. Concorderei prima il mandato, poi valuterei i portafogli con le stesse metriche, sugli stessi input, verificando gli stessi vincoli. Se una formulazione richiede un’approssimazione, la rendiamo esplicita.»
 
-### 3. «Lo Sharpe si ottimizza già classicamente. Perché usare una QPU?»
+### 3. «Se il classico è già competitivo, perché usare una QPU?»
 
 > «Sul caso continuo semplice l’obiezione è corretta: il paper stesso riconosce che lo Sharpe, da solo, può essere ottimizzato efficientemente con solver classici. Lo userei come controllo. Per il pilot sceglierei una variante con una decisione discreta rilevante, ad esempio un limite sul numero di posizioni, e un collo di bottiglia già misurato. Non basta aggiungere cardinalità: è il comportamento del solver sul problema completo a giustificare il test.»
 
-### 4. «Perché risolvere una MIS invece di usare la QPU sul problema originale?»
+**Evidenza esterna, non un risultato di QReduce.** Nel preprint di Stopfer e Wagner (v3, nei [riferimenti](#riferimenti-per-la-preparazione)), la programmazione intera mista certifica l’ottimo nell’ordine dei secondi su 270 istanze di una variante che minimizza la varianza, fino a 1.000 titoli. Nei confronti quantistici, limitati a istanze fino a 30 titoli, un’euristica di dominio ottiene una qualità migliore a parità di tempo. È una ragione per usare baseline classiche forti, non per concludere che il classico vinca su ogni problema o sui nostri residui.
 
-> «È un confronto giusto. Se il modello completo si rappresenta bene sulla macchina e dà risultati migliori entro lo stesso budget, non ha senso aggiungere la MIS. La nostra ipotesi è diversa: nel portafoglio, chiediamo alla QPU di suggerire quali titoli lasciare disponibili, non quali comprare. Il solver classico decide poi quali comprare e con quali pesi, senza discretizzare i pesi per la QPU. Ha senso solo se questa divisione del lavoro dà un risultato ammissibile migliore a parità di budget, o raggiunge prima la qualità richiesta.»
+### 4. «La QPU potrebbe risolvere anche il problema finale, intero o ridotto?»
 
-**Perché può convenire.** La MIS pesata (MWIS) è un problema ausiliario su grafo, non una riformulazione equivalente. Su un annealer che accetta QUBO, codificare direttamente il portafoglio può richiedere di discretizzare i pesi, tradurre i vincoli in penalità e introdurre variabili ausiliarie. L’*embedding*, cioè il mapping sulla topologia del dispositivo, può richiedere più qubit fisici per una variabile logica. Un grafo ausiliario favorevole può semplificare il mapping; un grafo denso può invece annullare il beneficio.
+> «In linea di principio sì, ma oggi QReduce risolve il residuo con SCIP o CPLEX. Nel portafoglio la QPU può suggerire quali titoli lasciare disponibili; il solver classico sceglie quali comprare e con quali pesi, senza discretizzarli. Una QPU nel solve finale sarebbe un’estensione da valutare, non un semplice cambio di solver.»
 
-**Dove l’obiezione coglie nel segno.** La riduzione aggiunge costi e può escludere decisioni necessarie per raggiungere l’ottimo originale, anche se MWIS e residuo sono risolti esattamente. Se la riduzione classica ottiene risultati altrettanto buoni con meno tempo o costo, non abbiamo evidenza di un beneficio della QPU.
+**Codifica e mapping.** La QUBO della MIS pesata (MWIS) è ausiliaria: non descrive l’obiettivo e i vincoli del solve finale. Per eseguire direttamente su un annealer il modello intero o il residuo serve una codifica compatibile, che per il portafoglio può richiedere di discretizzare i pesi, trasformare vincoli in penalità e introdurre variabili ausiliarie. Nell’[*embedding* D-Wave](https://docs.dwavequantum.com/en/latest/quantum_research/embedding_intro.html), una variabile logica può richiedere una catena di qubit fisici: ridurre il numero di decisioni non basta a garantire che il modello entri sul dispositivo. Contano anche le interazioni dopo la codifica. In ogni caso, la soluzione va verificata sul problema originale.
 
-**Come rispondere con i dati.** Nel [pilot](#pilot-da-proporre) confrontare, dove praticabile, la soluzione quantistica diretta con la MWIS su QPU e con i riferimenti classici. Se la formulazione diretta non entra sull’hardware, documentare quale formulazione e quale dispositivo sono stati provati: è un limite di quella configurazione, non una prova di vantaggio quantistico. La domanda su Leap è distinta: lì si consegna il modello completo a un *servizio ibrido*, non direttamente alla QPU.
+**Primo test di fattibilità.** Se si vuole esplorare l’estensione, partire da un residuo binario con interazioni sparse, non dai portafogli con pesi continui. Un modello che entra sulla QPU è un risultato di fattibilità, non di prestazioni. Il [pilot](#pilot-da-proporre) distingue i due risultati.
 
 ### 5. «Perché non usare direttamente `LeapHybridCQMSampler`?»
 
@@ -50,9 +50,11 @@ Se il solver effettivo non accetta la varianza quadratica nei pesi continui, dic
 
 > «Con ADMM il blocco binario propone quali titoli selezionare e il solve continuo dà un riscontro: al giro successivo le scelte binarie possono cambiare. Con QReduce la QPU propone invece quali titoli lasciare disponibili. Il solver classico sceglie, tra quelli rimasti, quali comprare e con quali pesi. La differenza non è se ci sono più round, ma che cosa rappresenta il risultato della QPU: una proposta di selezione in ADMM, un insieme di candidati alla riduzione in QReduce.»
 
-### 7. «Perché non lasciare fare tutto al nostro solver e al suo presolve?»
+### 7. «Che cosa aggiunge QReduce rispetto al presolve o alla roof duality?»
 
-> «Il vostro solver sul modello completo, ben configurato, è il primo riferimento. QReduce non è semplicemente un altro presolve: può fissare scelte in modo euristico e quindi escludere soluzioni valide. Questo rischio ha senso solo se il beneficio è misurabile. Se il vostro solver trova già una soluzione adeguata entro la scadenza, non partirei da quell’istanza.»
+> «Il vostro solver sul modello completo, con il suo presolve, è il primo riferimento. QReduce può usare informazioni di dominio, per esempio la correlazione fra titoli, per scegliere quali decisioni lasciare libere. È una leva in più, non una prova di superiorità: un fixing euristico può escludere la soluzione migliore. Se il vostro solver trova già una soluzione adeguata entro la scadenza, non partirei da quell’istanza.»
+
+**Garanzie diverse, metodi combinabili.** La [*roof duality* di D-Wave](https://docs.dwavequantum.com/en/latest/ocean/api_ref_preprocessing/api_ref.html#roof-duality) opera sulla formulazione binaria quadratica (BQM). In modalità `strict=True` fissa solo valori comuni a tutti i suoi ottimi; con `strict=False` può fissare altri valori compatibili con almeno un ottimo. La garanzia riguarda la BQM di partenza, non il modello di dominio se la codifica è approssimata. Se il residuo si presta a una BQM, si può applicare la *roof duality* dopo QReduce, prima del solve: non recupera però le decisioni già escluse. Dove il modello completo è codificabile in una BQM confrontabile, testare anche la *roof duality* senza QReduce.
 
 ## Validazione ed evidenze
 
@@ -70,7 +72,7 @@ Se il solver effettivo non accetta la varianza quadratica nei pesi continui, dic
 
 > «Il post-check verifica i vincoli sul modello originale; non vede le allocazioni migliori che abbiamo escluso. Un ottimo sul residuo non certifica l’ottimo globale, e un residuo infattibile non dimostra che lo sia il problema originale. In alcuni casi configurati possiamo ampliare il dominio nello stesso round; non c’è rollback automatico dei round precedenti né fallback silenzioso. Nel pilot manterrei indipendente il processo corrente della banca.»
 
-**Come riportare il gap.** Usare un ottimo o un bound valido sul problema completo dove disponibile; altrimenti parlare di scostamento dalla migliore soluzione nota, non di gap certificato.
+**Come leggere gli esiti.** Usare un ottimo o un bound valido sul problema completo dove disponibile; altrimenti parlare di scostamento dalla migliore soluzione nota, non di gap certificato. In un eventuale test con QPU finale, non trovare campioni ammissibili non equivale a dimostrare che il residuo sia infattibile.
 
 ### 11. «Che cosa avete già dimostrato, e a quale scala?»
 
@@ -119,24 +121,25 @@ Se il solver effettivo non accetta la varianza quadratica nei pesi continui, dic
 ## Pilot da proporre
 
 1. **Scegliere un caso e concordare le soglie.** Chiedere a Intesa una famiglia di istanze in cui il metodo corrente fatica a raggiungere la qualità richiesta entro la scadenza. Definire prima vincoli, tolleranza sulla qualità, tempo e costo massimi. Calibrare su un insieme e congelare la policy prima delle istanze di verifica.
-2. **Confrontare i percorsi sulle stesse istanze.** I primi tre sono il nucleo del pilot; il quarto risponde all’obiezione sulla soluzione diretta.
+2. **Confrontare i percorsi sulle stesse istanze.** I primi tre sono il nucleo del pilot e mantengono il solve finale classico; la soluzione diretta su QPU è un confronto facoltativo.
 
    - **Solver classico sul modello completo:** riferimento del processo corrente.
    - **QReduce con MWIS classica competitiva:** verifica se la riduzione è utile anche senza QPU.
    - **QReduce con MWIS su QPU reale:** a parità di grafo, regole di correzione e solver residuo, misura il contributo dell’hardware.
-   - **Soluzione diretta del modello completo su QPU, dove praticabile:** usare una formulazione competitiva e dichiarare discretizzazione, penalità e altre approssimazioni. A risorse quantistiche comparabili, verifica se conviene usare la QPU per ridurre o per risolvere. Se non è praticabile, documentare il motivo e lasciare aperta la domanda.
+   - **Soluzione diretta del modello completo su QPU, dove praticabile:** usare una formulazione competitiva e dichiarare discretizzazione, penalità e altre approssimazioni. Se il mapping non riesce, documentare formulazione e dispositivo: non è un confronto di prestazioni.
 
    Come confronti aggiuntivi, considerare il metodo del paper o di Intesa se confrontabile, Leap se compatibile e autorizzato, e Qiskit ADMM se il modello si presta alla decomposizione. Per ADMM, distinguere le prove classiche, simulate e su hardware reale; quando osservabile, riportare il numero di chiamate alla QPU.
 
 3. **Valutare tutti sul mandato originale.** Verificare fattibilità e ricalcolare l’obiettivo originale. Misurare **tempo e costo per raggiungere una qualità concordata**, oppure **qualità a parità di budget**. Contare, dove applicabili, costruzione del grafo, conversioni, mapping, coda, campionamento, correzione dei candidati, solve residuo e verifica finale. Riportare anche timeout e run senza soluzione utilizzabile; ripetere i run stocastici. Le variabili eliminate aiutano a spiegare il risultato, ma non misurano da sole un’accelerazione.
 
-4. **Decidere sulla base dei risultati.** Proseguire con la MWIS su QPU se migliora in modo ripetibile rispetto alla riduzione classica e il flusso è competitivo rispetto al solver completo. Se la soluzione quantistica diretta risulta preferibile, non difendere la riduzione per principio. Se solo la riduzione classica aiuta, presentarlo come un risultato sulla riduzione, non sull’hardware quantistico.
+4. **Decidere sulla base dei risultati.** Proseguire con la MWIS su QPU se migliora in modo ripetibile rispetto alla riduzione classica e il flusso è competitivo rispetto al solver completo. Se solo la riduzione classica aiuta, attribuire il beneficio alla riduzione, non all’hardware. Per valutare una QPU nel solve finale, confrontarla con il solver classico sullo **stesso residuo**, riusando gli stessi fixing. Investire nell’estensione se il beneficio a qualità, tempo e costo concordati è ripetibile: una maggiore disponibilità di hardware, da sola, non è un criterio sufficiente.
 
 **Domanda di chiusura:** «Tra le istanze che avete già studiato, ce n’è una in cui qualità e tempo sono ancora in tensione? Possiamo usare il vostro mandato per misurare se affidare alla QPU la riduzione del dominio aggiunge valore?»
 
 ## Riferimenti per la preparazione
 
 - Mattesi et al., *Diversifying Investments and Maximizing Sharpe Ratio: A Novel Quadratic Unconstrained Binary Optimization Formulation*, *Quantum Reports*, 2024: [preprint arXiv:2302.12291](https://arxiv.org/abs/2302.12291), [articolo pubblicato](https://doi.org/10.3390/quantum6020018).
+- Stopfer e Wagner, *Quantum Portfolio Optimization: An Extensive Benchmark*, [preprint arXiv:2509.17876v3, 7 ottobre 2026](https://arxiv.org/abs/2509.17876v3).
 - Intesa Sanpaolo Innovation Center: [comunicazione pubblica che menziona il progetto QRPO](https://www.intesasanpaoloinnovationcenter.com/it/news-ed-eventi/news/2026/02/what-if-quantum-computing/).
 - D-Wave: [proprietà del solver CQM](https://docs.dwavequantum.com/en/latest/industrial_optimization/solver_cqm_properties.html), [API `sample_cqm`](https://docs.dwavequantum.com/en/latest/ocean/api_ref_system/generated/dwave.system.samplers.LeapHybridCQMSampler.sample_cqm.html).
 - Qiskit Optimization: [API `ADMMOptimizer`](https://qiskit-community.github.io/qiskit-optimization/stubs/qiskit_optimization.algorithms.ADMMOptimizer.html) e [codice sorgente](https://qiskit-community.github.io/qiskit-optimization/_modules/qiskit_optimization/algorithms/admm_optimizer.html); IBM Quantum: [tutorial su QAOA](https://quantum.cloud.ibm.com/docs/en/tutorials/quantum-approximate-optimization-algorithm).
