@@ -13,8 +13,14 @@ detuning per atomo, combinando il canale globale con una mappa DMM quando i
 valori differiscono. I backend usano scala 2 e ampiezza 3; l'ampiezza finale è
 zero. Pulser verifica i limiti del dispositivo; il compilatore controlla anche
 sincronizzazione, durata e precisione effettivamente programmata della mappa.
-Una precisione insufficiente o una sequenza non valida causa il rifiuto, senza
-saturazione o fallback a una sequenza non pesata.
+La rampa DMM parte da zero se valida. Altrimenti, per rispettare il detuning
+medio minimo, il compilatore può adattarne soltanto il valore iniziale, senza
+modificare il detuning finale. Se la rampa non rispetta i limiti per sito o
+totali, la compilazione fallisce. Al controllo del detuning finale si aggiunge
+solo il margine dovuto all'arrotondamento dei pesi della mappa in Pulser; la
+verifica di fedeltà usa i detuning effettivamente programmati e mantiene la
+propria tolleranza invariata. Non si applicano saturazioni né fallback a
+sequenze non pesate.
 
 La verifica esatta enumera tutti gli stati binari fino a 12 nodi e confronta
 la QUBO con l'energia diagonale finale, includendo le interazioni fisiche di
