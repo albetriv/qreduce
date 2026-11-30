@@ -1,0 +1,437 @@
+"""Convert representable experiment commands to QReduce UI favorite archives.
+
+This module does not execute the supplied command. Unsupported options are rejected
+rather than silently discarded. The UI owns the favorite archive schema.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shlex
+from pathlib import Path
+
+_COMMON = {
+    "run-id": "runId",
+    "output-root": "outputRoot",
+    "log-config": "logConfig",
+    "classical-time-limit-seconds": "classicalTimeLimit",
+    "model-export": "modelExport",
+    "ibm-shots": "ibmShots",
+    "ibm-seed": "ibmSeed",
+}
+_PORTFOLIO = {
+    "asset-count": "assetCount",
+    "lower-bound": "lowerBound",
+    "upper-bound": "upperBound",
+    "min-selected-assets": "minSelectedAssets",
+    "max-reduction-rounds": "maxRounds",
+    "correlation-threshold": "correlationThreshold",
+    "candidate-domain-min-items": "minItems",
+    "candidate-domain-max-items": "maxItems",
+    "target-binary-variables": "targetBinary",
+    "min-reduction-ratio": "minReductionRatio",
+    "num-source-mis-candidates": "numSourceMisCandidates",
+    "mis-solver-id": "misSolver",
+    "classical-solver-id": "classicalSolver",
+    "mis-embedding-profile": "embeddingProfile",
+    "mis-chain-strength": "misChainStrength",
+    "pasqal-shots": "pasqalShots",
+    "model-export-path": "modelExportPath",
+}
+_MV = {
+    "risk-aversion": "riskAversion",
+    "generation-seed": "generationSeed",
+    "observation-count": "observationCount",
+    "max-selected-assets": "maxSelectedAssets",
+    "max-end-to-end-runtime-seconds": "endToEndBudget",
+    "graph-edge-mode": "edgeMode",
+    "near-duplicate-max-relative-return-difference": "returnDifference",
+    "near-duplicate-max-relative-variance-difference": "varianceDifference",
+    "recovery-policy-on-domain-too-small": "domainRecovery",
+    "recovery-policy-on-infeasible": "infeasibleRecovery",
+    "max-recovery-attempts": "recoveryAttempts",
+    "mis-num-reads": "numReads",
+    "mis-num-sweeps": "numSweeps",
+    "ibm-device": "ibmDevice",
+    "ibm-wait-timeout-seconds": "ibmWaitTimeout",
+}
+_SR = {
+    "csv-path": "csvPath",
+    "explicit-tickers": "explicitTickers",
+    "start-date": "startDate",
+    "end-date": "endDate",
+    "return-convention": "returnConvention",
+    "annualization-factor": "annualizationFactor",
+    "selection-order": "selectionOrder",
+    "random-seed": "randomSeed",
+    "max-selected-assets": "maxPositions",
+    "sector-min": "sectorMin",
+    "sector-max": "sectorMax",
+    "edge-mode": "edgeMode",
+    "near-duplicate-max-return-diff": "returnDiff",
+    "near-duplicate-max-variance-diff": "varianceDiff",
+    "max-end-to-end-runtime-seconds": "maxRuntime",
+    "recovery-policy-on-domain-too-small": "recoveryDomainTooSmall",
+    "recovery-policy-on-infeasible": "recoveryInfeasible",
+    "max-recovery-attempts": "maxRecovery",
+    "mis-num-reads": "misNumReads",
+    "mis-num-sweeps": "misNumSweeps",
+    "classical-time-limit-seconds": "classicalTimeout",
+}
+_FACILITY = {
+    "rounds": "rounds",
+    "solver": "solver",
+    "mis-solver": "misSolver",
+    "seed": "seed",
+    "budget": "budget",
+    "cap": "cap",
+    "protect-all": "protectAll",
+    "recovery-attempts": "recoveryAttempts",
+    "min-reduction-ratio": "minReductionRatio",
+    "alpha": "alpha",
+    "epsilon": "epsilon",
+    "profile-fraction": "profileFraction",
+    "overlap-threshold": "overlapThreshold",
+    "capacity-difference": "capacityDifference",
+}
+
+# Initial values of all favorite fields, including inactive controls.
+_DEFAULTS = {
+    "portfolio_mv": {
+        "runId": "ui_portfolio_001",
+        "outputRoot": "outputs/portfolio_mv",
+        "logConfig": "",
+        "assetCount": "30",
+        "riskAversion": "1.0",
+        "generationSeed": "42",
+        "observationCount": "",
+        "lowerBound": "0.0",
+        "upperBound": "0.7",
+        "minSelectedAssets": "",
+        "maxSelectedAssets": "",
+        "maxRounds": "1",
+        "edgeMode": "near_duplicate",
+        "correlationThreshold": "0.90",
+        "returnDifference": "0.10",
+        "varianceDifference": "0.10",
+        "minItems": "",
+        "maxItems": "",
+        "targetBinary": "",
+        "minReductionRatio": "",
+        "numSourceMisCandidates": "",
+        "endToEndBudget": "",
+        "domainRecovery": "fail",
+        "infeasibleRecovery": "fail",
+        "recoveryAttempts": "",
+        "misSolver": "local_greedy",
+        "classicalSolver": "scip",
+        "classicalTimeLimit": "",
+        "numReads": "",
+        "numSweeps": "",
+        "embeddingProfile": "none",
+        "chainStrengthMode": "auto",
+        "misChainStrength": "",
+        "pasqalShots": "",
+        "ibmShots": "",
+        "ibmSeed": "",
+        "ibmDevice": "",
+        "ibmWaitTimeout": "",
+        "modelExport": False,
+        "modelExportPath": "",
+    },
+    "portfolio_sr": {
+        "runId": "sr_001",
+        "outputRoot": "outputs/portfolio_sr",
+        "logConfig": "",
+        "csvPath": "data/yahoo/SP500.csv",
+        "selectionMode": "count",
+        "assetCount": "50",
+        "explicitTickers": "",
+        "startDate": "",
+        "endDate": "",
+        "returnConvention": "log",
+        "annualizationFactor": "252",
+        "selectionOrder": "alphabetical",
+        "randomSeed": "",
+        "lowerBound": "0.0",
+        "upperBound": "1.0",
+        "minSelectedAssets": "",
+        "maxPositions": "",
+        "riskFreeRate": "0.0",
+        "sectorMin": "",
+        "sectorMax": "",
+        "maxRounds": "1",
+        "edgeMode": "near_duplicate",
+        "correlationThreshold": "0.80",
+        "returnDiff": "0.15",
+        "varianceDiff": "0.15",
+        "minItems": "",
+        "maxItems": "",
+        "maxRuntime": "120",
+        "targetBinary": "",
+        "minReductionRatio": "",
+        "numSourceMisCandidates": "",
+        "recoveryDomainTooSmall": "fail",
+        "recoveryInfeasible": "fail",
+        "maxRecovery": "0",
+        "misSolver": "local_greedy",
+        "classicalSolver": "scip",
+        "classicalTimeout": "60",
+        "misNumReads": "",
+        "misNumSweeps": "",
+        "embeddingProfile": "",
+        "chainStrengthMode": "auto",
+        "misChainStrength": "",
+        "pasqalShots": "100",
+        "ibmShots": "",
+        "ibmSeed": "",
+        "modelExport": False,
+        "modelExportPath": "",
+    },
+    "facility_location": {
+        "instancePath": "data/benchmarks/or_library/capacitated_facility_location/cap41.txt",
+        "runId": "cap41_001",
+        "outputRoot": "outputs/facility_location",
+        "logConfig": "",
+        "rounds": "0",
+        "alpha": "0.5",
+        "epsilon": "0.01",
+        "profileFraction": "0.5",
+        "overlapThreshold": "0.5",
+        "capacityDifference": "0.25",
+        "cap": "",
+        "minReductionRatio": "0.1",
+        "recoveryAttempts": "0",
+        "budget": "",
+        "classicalTimeLimit": "",
+        "seed": "7",
+        "protectAll": False,
+        "solver": "scip",
+        "misSolver": "local_greedy",
+        "ibmShots": "",
+        "ibmSeed": "",
+        "modelExport": False,
+    },
+}
+_MODULES = {
+    "qreduce.experiments.portfolio_mv": "portfolio_mv",
+    "qreduce.experiments.portfolio_sr": "portfolio_sr",
+    "qreduce.experiments.facility_location.run": "facility_location",
+}
+
+_SELECTS = {
+    "edgeMode": {"near_duplicate", "correlation_only"},
+    "domainRecovery": {"fail", "retry_with_larger_domain"},
+    "infeasibleRecovery": {"fail", "retry_with_larger_domain"},
+    "recoveryDomainTooSmall": {"fail", "retry_with_larger_domain"},
+    "recoveryInfeasible": {"fail", "retry_with_larger_domain"},
+    "classicalSolver": {"scip", "cplex"},
+    "solver": {"scip", "cplex"},
+    "returnConvention": {"log", "simple"},
+    "selectionOrder": {"alphabetical", "sharpe_descending", "random"},
+    "embeddingProfile": {"", "none", "pegasus_p16", "zephyr_z12"},
+}
+_SOLVERS = {
+    "portfolio_mv": {
+        "local_greedy",
+        "dwave_simulated_annealing",
+        "pasqal_local",
+        "pasqal_cloud_emulator",
+        "ibm_local_simulator",
+        "ibm_cloud_qpu",
+    },
+    "portfolio_sr": {
+        "local_greedy",
+        "dwave_simulated_annealing",
+        "pasqal_local",
+        "ibm_local_simulator",
+    },
+    "facility_location": {
+        "local_greedy",
+        "dwave_simulated_annealing",
+        "ibm_local_simulator",
+    },
+}
+
+
+def favorite_from_command(command: str, name: str | None = None) -> dict:
+    """Return an importable single-entry archive for a supported shell command.
+
+    Only literal POSIX shell words are accepted; shell expansion is not performed.
+    """
+    words = shlex.split(command, comments=False, posix=True)
+    if words[:2] == ["poetry", "run"]:
+        words = words[2:]
+    if (
+        len(words) < 3
+        or not re.fullmatch(r"python(?:3(?:\.\d+)?)?", Path(words[0]).name)
+        or words[1] != "-m"
+        or words[2] not in _MODULES
+    ):
+        raise ValueError("Expected a supported python -m experiment command")
+    family = _MODULES[words[2]]
+    fields = _DEFAULTS[family].copy()
+    mapping = dict(_COMMON)
+    mapping.update(_FACILITY if family == "facility_location" else _PORTFOLIO)
+    if family != "facility_location":
+        mapping.update(_MV if family == "portfolio_mv" else _SR)
+    words = words[3:]
+    if family == "facility_location":
+        if not words or words[0].startswith("-"):
+            raise ValueError("Facility command requires an instance path")
+        fields["instancePath"] = words.pop(0)
+    seen = set()
+    while words:
+        token = words.pop(0)
+        if not token.startswith("--"):
+            raise ValueError(f"Unexpected argument: {token}")
+        flag, separator, value = token[2:].partition("=")
+        if flag in seen:
+            raise ValueError(f"Duplicate option: --{flag}")
+        seen.add(flag)
+        if flag == "pasqal-emulator-service" and family == "portfolio_mv":
+            target = None
+        elif flag in mapping:
+            target = mapping[flag]
+        else:
+            raise ValueError(f"Option not supported by the UI: --{flag}")
+        if target in {"modelExport", "protectAll"}:
+            if separator:
+                raise ValueError(f"Flag takes no value: --{flag}")
+            fields[target] = True
+            continue
+        if not separator:
+            if not words or words[0].startswith("--"):
+                raise ValueError(f"Missing value for --{flag}")
+            value = words.pop(0)
+        if not value:
+            raise ValueError(f"Empty value for --{flag}")
+        if target is None:
+            if value != "emu_free":
+                raise ValueError("UI only supports the emu_free Pasqal service")
+        else:
+            fields[target] = value
+    if "run-id" not in seen or not fields["runId"].strip():
+        raise ValueError("A non-empty --run-id is required")
+    if "explicit-tickers" in seen:
+        if seen & {"asset-count", "selection-order", "random-seed"}:
+            raise ValueError(
+                "Explicit tickers cannot be combined with count selection options"
+            )
+        fields["selectionMode"] = "explicit"
+    if "mis-chain-strength" in seen:
+        fields["chainStrengthMode"] = "manual"
+    for field, choices in _SELECTS.items():
+        if field in fields and fields[field] not in choices:
+            raise ValueError(f"Unsupported {field}: {fields[field]}")
+    if fields["misSolver"] not in _SOLVERS[family]:
+        raise ValueError(f"Unsupported misSolver: {fields['misSolver']}")
+    if family == "portfolio_sr" and fields["embeddingProfile"] == "none":
+        raise ValueError("The SR UI represents no embedding as an empty value")
+    if (
+        "pasqal-emulator-service" in seen
+        and fields["misSolver"] != "pasqal_cloud_emulator"
+    ):
+        raise ValueError("Pasqal emulator service requires the cloud solver")
+    solver = fields["misSolver"]
+    dwave_options = {
+        "mis-num-reads",
+        "mis-num-sweeps",
+        "mis-embedding-profile",
+        "mis-chain-strength",
+    }
+    if seen & dwave_options and solver != "dwave_simulated_annealing":
+        raise ValueError("D-Wave options require the D-Wave solver")
+    if "mis-chain-strength" in seen and fields["embeddingProfile"] not in {
+        "pegasus_p16",
+        "zephyr_z12",
+    }:
+        raise ValueError("Manual chain strength requires an embedding profile")
+    if "pasqal-shots" in seen and solver not in {
+        "pasqal_local",
+        "pasqal_cloud_emulator",
+    }:
+        raise ValueError("Pasqal shots require a Pasqal solver")
+    if seen & {"ibm-shots", "ibm-seed", "ibm-device", "ibm-wait-timeout-seconds"}:
+        if solver not in {"ibm_local_simulator", "ibm_cloud_qpu"}:
+            raise ValueError("IBM options require an IBM solver")
+        if ("ibm-seed" in seen and solver != "ibm_local_simulator") or (
+            seen & {"ibm-device", "ibm-wait-timeout-seconds"}
+            and solver != "ibm_cloud_qpu"
+        ):
+            raise ValueError("IBM options do not match the selected solver")
+    if solver == "ibm_cloud_qpu" and not fields["ibmDevice"].strip():
+        raise ValueError("IBM cloud solver requires --ibm-device")
+    if family != "facility_location" and fields["maxRounds"] in {"0", "0.0"}:
+        reduction_flags = dwave_options | {
+            "mis-solver-id",
+            "pasqal-shots",
+            "pasqal-emulator-service",
+            "ibm-shots",
+            "ibm-seed",
+            "ibm-device",
+            "ibm-wait-timeout-seconds",
+            "graph-edge-mode",
+            "edge-mode",
+            "correlation-threshold",
+            "near-duplicate-max-relative-return-difference",
+            "near-duplicate-max-relative-variance-difference",
+            "near-duplicate-max-return-diff",
+            "near-duplicate-max-variance-diff",
+            "candidate-domain-min-items",
+            "candidate-domain-max-items",
+            "target-binary-variables",
+            "min-reduction-ratio",
+            "num-source-mis-candidates",
+            "recovery-policy-on-domain-too-small",
+            "recovery-policy-on-infeasible",
+            "max-recovery-attempts",
+        }
+        if seen & reduction_flags:
+            raise ValueError(
+                "Reduction options cannot be restored when reduction is disabled"
+            )
+    name = fields["runId"] if name is None else name
+    if not name.strip() or len(name.encode("utf-16-le")) // 2 > 160:
+        raise ValueError("Favorite name must contain 1 to 160 characters")
+    return {
+        "application": "qreduce-uix-favorites",
+        "version": 1,
+        "family": family,
+        "entries": [
+            {
+                "name": name.strip(),
+                "format": "multiline" if "\n" in command else "inline",
+                "command": command,
+                "fields": dict(sorted(fields.items())),
+            }
+        ],
+    }
+
+
+def main() -> None:
+    """Write a favorites archive to a file or standard output."""
+    parser = argparse.ArgumentParser(
+        description="Convert a CLI command to a UI favorites JSON archive"
+    )
+    parser.add_argument("command", help="Quoted experiment command (not executed)")
+    parser.add_argument("--name", help="Favorite name; defaults to run ID")
+    parser.add_argument(
+        "-o", "--output", type=Path, help="Output JSON file; default is stdout"
+    )
+    args = parser.parse_args()
+    try:
+        archive = favorite_from_command(args.command, args.name)
+        text = json.dumps(archive, ensure_ascii=False, indent=2) + "\n"
+        if args.output:
+            args.output.write_text(text, encoding="utf-8")
+        else:
+            print(text, end="")
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

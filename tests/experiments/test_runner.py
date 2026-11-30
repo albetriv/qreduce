@@ -844,3 +844,33 @@ def test_classical_only_baseline_persists_correct_artifacts(tmp_path):
     # All items should be retained
     retained = loaded.fixing_manifest.get("retained_item_ids", [])
     assert len(retained) == 3  # 3 assets in _problem()
+
+
+def test_runner_favorite_publication_and_integrity(tmp_path):
+    run = run_experiment(
+        "portfolio-reference", _problem(),
+        MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")),
+        _config("favorite-run"), output_root=tmp_path,
+        command_line="/opt/venv/bin/python3.12 -m qreduce.experiments.portfolio_mv --run-id favorite-run",
+    )
+    path = run.run_directory / "ui_favorite.json"
+    assert path.is_file()
+    assert path.name in load_experiment_run(run.run_directory).manifest["files"]
+    path.write_text('{"changed": true}', encoding="utf-8")
+    with pytest.raises(ExperimentArtifactError, match="Content hash mismatch.*ui_favorite.json"):
+        load_experiment_run(run.run_directory)
+    path.unlink()
+    with pytest.raises(ExperimentArtifactError):
+        load_experiment_run(run.run_directory)
+
+
+def test_runner_unrepresentable_favorite_warns(tmp_path, caplog):
+    run = run_experiment(
+        "portfolio-reference", _problem(),
+        MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")),
+        _config("unsupported-run"), output_root=tmp_path,
+        command_line="python -m qreduce.experiments.portfolio_mv --run-id unsupported-run --unknown value",
+    )
+    assert "Cannot generate UI favorite" in caplog.text
+    assert not (run.run_directory / "ui_favorite.json").exists()
+    assert "ui_favorite.json" not in load_experiment_run(run.run_directory).manifest["files"]

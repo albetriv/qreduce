@@ -1337,12 +1337,17 @@ Per ogni run pubblicato dal runner interno, la struttura minima e`:
   run_result.json
   run_manifest.json
   command_line.txt                  # opzionale, se il comando di avvio e` noto
+  ui_favorite.json                  # opzionale, se il comando e` rappresentabile
 ```
 
 Quando disponibile, il comando di avvio viene salvato in `command_line.txt`
 come testo UTF-8 con quoting per shell POSIX. Il manifest ne registra l'hash
 SHA-256 dei byte. Senza un comando noto, il runner non crea il file e il
-loader non lo richiede.
+loader non lo richiede. Se il convertitore UI supporta il comando, il runner
+pubblica anche `ui_favorite.json` e il manifest ne registra l'hash JSON canonico;
+il loader verifica integrita` e presenza quando elencato. Il convertitore e`
+parziale: un comando non rappresentabile produce un warning, non interrompe il
+run e non produce il favorite. Errori di scrittura restano errori di pubblicazione.
 
 Il `run_id` identifica univocamente la directory entro `output_root`, anche
 tra esperimenti diversi; una directory gia` presente non deve essere sovrascritta.

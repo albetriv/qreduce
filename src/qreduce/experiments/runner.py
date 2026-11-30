@@ -17,7 +17,12 @@ from qreduce.artifacts.metadata import (
     utc_created_at,
 )
 from qreduce.domains import ReducibleProblemAdapter
-from qreduce.experiments.artifacts import ARTIFACT_SCHEMA_VERSION, COMMAND_LINE_FILENAME
+from qreduce.experiments.artifacts import (
+    ARTIFACT_SCHEMA_VERSION,
+    COMMAND_LINE_FILENAME,
+    UI_FAVORITE_FILENAME,
+)
+from qreduce.experiments.ui_favorite import favorite_from_command
 from qreduce.logging_context import logging_context
 from qreduce.models import ResolvedRunConfig
 from qreduce.pipeline import PipelineRunResult, run_pipeline
@@ -258,6 +263,13 @@ def _write_artifacts(
         command_bytes = (command_line + "\n").encode("utf-8")
         (directory / COMMAND_LINE_FILENAME).write_bytes(command_bytes)
         content_hashes[COMMAND_LINE_FILENAME] = sha256(command_bytes).hexdigest()
+        try:
+            favorite = favorite_from_command(command_line)
+        except ValueError as error:
+            logger.warning("Cannot generate UI favorite: %s", error)
+        else:
+            _write_json(directory / UI_FAVORITE_FILENAME, favorite)
+            content_hashes[UI_FAVORITE_FILENAME] = sha256_hex(favorite)
 
     model_export = None
     if exported is not None and export_path is not None:

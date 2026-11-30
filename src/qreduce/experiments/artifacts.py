@@ -11,6 +11,7 @@ from qreduce.artifacts.metadata import sha256_hex
 
 ARTIFACT_SCHEMA_VERSION = "1.1"
 COMMAND_LINE_FILENAME = "command_line.txt"
+UI_FAVORITE_FILENAME = "ui_favorite.json"
 _SUPPORTED_SCHEMA_VERSIONS = frozenset({"1.0", "1.1"})
 _REQUIRED_ARTIFACT_FILES = (
     "config_used.json",
@@ -166,6 +167,9 @@ def load_experiment_run(run_directory: str | Path) -> ExperimentRunArtifacts:
     }
     if canonical_mwis_problem is not None:
         files_for_hash["canonical_mwis_problem.json"] = canonical_mwis_problem
+
+    if isinstance(expected_hashes, dict) and UI_FAVORITE_FILENAME in expected_hashes:
+        files_for_hash[UI_FAVORITE_FILENAME] = _read_json_object(directory / UI_FAVORITE_FILENAME)
 
     # Add round results to hash validation
     files_for_hash.update(round_files)

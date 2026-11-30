@@ -154,7 +154,11 @@ alle singole famiglie. I notebook caricano artifact gia` prodotti tramite
 
 Un run con esito `failed` viene comunque salvato come risultato analizzabile.
 I run avviati dalla CLI salvano il comando di avvio, quando disponibile, in
-`command_line.txt` nella directory del run.
+`command_line.txt` nella directory del run. Se il convertitore supporta il
+comando, il runner pubblica anche `ui_favorite.json`, importabile nel
+configuratore HTML e verificato tramite manifest. Il convertitore e` parziale:
+per comandi non rappresentabili viene emesso un warning e il run viene comunque
+pubblicato senza il JSON. I run senza comando non generano il favorite.
 Modelli, parametri CLI e directory degli artifact sono descritti nelle guide
 delle famiglie in [`docs/experiments/`](./docs/experiments/).
 
