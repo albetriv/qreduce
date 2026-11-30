@@ -71,7 +71,7 @@ class FileClient:
 
 def _recover_in_new_process(journal, provider, output):
     adapter = IBMCloudQPUMISBackend(journal, lambda: FileClient(provider))
-    result = adapter.recover("run", 0, timeout=10)
+    result = adapter.recover("run", 0, timeout=10, submission_id="eval:0")
     Path(output).write_text(json.dumps(result))
 
 
@@ -113,7 +113,8 @@ def test_restart_recovers_permuted_qpu_circuit_without_resubmit(tmp_path):
     execution = adapter.solve(
         job,
         MISBackendRequest(
-            "run", 0, job.compiled_job_id, graph.node_ids, None, 1, 10, {"shots": 4}
+            "run", 0, job.compiled_job_id, graph.node_ids, None, 1, 10,
+            {"shots": 4, "qaoa_maxiter": 2}
         ),
     )
     assert execution.completion_status == MISCompletionStatus.TIME_LIMITED
@@ -121,7 +122,7 @@ def test_restart_recovers_permuted_qpu_circuit_without_resubmit(tmp_path):
         execution.terminal_reason == TerminalReason.MIS_EXECUTION_TIME_BUDGET_EXHAUSTED
     )
     assert execution.effective_execution_parameters["job_id"] == "remote-1"
-    stored = QPUJournal(journal).recover_submission("run", 0)
+    stored = QPUJournal(journal).recover_submission("run", "0/qaoa/eval:0")
     assert json.loads(stored.metadata)["measurement_qubits"] == [2, 0, 1]
     process = multiprocessing.get_context("spawn").Process(
         target=_recover_in_new_process,

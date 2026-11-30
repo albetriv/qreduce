@@ -1,8 +1,10 @@
 """Translate the pinned IBM Runtime API into the QPU coordinator protocol."""
 
+from functools import wraps
 from io import BytesIO
 from time import monotonic
 
+from qreduce.cloud_tls import cloud_ca_environment
 from qreduce.solving.mwis.ibm_credentials import resolve_ibm_credentials
 from qreduce.solving.mwis.ibm_qpu_offline import DeadlineBeforeSubmission
 
@@ -18,6 +20,16 @@ class RemoteJobFailure(RuntimeError):
         """Record the normalized terminal state."""
         self.state = state
         super().__init__(state)
+
+
+def _with_ibm_ca(operation):
+    """Keep Requests trust configured for the complete IBM SDK operation."""
+    @wraps(operation)
+    def wrapped(*args, **kwargs):
+        with cloud_ca_environment("REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+            return operation(*args, **kwargs)
+
+    return wrapped
 
 
 def _guard_submission(session, deadline):
@@ -53,6 +65,7 @@ class IBMRuntimeClient:
         self.backend = None
 
     @property
+    @_with_ibm_ca
     def service(self):
         """Initialize the Runtime SDK on first use."""
         if self._service is None:
@@ -66,6 +79,7 @@ class IBMRuntimeClient:
             )
         return self._service
 
+    @_with_ibm_ca
     def prepare(self, device, logical_circuit, shots):
         """Resolve a real device and compile the measured circuit for its target."""
         from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
@@ -88,6 +102,7 @@ class IBMRuntimeClient:
             seed_transpiler=17,
         ).run(logical_circuit)
 
+    @_with_ibm_ca
     def submit(self, device, circuit, shots, *, deadline, correlation_id):
         """Send the exact persisted circuit once; never retry at application level."""
         from qiskit import qpy
@@ -110,6 +125,7 @@ class IBMRuntimeClient:
         finally:
             session.post = post
 
+    @_with_ibm_ca
     def recover(self, device, job_id, timeout, *, correlation_id):
         """Read a job and verify its provenance before extracting counts."""
         from qiskit_ibm_runtime.exceptions import (
@@ -148,6 +164,7 @@ class IBMRuntimeClient:
         except (TypeError, ValueError, AttributeError):
             raise ValueError("Unexpected IBM measurement payload.") from None
 
+    @_with_ibm_ca
     def verify(self, device, job_id, timeout, *, correlation_id):
         """Verify a reconciliation candidate without requesting results or submitting."""
         deadline = None if timeout is None else monotonic() + timeout

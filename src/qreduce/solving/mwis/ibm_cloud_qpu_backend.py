@@ -1,6 +1,7 @@
 """Compile, submit and recover auditable MWIS jobs on IBM Quantum Runtime."""
 
 import json
+import logging
 from importlib.util import find_spec
 from io import BytesIO
 from time import monotonic
@@ -20,12 +21,6 @@ from qreduce.solving.mwis.contracts import (
 )
 from qreduce.solving.mwis.ibm_counts import decode_counts
 from qreduce.solving.mwis.ibm_credentials import IBMCredentialsError
-from qreduce.solving.mwis.ibm_local_backend import (
-    BETA,
-    GAMMA,
-    _qubo_scale,
-    build_qaoa_circuit,
-)
 from qreduce.solving.mwis.ibm_qpu_journal import (
     JournalError,
     JournalPersistenceError,
@@ -36,6 +31,7 @@ from qreduce.solving.mwis.ibm_qpu_offline import (
     DeadlineBeforeSubmission,
     OfflineQPUCore,
     WaitTimeout,
+    binding_for,
 )
 from qreduce.solving.mwis.ibm_qpu_runtime import (
     DeviceMismatch,
@@ -47,6 +43,16 @@ from qreduce.status import BackendFamily, ExecutionMode, ProblemForm, TerminalRe
 
 DEFAULT_SHOTS = 1024
 MAX_SHOTS = 100_000
+logger = logging.getLogger(__name__)
+
+
+def _submission_key(round_index, submission_id):
+    if submission_id == "final" or (
+        isinstance(submission_id, str) and submission_id.startswith("eval:")
+        and submission_id[5:].isdigit()
+    ):
+        return f"{round_index}/qaoa/{submission_id}"
+    raise JournalError("Invalid variational submission identity.")
 
 
 def _decode_counts(counts, job, request):
@@ -129,7 +135,7 @@ class IBMCloudQPUMISBackend:
 
     def capabilities(self):
         """Report availability without initializing the provider or accessing files."""
-        sdk = find_spec("qiskit") is not None and (
+        sdk = all(find_spec(name) is not None for name in ("qiskit", "numpy", "scipy")) and (
             self.client_factory is not None
             or find_spec("qiskit_ibm_runtime") is not None
         )
@@ -157,7 +163,7 @@ class IBMCloudQPUMISBackend:
             requires_transpilation=True,
             required_sdk="qiskit-ibm-runtime",
             required_credentials=True,
-            supported_parameter_names=frozenset({"shots"}),
+            supported_parameter_names=frozenset({"shots", "qaoa_reps", "qaoa_maxiter"}),
             runtime_terminal_reason=reason,
             diagnostic_message=(
                 "Install IBM Runtime with: poetry install --with experiments"
@@ -186,10 +192,9 @@ class IBMCloudQPUMISBackend:
             {}
             if reason
             else {
-                "gamma": GAMMA,
-                "beta": BETA,
-                "depth": 1,
-                "qubo_scale": _qubo_scale(problem.qubo),
+                "algorithm": "variational_qaoa",
+                "optimizer": "COBYLA",
+                "parameter_order": "gammas_then_betas",
             }
         )
         job = (
@@ -276,7 +281,11 @@ class IBMCloudQPUMISBackend:
         seconds = request.residual_time_budget_seconds
         deadline = started + seconds if seconds else None
         shots = request.execution_parameters.get("shots", DEFAULT_SHOTS)
-        params = {"shots": shots}
+        reps = request.execution_parameters.get("qaoa_reps", 2)
+        maxiter = request.execution_parameters.get("qaoa_maxiter")
+        params = {"shots": shots, "qaoa_reps": reps, "qaoa_maxiter": maxiter,
+                  "qaoa_optimizer": "COBYLA", "evaluations": [], "jobs": [],
+                  "maximum_total_shots": None}
         phase = "preflight"
         job = compiled_job
 
@@ -299,7 +308,9 @@ class IBMCloudQPUMISBackend:
             or job.effective_backend_id != self.backend_id
             or not job.effective_device_id
             or request.random_seed is not None
-            or set(request.execution_parameters) - {"shots"}
+            or set(request.execution_parameters) - {"shots", "qaoa_reps", "qaoa_maxiter"}
+            or type(reps) is not int or reps < 1
+            or type(maxiter) is not int or maxiter < 1
             or type(shots) is not int
             or not 1 <= shots <= MAX_SHOTS
         ):
@@ -308,6 +319,7 @@ class IBMCloudQPUMISBackend:
                 "Invalid IBM QPU execution request.",
             )
         capabilities = self.capabilities()
+        params["maximum_total_shots"] = shots * (maxiter + 1)
         if not capabilities.runtime_available:
             return fail(
                 capabilities.runtime_terminal_reason, capabilities.diagnostic_message
@@ -315,62 +327,100 @@ class IBMCloudQPUMISBackend:
         try:
             from qiskit import qpy
 
+            from qreduce.solving.mwis.ibm_qaoa_variational import (
+                build_qaoa_circuit,
+                optimize_qaoa,
+            )
+
             core = self._core()
             problem = job.compiled_problem
-            logical, gamma, beta = build_qaoa_circuit(problem.qubo)
-            circuit = core.client.prepare(
-                job.effective_device_id,
-                logical.assign_parameters({gamma: GAMMA, beta: BETA}),
-                shots,
-            )
-            mapping = _measurement_map(circuit, len(job.node_order))
-            if (
-                circuit.layout is not None
-                and circuit.layout.final_index_layout() != mapping
-            ):
-                raise DeviceMismatch(
-                    "IBM transpilation changed the canonical measurement order."
-                )
-            stream = BytesIO()
-            qpy.dump(circuit, stream)
-            params.update(
-                circuit_depth=circuit.depth(),
-                physical_qubits=circuit.num_qubits,
-                measurement_qubits=mapping,
-            )
-            metadata = canonical_json_bytes(
-                {
-                    "version": 1,
-                    "graph": problem.graph.to_dict(),
-                    "measurement_qubits": mapping,
-                    "compiled_job_id": job.compiled_job_id,
+            core.journal.variational_run(job.run_id, job.round_index, reserve=True, deadline=deadline)
+
+            def execute(logical, submission_id):
+                nonlocal phase
+                phase = "preflight"
+                params["submission_id"] = submission_id
+                params.pop("job_id", None)
+                params.pop("correlation_id", None)
+                key = _submission_key(job.round_index, submission_id)
+                circuit = core.client.prepare(job.effective_device_id, logical, shots)
+                mapping = _measurement_map(circuit, len(job.node_order))
+                if circuit.layout is not None and circuit.layout.final_index_layout() != mapping:
+                    raise DeviceMismatch("IBM transpilation changed the canonical measurement order.")
+                stream = BytesIO()
+                qpy.dump(circuit, stream)
+                values = (logical.metadata or {}).get("qaoa_parameters", [])
+                metadata = canonical_json_bytes({
+                    "version": 1, "graph": problem.graph.to_dict(),
+                    "measurement_qubits": mapping, "compiled_job_id": job.compiled_job_id,
                     "compilation": job.effective_compilation_parameters,
-                }
-            )
-            phase = "submission"
-            params["job_id"] = core.submit(
-                run_id=job.run_id,
-                round_id=job.round_index,
-                qubo=canonical_json_bytes(problem.qubo.to_dict()),
-                circuit=stream.getvalue(),
-                device=job.effective_device_id,
-                shots=shots,
-                metadata=metadata,
-                deadline=deadline,
-            )
-            phase = "recovery"
-            stored, counts = core.recover_with_artifacts(
-                run_id=job.run_id,
-                round_id=job.round_index,
-                deadline=deadline,
-                validate=_load_submission,
-            )
+                    "qaoa": {"submission_id": submission_id, "parameters": values,
+                             "reps": reps, "max_evaluations": maxiter, "optimizer": "COBYLA"},
+                })
+                qubo_bytes = canonical_json_bytes(problem.qubo.to_dict())
+                correlation_id = binding_for(
+                    run_id=job.run_id, round_id=key, qubo=qubo_bytes,
+                    circuit=stream.getvalue(), device=job.effective_device_id,
+                    shots=shots, metadata=metadata,
+                ).correlation_id
+                params["correlation_id"] = correlation_id
+                phase = "submission"
+                params["job_id"] = core.submit(
+                    run_id=job.run_id, round_id=key,
+                    qubo=qubo_bytes, circuit=stream.getvalue(),
+                    device=job.effective_device_id, shots=shots, metadata=metadata, deadline=deadline,
+                )
+                record = {"submission_id": submission_id, "job_id": params["job_id"],
+                          "parameters": values, "shots": shots, "correlation_id": correlation_id}
+                params["jobs"].append(record)
+                phase = "recovery"
+                stored, counts = core.recover_with_artifacts(
+                    run_id=job.run_id, round_id=key, deadline=deadline, validate=_load_submission,
+                )
+                record["correlation_id"] = stored.correlation_id
+                phase = "decode"
+                samples = _samples(counts, job, params)
+                objective = 0.0
+                indices = {node: i for i, node in enumerate(problem.qubo.node_order)}
+                for sample in samples:
+                    delta = sample.delta
+                    energy = problem.qubo.offset
+                    energy += sum(v * delta[indices[n]] for n, v in problem.qubo.linear.items())
+                    energy += sum(v * delta[indices[a]] * delta[indices[b]]
+                                  for (a, b), v in problem.qubo.quadratic.items())
+                    objective += sample.occurrence_count * energy / shots
+                record["objective"] = objective
+                params["total_shots_submitted"] = shots * len(params["jobs"])
+                return samples, objective, stored
+
+            def evaluate(logical):
+                index = len(params["evaluations"])
+                _, objective, _ = execute(logical, f"eval:{index}")
+                params["evaluations"].append(dict(params["jobs"][-1]))
+                logger.info("QPU QAOA evaluation=%d parameters=%s objective=%s job_id=%s",
+                            index, params["jobs"][-1]["parameters"], objective, params["job_id"])
+                return objective
+
+            optimization_started = monotonic()
+            optimum = optimize_qaoa(problem.qubo, evaluate, reps=reps, max_evaluations=maxiter)
+            params.update(qaoa_optimal_parameters=list(optimum.parameters),
+                          qaoa_objective=optimum.objective, qaoa_evaluations=optimum.evaluations,
+                          qaoa_optimizer_success=optimum.success,
+                          qaoa_optimizer_message=optimum.message,
+                          qaoa_optimization_seconds=monotonic() - optimization_started,
+                          qaoa_parameter_names=[f"gamma[{i}]" for i in range(reps)]
+                          + [f"beta[{i}]" for i in range(reps)],
+                          qaoa_initial_parameters=[0.8] * reps + [0.4] * reps)
+            logical, gammas, betas = build_qaoa_circuit(problem.qubo, reps)
+            logical = logical.assign_parameters(dict(zip(list(gammas) + list(betas), optimum.parameters)))
+            logical.metadata = {"qaoa_parameters": list(optimum.parameters)}
+            samples, _, stored = execute(logical, "final")
             params.update(
                 correlation_id=stored.correlation_id, submission_state="completed"
             )
             phase = "decode"
             return self._result(
-                job, started, params, samples=_samples(counts, job, params)
+                job, started, params, samples=samples
             )
         except DeadlineBeforeSubmission:
             params.update(submission_state="not_submitted")
@@ -426,11 +476,11 @@ class IBMCloudQPUMISBackend:
                 reason, f"IBM operation failed during {phase}; no retry attempted."
             )
 
-    def reconcile(self, run_id, round_index, job_id, timeout=None):
+    def reconcile(self, run_id, round_index, job_id, timeout=None, submission_id=None):
         """Bind a positively verified remote job to an uncertain local intent."""
         stored = self._core().reconcile(
             run_id=run_id,
-            round_id=round_index,
+            round_id=self._recovery_key(run_id, round_index, submission_id),
             job_id=job_id,
             timeout=timeout,
             validate=_load_submission,
@@ -443,7 +493,14 @@ class IBMCloudQPUMISBackend:
             "correlation_id": stored.correlation_id,
         }
 
-    def recover(self, run_id, round_index, timeout=None):
+    def _recovery_key(self, run_id, round_index, submission_id):
+        if submission_id is not None:
+            return _submission_key(round_index, submission_id)
+        if QPUJournal(self.journal_path).variational_run(run_id, round_index):
+            return _submission_key(round_index, "final")
+        return round_index
+
+    def recover(self, run_id, round_index, timeout=None, submission_id=None):
         """Recover from durable artifacts only and return canonically scored samples."""
         started = monotonic()
         loaded = None
@@ -457,7 +514,7 @@ class IBMCloudQPUMISBackend:
 
         stored, counts = self._core().recover_with_artifacts(
             run_id=run_id,
-            round_id=round_index,
+            round_id=self._recovery_key(run_id, round_index, submission_id),
             timeout=timeout,
             validate=validate,
         )
@@ -488,6 +545,8 @@ class IBMCloudQPUMISBackend:
             "job_id": stored.job_id,
             "device": stored.binding.device,
             "node_order": list(job.node_order),
+            "correlation_id": stored.correlation_id,
             "shots": stored.binding.shots,
+            "qaoa": document.get("qaoa"),
             "samples": [sample.to_dict() for sample in normalized.samples],
         }

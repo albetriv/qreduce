@@ -20,6 +20,11 @@ ROOT = Path(__file__).resolve().parents[1]
             {"assetCount": "12", "chainStrengthMode": "manual"},
         ),
         (
+            "portfolio_mv",
+            "python -m qreduce.experiments.portfolio_mv --run-id qpu --mis-solver-id ibm_cloud_qpu --ibm-device device --ibm-qaoa-reps 3 --ibm-qaoa-maxiter=12",
+            {"ibmQaoaReps": "3", "ibmQaoaMaxiter": "12"},
+        ),
+        (
             "portfolio_sr",
             "python -m qreduce.experiments.portfolio_sr --run-id sr --explicit-tickers AAPL,MSFT --max-selected-assets 2",
             {"selectionMode": "explicit", "maxPositions": "2"},
@@ -109,3 +114,63 @@ def test_cli_writes_json(tmp_path):
         check=True,
     )
     assert json.loads(out.read_text())["entries"][0]["name"] == "example"
+
+
+@pytest.mark.parametrize("solver,options", [
+    ("local_greedy", ""),
+    ("ibm_local_simulator", ""),
+    ("ibm_cloud_qpu", "--ibm-device device"),
+])
+def test_mv_qaoa_defaults_are_empty_for_historical_favorites(solver, options):
+    archive = favorite_from_command(
+        "python -m qreduce.experiments.portfolio_mv --run-id historical "
+        f"--mis-solver-id {solver} {options}"
+    )
+    fields = archive["entries"][0]["fields"]
+    assert fields["ibmQaoaReps"] == ""
+    assert fields["ibmQaoaMaxiter"] == ""
+
+
+@pytest.mark.parametrize("solver,options", [
+    ("ibm_local_simulator", ""),
+    ("ibm_cloud_qpu", "--ibm-device device"),
+])
+def test_mv_qaoa_flags_map_to_favorite_fields(solver, options):
+    archive = favorite_from_command(
+        "python -m qreduce.experiments.portfolio_mv --run-id variational "
+        f"--mis-solver-id {solver} {options} --ibm-qaoa-reps=4 --ibm-qaoa-maxiter 25"
+    )
+    fields = archive["entries"][0]["fields"]
+    assert fields["ibmQaoaReps"] == "4"
+    assert fields["ibmQaoaMaxiter"] == "25"
+
+
+@pytest.mark.parametrize("flag", ["ibm-qaoa-reps", "ibm-qaoa-maxiter"])
+@pytest.mark.parametrize("family,arguments", [
+    ("portfolio_sr", ""),
+    ("facility_location.run", "instance.txt"),
+])
+def test_qaoa_flags_are_mv_only(flag, family, arguments):
+    with pytest.raises(ValueError, match="Option not supported by the UI"):
+        favorite_from_command(
+            f"python -m qreduce.experiments.{family} {arguments} --run-id test "
+            f"--{flag} 2"
+        )
+
+
+@pytest.mark.parametrize("flag", ["ibm-qaoa-reps", "ibm-qaoa-maxiter"])
+def test_mv_qaoa_flags_require_ibm_solver(flag):
+    with pytest.raises(ValueError, match="IBM options require an IBM solver"):
+        favorite_from_command(
+            f"python -m qreduce.experiments.portfolio_mv --run-id test --{flag} 2"
+        )
+
+
+def test_historical_cloud_favorite_with_depth_does_not_invent_budget():
+    archive = favorite_from_command(
+        "python -m qreduce.experiments.portfolio_mv --run-id historical "
+        "--mis-solver-id ibm_cloud_qpu --ibm-device device --ibm-qaoa-reps 3"
+    )
+    fields = archive["entries"][0]["fields"]
+    assert fields["ibmQaoaReps"] == "3"
+    assert fields["ibmQaoaMaxiter"] == ""

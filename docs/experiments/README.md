@@ -25,8 +25,8 @@ esperimenti end-to-end.
 
 `facility_location`, `portfolio_mv` e `portfolio_sr` espongono il solver MIS
 `ibm_local_simulator`. Richiede `poetry install --with experiments`; usa solo il
-simulatore locale, non IBM cloud o QPU. È una euristica QAOA a parametri
-fissi, limitata a grafi da 1 a 20 variabili, senza garanzia di ottimalità.
+simulatore locale, non IBM cloud o QPU. È una euristica QAOA variazionale con
+COBYLA, limitata a grafi da 1 a 20 variabili, senza garanzia di ottimalità.
 Non supporta deadline di compilazione o esecuzione: un limite MIS positivo
 è incompatibile e un budget globale non interrompe il simulatore. La baseline
 senza round non usa il solver MIS.
@@ -39,7 +39,7 @@ vedano le rispettive schede. I campioni sono candidati per la riduzione,
 non soluzioni certificate del problema originale.
 
 Solo Portfolio MV espone anche `ibm_cloud_qpu`, con un dispositivo esplicito,
-riduzione attiva e recupero del singolo round senza nuovi invii. Vedere
+riduzione attiva e recupero dei singoli job del round senza nuovi invii. Vedere
 [le opzioni e i limiti di Portfolio MV](portfolio-mv.md#ibm-runtime-su-qpu).
 
 ## IBM Runtime su QPU
@@ -48,26 +48,61 @@ Installa il gruppo con `poetry install --with experiments` e configura le
 [credenziali IBM](../../README.md#ibm-aer-e-ibm-runtime-su-qpu).
 Sostituisci `NOME_DISPOSITIVO` con un dispositivo disponibile nella tua istanza
 IBM. Questo comando può inviare lavoro a hardware reale: verifica quota e costi.
+È un esempio operativo, non un'istruzione a eseguire ora una prova hardware;
+il nuovo percorso variazionale è implementato e validato offline con test
+mirati IBM e documentazione. La prova hardware resta pendente e richiede un
+budget esplicito; non si dichiara superata l'intera suite.
 
 ```bash
 poetry run python -m qreduce.experiments.portfolio_mv \
   --run-id ibm001 --asset-count 6 --max-reduction-rounds 1 \
   --mis-solver-id ibm_cloud_qpu --ibm-device NOME_DISPOSITIVO \
+  --ibm-qaoa-reps 2 --ibm-qaoa-maxiter 10 \
   --ibm-shots 1024 --ibm-wait-timeout-seconds 60
 ```
 
+La QPU usa QAOA variazionale con COBYLA, non più parametri fissi.
+`--ibm-qaoa-reps` ha default `2`; `--ibm-qaoa-maxiter` è un intero positivo
+obbligatorio esplicito, senza default QPU (Aer mantiene `100`). Ogni livello
+parte da gamma `0.8` e beta `0.4`; inizializzazione e scala non sono dichiarate
+equivalenti ad Aer. Ogni valutazione usa `--ibm-shots` e il campionamento finale
+separato usa gli stessi shot, al miglior punto effettivamente valutato:
+
+```text
+jobs_per_round <= maxiter + 1
+total_shots_per_round <= shots * (maxiter + 1)
+```
+
+Il journal riserva il round una sola volta e registra gli invii con identità
+`<round>/qaoa/eval:N` e `<round>/qaoa/final`: nessun riavvio automatico o
+rilancio di COBYLA è consentito per lo stesso run/round.
+Conserva gli artefatti esatti dell'invio e i parametri, non conteggi durevoli:
+i risultati sono letti dal job remoto in sola lettura durante il recupero.
 Il timeout locale non annulla il job. Con la stessa istanza IBM, leggi il
-risultato del round senza inviare un altro job:
+campionamento finale senza inviare un altro job:
 
 ```bash
 poetry run python -m qreduce.experiments.portfolio_mv recover-ibm \
-  --run-id ibm001 --round-index 0 --ibm-wait-timeout-seconds 60
+  --run-id ibm001 --round-index 0 --final --ibm-wait-timeout-seconds 60
 ```
+
+`--final` è il default per i round variazionali. In alternativa usa
+`--evaluation-index N` (indice da zero), mutuamente esclusivo con `--final`,
+per recuperare una valutazione. Il recupero non crea un finale mancante,
+non riprende COBYLA e non riavvia la pipeline del portafoglio. I journal legacy
+a singolo job per round restano recuperabili senza questi selettori.
 
 Se l'invio ha avuto esito incerto, cerca nell'istanza IBM il tag di correlazione
 riportato da `recover-ibm`. Se trovi un ID candidato, aggiungi
 `--reconcile-job-id ID_CANDIDATO` al comando per verificarlo e registrarlo;
 poi ripeti il recupero senza l'opzione. Non inviare di nuovo il job.
+
+La fase 1 storica a parametri fissi è già riuscita: run
+`ptf_12_reduce_ibm_qpu`, job `dc6s39uq4uuc73ac3cj0` su `ibm_marrakesh`, 1000 shot.
+I problemi Aer e QPU sono identici; gli obiettivi finali del portafoglio sono
+rispettivamente `-0.12650455010750242` e `-0.11897876290435219`. Questo risultato
+non valida il nuovo ciclo variazionale; nessun nuovo job hardware viene avviato
+nell'ambito dell'aggiornamento documentale.
 
 ## Infrastruttura condivisa
 
@@ -138,6 +173,16 @@ Il `run_id` deve essere unico nella root di output; directory esistenti non
 vengono sovrascritte.
 
 ## Relazione tra runner e notebook
+
+Il notebook `notebooks/experiments/portfolio_mv/003_mwis_qpu.ipynb` visualizza
+la run salvata `ptf_12_reduce_qpu` senza contattare IBM o inviare job.
+Mostra budget e stato dell'ottimizzatore, tabella dei job, andamento del costo
+QUBO con campionamento finale separato, grafo, campioni e allocazioni.
+Il confronto con una baseline è opzionale (`BASELINE_RUN_ID = None` di default)
+e richiede lo stesso problema originale. La diagnostica exact è classica e
+limitata al grafo MWIS del round. I metadati mancanti dei run storici non
+vengono ricostruiti; la logica riutilizzabile risiede in
+`src/qreduce/notebooks/portfolio_mv.py`, non nel notebook.
 
 I notebook leggono artifact già prodotti tramite `load_experiment_run` e non
 eseguono direttamente la pipeline. La logica di analisi risiede nei moduli

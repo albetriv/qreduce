@@ -86,8 +86,8 @@ def run_portfolio_experiment(
         command_line: Optional invocation to persist alongside the run artifacts.
         ibm_shots: IBM local or cloud shot count. Defaults to 100 for Aer and 1024 for QPU.
         ibm_seed: Optional Aer simulator seed, incompatible with the IBM QPU.
-        ibm_qaoa_reps: Local QAOA depth, default 2.
-        ibm_qaoa_maxiter: Local optimizer iteration limit, default 100.
+        ibm_qaoa_reps: IBM QAOA depth, default 2.
+        ibm_qaoa_maxiter: Optimizer iteration limit; required for QPU, default 100 for Aer.
         ibm_device: Explicit IBM Runtime device, required for QPU runs.
         ibm_wait_timeout_seconds: Local IBM QPU budget, clamped to the overall budget.
         ibm_client_factory: Optional zero-argument IBM Runtime client factory.

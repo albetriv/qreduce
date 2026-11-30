@@ -112,6 +112,93 @@ def ibm_execution_summary(view: PortfolioRunView) -> dict:
     }
 
 
+def ibm_qpu_summary(view: PortfolioRunView) -> dict:
+    """Present saved hardware budgets and optimizer status without contacting IBM."""
+    execution = view.round_result.get("mis_execution_result") or {}
+    params = execution.get("effective_execution_parameters") or {}
+    job = (view.round_result.get("mis_compilation_result") or {}).get("compiled_job") or {}
+    compilation = job.get("effective_compilation_parameters") or {}
+    mode = compilation.get("algorithm")
+    if mode is None and "gamma" in compilation and "beta" in compilation:
+        mode = "fixed_parameters_legacy"
+    return {
+        "provider": execution.get("effective_provider_id"),
+        "backend": execution.get("effective_backend_id"),
+        "device": execution.get("effective_device_id"),
+        "algoritmo_registrato": mode,
+        "completion_status": execution.get("completion_status"),
+        "terminal_reason": execution.get("terminal_reason"),
+        "diagnostic_message": execution.get("diagnostic_message"),
+        "runtime_seconds": execution.get("runtime_seconds"),
+        "job_id": params.get("job_id"),
+        "submission_id": params.get("submission_id"),
+        "submission_state": params.get("submission_state"),
+        "shots_per_job": params.get("shots"),
+        "job_registrati": len(params["jobs"]) if "jobs" in params else None,
+        "maximum_total_shots": params.get("maximum_total_shots"),
+        "total_shots_submitted": params.get("total_shots_submitted"),
+        "qaoa_reps": params.get("qaoa_reps"),
+        "qaoa_maxiter": params.get("qaoa_maxiter"),
+        "qaoa_evaluations": params.get("qaoa_evaluations"),
+        "qaoa_objective": params.get("qaoa_objective"),
+        "qaoa_optimizer": params.get("qaoa_optimizer"),
+        "qaoa_optimizer_success": params.get("qaoa_optimizer_success"),
+        "qaoa_optimizer_message": params.get("qaoa_optimizer_message"),
+        "qaoa_optimization_seconds": params.get("qaoa_optimization_seconds"),
+        "qaoa_parameter_names": params.get("qaoa_parameter_names"),
+        "qaoa_initial_parameters": params.get("qaoa_initial_parameters"),
+        "qaoa_optimal_parameters": params.get("qaoa_optimal_parameters"),
+        "parametri_compilazione": compilation,
+    }
+
+
+def ibm_qpu_job_rows(view: PortfolioRunView, *, evaluations_only: bool = False) -> list[dict]:
+    """Return recorded evaluation or job rows, preserving order and legacy gaps."""
+    execution = view.round_result.get("mis_execution_result") or {}
+    params = execution.get("effective_execution_parameters") or {}
+    key = "evaluations" if evaluations_only else "jobs"
+    records = params.get(key)
+    if records is not None:
+        return [dict(record) for record in records]
+    if not evaluations_only and params.get("job_id"):
+        return [{"submission_id": params.get("submission_id"),
+                 "job_id": params["job_id"], "correlation_id": params.get("correlation_id"),
+                 "shots": params.get("shots"), "objective": None, "parameters": None}]
+    return []
+
+
+def plot_ibm_qaoa_trace(view: PortfolioRunView):
+    """Plot saved evaluation costs separately from the independent final sample."""
+    import matplotlib.pyplot as plt
+
+    rows = ibm_qpu_job_rows(view, evaluations_only=True)
+    if not rows:
+        print("Traccia variazionale non registrata; nessuna valutazione ricostruita.")
+        return None
+    objectives = [row.get("objective") for row in rows]
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+           for v in objectives):
+        raise ValueError("Recorded QAOA objectives must be finite numbers.")
+    best = []
+    for objective in objectives:
+        best.append(min(best[-1], objective) if best else objective)
+    indices = list(range(len(rows)))
+    fig, ax = plt.subplots(figsize=(12, 5))
+    ax.plot(indices, objectives, "o-", label="Costo QUBO medio misurato")
+    ax.step(indices, best, where="post", label="Miglior costo osservato")
+    final = next((row for row in ibm_qpu_job_rows(view) if row.get("submission_id") == "final"), None)
+    if final is not None and final.get("objective") is not None:
+        ax.scatter([len(rows)], [final["objective"]], marker="*", s=150,
+                   label="Campionamento finale separato")
+    ax.set(title="QAOA su QPU: valutazioni registrate (minimizzazione)",
+           xlabel="Indice valutazione (da zero; finale separato a destra)",
+           ylabel="Costo QUBO medio, offset incluso")
+    ax.legend()
+    ax.grid(alpha=.3)
+    fig.tight_layout()
+    return fig, ax
+
+
 def incompatibility_rows(view: PortfolioRunView) -> list[dict]:
     """Expose saved edge reasons and node weights without interpreting correlations again."""
     if view.graph is None:

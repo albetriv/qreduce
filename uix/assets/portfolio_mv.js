@@ -45,6 +45,8 @@
     chainStrengthMode: "auto",
     misChainStrength: "",
     pasqalShots: "",
+    ibmQaoaMaxiter: "",
+    ibmQaoaReps: "",
     modelExport: false,
     modelExportPath: "",
   };

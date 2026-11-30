@@ -284,6 +284,44 @@ class QPUJournal:
         self._check_artifacts(row, binding, job_id=job_id)
         return StoredSubmission(binding, job_id, *row[5:8])
 
+    def variational_run(self, run_id, round_id, *, reserve=False, deadline=None):
+        """Reserve a variational round once, or inspect it without creating files.
+
+        Reserving again is forbidden: recovering jobs must never restart COBYLA.
+        Individual submissions use explicit round-scoped evaluation identities.
+        """
+        if not reserve and (not self.path.exists() or not self.lock_path.exists()):
+            return False
+        lock = db = None
+        try:
+            lock = self._connect(self.lock_path, deadline, create=reserve)
+            lock.execute("BEGIN EXCLUSIVE")
+            db = self._connect(self.path, deadline, create=reserve)
+            if reserve:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(_CREATE)
+                db.execute("CREATE TABLE IF NOT EXISTS variational_runs "
+                           "(run_id TEXT NOT NULL, round_id TEXT NOT NULL, PRIMARY KEY(run_id, round_id))")
+            exists = db.execute("SELECT 1 FROM sqlite_master WHERE name='variational_runs'").fetchone()
+            found = bool(exists and db.execute(
+                "SELECT 1 FROM variational_runs WHERE run_id=? AND round_id=?", (run_id, str(round_id)),
+            ).fetchone())
+            if reserve:
+                legacy = db.execute("SELECT 1 FROM submissions WHERE run_id=? AND round_id=?",
+                                    (run_id, str(round_id))).fetchone()
+                if found or legacy:
+                    raise JournalError("Round already started; recover existing jobs, do not restart COBYLA.")
+                db.execute("INSERT INTO variational_runs VALUES (?, ?)", (run_id, str(round_id)))
+                db.commit()
+            return found
+        except (sqlite3.Error, OSError) as exc:
+            raise JournalPersistenceError("could not access variational round state") from exc
+        finally:
+            if db is not None:
+                db.close()
+            if lock is not None:
+                lock.close()
+
     def reconcile(self, run_id, round_id, job_id, *, verify, validate=None, deadline=None):
         """Adopt an explicit ID only after read-only verification under the submission lock.
 

@@ -40,9 +40,11 @@ DEFAULT_PORTFOLIO_OUTPUT_ROOT = "outputs/portfolio_mv"
 
 
 def validate_ibm_qaoa_options(solver: str, reps: int | None, maxiter: int | None) -> None:
-    """Validate optional local-only variational parameters."""
-    if (reps is not None or maxiter is not None) and solver != "ibm_local_simulator":
-        raise ValueError("IBM QAOA options require ibm_local_simulator")
+    """Validate IBM variational parameters, requiring an explicit QPU budget."""
+    if (reps is not None or maxiter is not None) and solver not in {"ibm_local_simulator", "ibm_cloud_qpu"}:
+        raise ValueError("IBM QAOA options require ibm_local_simulator or ibm_cloud_qpu")
+    if solver == "ibm_cloud_qpu" and maxiter is None:
+        raise ValueError("ibm_cloud_qpu requires explicit ibm_qaoa_maxiter (positive integer)")
     for name, value in (("ibm_qaoa_reps", reps), ("ibm_qaoa_maxiter", maxiter)):
         if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 1):
             raise ValueError(f"{name} must be a positive integer")
@@ -181,8 +183,8 @@ def build_synthetic_portfolio_inputs(
             default of 60 seconds. The limit restarts for each solve.
         mis_num_reads: Optional D-Wave num_reads parameter.
         pasqal_shots: Local or cloud emulator shot count; defaults to 100.
-        ibm_qaoa_reps: Local QAOA depth, default 2.
-        ibm_qaoa_maxiter: Local optimizer iteration limit, default 100.
+        ibm_qaoa_reps: IBM QAOA depth, default 2.
+        ibm_qaoa_maxiter: Optimizer iteration limit; required for QPU, default 100 for Aer.
         pasqal_emulator_service: Cloud emulator service; only 'emu_free' is supported.
         mis_num_sweeps: Optional D-Wave num_sweeps parameter.
         mis_embedding_profile: Local embedding profile for D-Wave simulated annealing.
@@ -319,7 +321,11 @@ def build_synthetic_portfolio_inputs(
                 if ibm_wait_timeout_seconds is None else ibm_wait_timeout_seconds
             ),
             max_distinct_samples=shots,
-            provider_parameters={"shots": shots},
+            provider_parameters={
+                "shots": shots,
+                "qaoa_reps": 2 if ibm_qaoa_reps is None else ibm_qaoa_reps,
+                "qaoa_maxiter": ibm_qaoa_maxiter,
+            },
         ))
 
     # Handle Pasqal Cloud emulator

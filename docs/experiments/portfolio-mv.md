@@ -89,10 +89,10 @@ simulatore locale, vedere [IBM Aer negli esperimenti](README.md#ibm-aer-negli-es
 | `--mis-solver-id` | Solver MIS: `local_greedy` (default), `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`, `ibm_local_simulator`, `ibm_cloud_qpu`. |
 | `--classical-solver-id` | Solver classico: `scip` (default) o `cplex`. |
 | `--classical-time-limit-seconds` | Limite per singola risoluzione classica, reale finito non negativo; default 60.0 secondi, 0 senza limite per singola risoluzione. Resta applicabile il budget complessivo. |
-| `--ibm-shots` | Numero intero da `1` a `100000` inclusi; default `100` per Aer, `1024` per QPU. Il dispositivo può imporre limiti inferiori. |
+| `--ibm-shots` | Numero intero da `1` a `100000` inclusi; default `100` per Aer, `1024` per QPU. Shot per ogni valutazione e, separatamente, per il campionamento finale. Il dispositivo può imporre limiti inferiori. |
 | `--ibm-seed` | Seed IBM Aer, intero tra `0` e `4294967295`; default `17`. Ammesso solo con `ibm_local_simulator`. |
-| `--ibm-qaoa-reps` | Numero positivo di livelli QAOA locali; default `2`. Solo `ibm_local_simulator`. |
-| `--ibm-qaoa-maxiter` | Limite positivo di valutazioni COBYLA; default `100`. Solo `ibm_local_simulator`. |
+| `--ibm-qaoa-reps` | Numero intero positivo di livelli QAOA; default `2`. Per `ibm_local_simulator` e `ibm_cloud_qpu`. |
+| `--ibm-qaoa-maxiter` | Limite intero positivo di valutazioni COBYLA. Default `100` per Aer; obbligatorio esplicitamente per `ibm_cloud_qpu`, senza default QPU. |
 | `--ibm-device` | Nome esplicito del dispositivo IBM Runtime; obbligatorio e ammesso solo con `ibm_cloud_qpu`. |
 | `--ibm-wait-timeout-seconds` | Budget locale IBM QPU finito e non negativo; default `60`. `0` rimuove il limite MIS, ma non un eventuale budget end-to-end. |
 | `--pasqal-shots` | Numero intero positivo di shot, solo per solver Pasqal; default 100 per locale ed emulatore cloud. |
@@ -119,15 +119,45 @@ e non certifica l'ottimo MWIS; il notebook ne mostra uno esatto per piccoli graf
 Per prerequisiti ed esempi di invio, recupero e riconciliazione, vedere la
 [guida IBM Runtime su QPU](README.md#ibm-runtime-su-qpu).
 
+`ibm_cloud_qpu` sostituisce il circuito a parametri fissi con QAOA variazionale
+e COBYLA. Ogni livello parte da gamma `0.8` e beta `0.4` (ordine dei parametri:
+prima tutti i gamma, poi tutti i beta). Inizializzazione e scala del circuito
+non sono equivalenti per assunzione a quelle di Aer. Il campionamento finale
+separato usa il miglior punto effettivamente valutato, non un punto non valutato
+restituito dall'ottimizzatore. Usa gli stessi shot di ciascuna valutazione:
+
+```text
+jobs_per_round <= maxiter + 1
+total_shots_per_round <= shots * (maxiter + 1)
+```
+
+Sono limiti superiori, non un numero garantito di invii. Il nuovo ciclo
+variazionale è implementato e validato offline con test mirati IBM e
+documentazione. La prova hardware variazionale resta da eseguire, previa
+approvazione di un budget esplicito; non si dichiara superata l'intera suite.
+
 Alla scadenza del budget locale, il job remoto non viene annullato. Il journal
 `<output-root>/.ibm-qpu-jobs/<run-id>.sqlite3` è separato dagli artefatti del run
 e può sopravvivere anche se la loro pubblicazione fallisce. Conserva il file e
 il relativo file `.lock`. Con la stessa istanza IBM, `recover-ibm` legge il
 risultato senza inviare un altro job o riavviare la pipeline.
 
+Il journal conserva gli artefatti esatti di ciascun invio e i relativi
+parametri, non i conteggi dei risultati in modo durevole. I risultati vengono
+letti dal job remoto in sola lettura e normalizzati durante il recupero.
+
 Il comando stampa i campioni MIS normalizzati in JSON, non la soluzione del
 portafoglio. Gli indici di round partono da zero. Usa lo stesso `--output-root`
 del run oppure indica il journal con `--journal`.
+
+Il journal riserva ciascun round variazionale una sola volta: non consente
+riavvii automatici né una nuova esecuzione di COBYLA sullo stesso run/round.
+Ogni invio ha identità `<round>/qaoa/eval:N` oppure `<round>/qaoa/final`.
+`recover-ibm --evaluation-index N` seleziona la valutazione con indice da zero;
+`--final`, mutuamente esclusivo, seleziona il campionamento finale ed è il
+default per i round variazionali. Se il finale non è stato inviato, il recupero
+non lo crea e non riprende COBYLA. Il recupero dei journal legacy a singolo job
+per round resta disponibile senza selettori. Nessun recupero riavvia la pipeline.
 
 Se l'esito dell'invio è incerto, non inviare di nuovo il job. Cerca nell'istanza
 IBM il tag di correlazione (`correlation_id`) riportato da `recover-ibm`. Se hai
@@ -135,8 +165,13 @@ trovato un ID candidato, aggiungi `--reconcile-job-id ID_CANDIDATO` al comando d
 recupero per verificarlo e registrarlo senza aspettare i risultati. Poi esegui
 il recupero senza quell'opzione. Se non trovi un ID, non riprovare l'invio.
 
-I campioni QPU sono euristici; non certificano l'ottimalità. Il flusso è stato
-verificato con un client simulato, non su hardware reale.
+I campioni QPU sono euristici; non certificano l'ottimalità. La fase 1 storica
+a parametri fissi è riuscita nella run `ptf_12_reduce_ibm_qpu`: job
+`dc6s39uq4uuc73ac3cj0`, dispositivo `ibm_marrakesh`, 1000 shot. I problemi Aer e
+QPU sono identici; gli obiettivi finali del portafoglio sono rispettivamente
+`-0.12650455010750242` e `-0.11897876290435219`. Non è una validazione del nuovo
+percorso variazionale. Per la CA Cato e la precedenza delle variabili TLS,
+vedere il [README](../../README.md#ibm-aer-e-ibm-runtime-su-qpu).
 
 ### 4.5 Politica di riduzione
 

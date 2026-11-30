@@ -120,7 +120,9 @@ def test_cli_and_artifact_contract(name):
     artifacts = section(text, 5)
     if name in EXECUTABLE:
         assert cli == f"```bash\npoetry run python -m {EXECUTABLE[name]} --help\n```"
-        assert text.count("```") == 2
+        # Additional fenced budget formulas are valid documentation; keep the
+        # CLI example exact and require balanced fences rather than one block.
+        assert text.count("```") >= 2 and text.count("```") % 2 == 0
         assert "--output-root" in artifacts
         root = {"portfolio-mv": "portfolio_mv", "portfolio-sr": "portfolio_sr",
                 "facility-location": "facility_location"}[name]

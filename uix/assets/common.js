@@ -1148,7 +1148,7 @@ var QReduceCommon = (function () {
     if ($("ibmQpuFields")) {
       $("ibmSeed").closest(".field").hidden = !aer;
       $("ibmQpuFields").hidden = !qpu;
-      ["ibmDevice", "ibmWaitTimeout"].forEach(function (id) { $(id).disabled = !qpu; });
+      ["ibmDevice", "ibmWaitTimeout", "ibmQaoaMaxiter", "ibmQaoaReps"].forEach(function (id) { $(id).disabled = !qpu; });
     }
   }
 
@@ -1168,6 +1168,14 @@ var QReduceCommon = (function () {
       }
     });
     if (solver === "ibm_cloud_qpu") {
+      ["ibmQaoaMaxiter", "ibmQaoaReps"].forEach(function (id) {
+        var input = $(id);
+        var raw = input.value.trim();
+        if (input.validity.badInput || (raw === "" ? id === "ibmQaoaMaxiter" : (!Number.isSafeInteger(Number(raw)) || Number(raw) < 1))) {
+          report(id, "Inserisci un intero positivo" + (id === "ibmQaoaMaxiter" ? " esplicito (obbligatorio)." : "."));
+          valid = false;
+        }
+      });
       if (!value("ibmDevice").trim()) {
         report("ibmDevice", "Indica un dispositivo IBM Runtime.");
         valid = false;
@@ -1188,6 +1196,7 @@ var QReduceCommon = (function () {
     if (solver === "ibm_cloud_qpu") {
       args.push({ flag: "--ibm-device", value: value("ibmDevice").trim() });
       options.push(["ibmWaitTimeout", "--ibm-wait-timeout-seconds"]);
+      options.push(["ibmQaoaMaxiter", "--ibm-qaoa-maxiter"], ["ibmQaoaReps", "--ibm-qaoa-reps"]);
     } else {
       options.push(["ibmSeed", "--ibm-seed"]);
     }

@@ -53,6 +53,8 @@ PORTFOLIO_PARAMS = [
     "ibmSeed",
     "ibmDevice",
     "ibmWaitTimeout",
+    "ibmQaoaReps",
+    "ibmQaoaMaxiter",
     "modelExport",
     "modelExportPath",
 ]

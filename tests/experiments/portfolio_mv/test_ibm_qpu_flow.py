@@ -21,7 +21,6 @@ JOB = "mock-job-1"
 def cloud(monkeypatch, tmp_path):
     pytest.importorskip("qiskit")
     from qreduce.solving.mwis import ibm_cloud_qpu_backend as backend
-    from qreduce.solving.mwis.ibm_qpu_journal import QPUJournal
 
     journal = tmp_path / ".ibm-qpu-jobs" / f"{RUN}.sqlite3"
     state = {"calls": [], "expire": False, "uncertain": False}
@@ -51,7 +50,7 @@ def cloud(monkeypatch, tmp_path):
         def recover(self, device, job_id, timeout, *, correlation_id):
             assert device == DEVICE and job_id == JOB
             assert correlation_id == state["correlation_id"]
-            assert QPUJournal(journal).recover_submission(RUN, 0).job_id == JOB
+            assert journal.is_file()
             state["calls"].append("recover")
             state["timeout"] = timeout
             if state["expire"]:
@@ -84,7 +83,7 @@ def _start(monkeypatch, tmp_path):
     monkeypatch.setattr("sys.argv", [
         "portfolio_mv", "--run-id", RUN, "--output-root", str(tmp_path), "--asset-count", "6",
         "--mis-solver-id", SOLVER, "--ibm-device", DEVICE, "--ibm-shots", str(SHOTS),
-        "--ibm-wait-timeout-seconds", "20",
+        "--ibm-wait-timeout-seconds", "20", "--ibm-qaoa-maxiter", "2",
     ])
     return cli.main()
 
@@ -93,12 +92,14 @@ def test_cli_submission_and_read_only_recovery(cloud, monkeypatch, tmp_path, cap
     state, journal = cloud
     assert _start(monkeypatch, tmp_path) == 0
     assert state["run"].result.run_result.run_status.value == "success"
-    assert state["calls"] == ["prepare", "submit", "recover"]
+    assert state["calls"] == ["prepare", "submit", "recover"] * 3
     assert 0 < state["timeout"] <= 20
     assert capsys.readouterr().out.strip() == str(tmp_path / RUN)
     config = json.loads((tmp_path / RUN / "config_used.json").read_text())
     assert config["mis_execution"]["requested_device_id"] == DEVICE
-    assert config["mis_execution"]["provider_parameters"] == {"shots": SHOTS}
+    assert config["mis_execution"]["provider_parameters"] == {
+        "shots": SHOTS, "qaoa_reps": 2, "qaoa_maxiter": 2,
+    }
     assert config["mis_execution"]["random_seed"] is None
 
     raw_journal = journal.read_bytes()
@@ -111,7 +112,7 @@ def test_cli_submission_and_read_only_recovery(cloud, monkeypatch, tmp_path, cap
     recovered = json.loads(capsys.readouterr().out)
     assert recovered["job_id"] == JOB
     assert recovered["samples"][0]["delta"] == [1, 1, 1] + [0] * (state["width"] - 3)
-    assert state["calls"] == ["prepare", "submit", "recover", "recover"]
+    assert state["calls"] == ["prepare", "submit", "recover"] * 3 + ["recover"]
     assert state["timeout"] is None
     assert journal.read_bytes() == raw_journal
 
@@ -129,7 +130,7 @@ def test_timeout_and_failed_publication_leave_job_recoverable(cloud, monkeypatch
     assert not (tmp_path / RUN).exists()
     assert journal.is_file()
 
-    args = ["--run-id", RUN, "--round-index", "0", "--journal", str(journal)]
+    args = ["--run-id", RUN, "--round-index", "0", "--journal", str(journal), "--evaluation-index", "0"]
     state["inject_recovery_client"]()
     assert cli._recover_ibm_main(args) == 1
     assert json.loads(capsys.readouterr().err)["job_id"] == JOB
@@ -145,7 +146,8 @@ def test_reconcile_uncertain_send_then_recover(cloud, monkeypatch, tmp_path, cap
     assert _start(monkeypatch, tmp_path) == 0
     capsys.readouterr()
     state["inject_recovery_client"]()
-    args = ["--run-id", RUN, "--journal", str(journal), "--ibm-wait-timeout-seconds", "12.5"]
+    args = ["--run-id", RUN, "--journal", str(journal), "--ibm-wait-timeout-seconds", "12.5",
+            "--evaluation-index", "0"]
     assert cli._recover_ibm_main(args) == 1
     assert json.loads(capsys.readouterr().err)["correlation_id"] == state["correlation_id"]
     assert state["calls"] == ["prepare", "submit"]
@@ -181,7 +183,7 @@ def test_api_rejects_qpu_in_classical_baseline(tmp_path):
     with pytest.raises(ValueError, match="requires active reduction"):
         run_portfolio_experiment(
             RUN, output_root=tmp_path, asset_count=6, reduction_policy=policy,
-            mis_solver_id=SOLVER, ibm_device=DEVICE,
+            mis_solver_id=SOLVER, ibm_device=DEVICE, ibm_qaoa_maxiter=2,
         )
 
 

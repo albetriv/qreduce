@@ -219,8 +219,8 @@ Examples:
     )
     solver_group.add_argument("--ibm-shots", type=int, help="IBM shots (default: Aer 100, QPU 1024).")
     solver_group.add_argument("--ibm-seed", type=int, help="IBM Aer simulator seed (default: 17).")
-    solver_group.add_argument("--ibm-qaoa-reps", type=int, help="IBM local QAOA depth (default: 2).")
-    solver_group.add_argument("--ibm-qaoa-maxiter", type=int, help="IBM local optimizer iteration limit (default: 100).")
+    solver_group.add_argument("--ibm-qaoa-reps", type=int, help="IBM QAOA depth (default: 2).")
+    solver_group.add_argument("--ibm-qaoa-maxiter", type=int, help="Positive IBM optimizer iteration limit (required for QPU; Aer default: 100).")
     solver_group.add_argument("--ibm-device", help="Explicit IBM Runtime device (required for ibm_cloud_qpu).")
     solver_group.add_argument(
         "--ibm-wait-timeout-seconds", type=float,
@@ -550,6 +550,9 @@ def _recover_ibm_main(argv: list[str]) -> int:
     )
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--round-index", type=int, default=0, help="Zero-based round index (default: 0).")
+    submissions = parser.add_mutually_exclusive_group()
+    submissions.add_argument("--evaluation-index", type=int, help="Zero-based variational evaluation index.")
+    submissions.add_argument("--final", action="store_true", help="Select the final variational submission.")
     paths = parser.add_mutually_exclusive_group()
     paths.add_argument("--output-root", default=DEFAULT_PORTFOLIO_OUTPUT_ROOT)
     paths.add_argument("--journal", type=Path, help="Explicit SQLite journal path instead of looking under --output-root.")
@@ -564,6 +567,13 @@ def _recover_ibm_main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     if args.round_index < 0:
         parser.error("--round-index must be nonnegative")
+    if args.evaluation_index is not None and args.evaluation_index < 0:
+        parser.error("--evaluation-index must be nonnegative")
+    submission_options = {}
+    if args.evaluation_index is not None:
+        submission_options["submission_id"] = f"eval:{args.evaluation_index}"
+    elif args.final:
+        submission_options["submission_id"] = "final"
     if args.reconcile_job_id is not None and (
         not args.reconcile_job_id or args.reconcile_job_id != args.reconcile_job_id.strip()
     ):
@@ -579,16 +589,17 @@ def _recover_ibm_main(argv: list[str]) -> int:
     try:
         backend = IBMCloudQPUMISBackend(journal_path=args.journal or journal)
         if args.reconcile_job_id is None:
-            result = backend.recover(args.run_id, args.round_index, timeout=timeout or None)
+            result = backend.recover(args.run_id, args.round_index, timeout=timeout or None, **submission_options)
         else:
             result = backend.reconcile(
                 args.run_id, args.round_index, args.reconcile_job_id, timeout=timeout or None,
+                **submission_options,
             )
     except (JournalError, TimeoutError) as exc:
         details = {key: value for key in ("job_id", "correlation_id") if (value := getattr(exc, key, None))}
         print(json.dumps({"error": str(exc), **details}), file=sys.stderr)
         return 1
-    except Exception:  # Do not echo provider diagnostics that can contain credentials.
+    except Exception:  # noqa: BLE001 - Do not echo provider diagnostics or credentials.
         print("Error: IBM recovery failed. No job was submitted or cancelled.", file=sys.stderr)
         return 1
     print(json.dumps(result))

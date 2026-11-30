@@ -62,6 +62,7 @@ async function verifyLegacyChainStrength() {
   const archive = JSON.parse(source.store.get(key));
   delete archive.entries[0].fields.chainStrengthMode;
   delete archive.entries[0].fields.misChainStrength;
+  await new Promise(resolve => source.w.setTimeout(resolve, 0));
   source.dom.window.close();
 
   // Both startup and import accept older archives without the chain-strength controls.
@@ -134,12 +135,18 @@ async function main() {
   delete legacy.entries[0].fields.ibmSeed;
   delete legacy.entries[0].fields.ibmDevice;
   delete legacy.entries[0].fields.ibmWaitTimeout;
+  delete legacy.entries[0].fields.ibmQaoaMaxiter;
+  delete legacy.entries[0].fields.ibmQaoaReps;
   for (const [, values] of expectedGroups) for (const value of values) {
     legacy.entries[0].fields.misSolver = value;
     const restored = launch(new Map([[key, JSON.stringify(legacy)]]));
     restored.select("Archivio precedente");
     restored.$("loadFavorite").click();
     assert.equal(restored.$("misSolver").value, value);
+    if (family === "portfolio_mv" && value === "ibm_cloud_qpu") {
+      assert.equal(restored.$("ibmQaoaMaxiter").value, "");
+      assert.equal(restored.$("copyCommand").disabled, true);
+    }
     assert.deepEqual(restored.errors, []);
     await new Promise(resolve => restored.w.setTimeout(resolve, 0));
     restored.dom.window.close();
@@ -154,6 +161,25 @@ async function main() {
     assert.equal(qpu.$("ibmSeed").disabled, true);
     assert.match(qpu.$("ibmDevice").closest(".field").querySelector(".error").textContent, /dispositivo/);
     qpu.set("ibmDevice", "ibm_test_device");
+    const fieldError = id => qpu.$(id).closest(".field").querySelector(".error").textContent;
+    assert.equal(qpu.$("ibmQaoaMaxiter").disabled, false);
+    assert.equal(qpu.$("ibmQaoaReps").placeholder, "2");
+    assert.match(fieldError("ibmQaoaMaxiter"), /obbligatorio/);
+    assert.equal(qpu.$("copyCommand").disabled, true);
+    assert.equal(qpu.$("saveFavorite").disabled, true);
+    for (const id of ["ibmQaoaMaxiter", "ibmQaoaReps"]) {
+      for (const value of ["0", "-1", "1.5", "1e309", "9007199254740992"]) {
+        qpu.set(id, value);
+        // Number controls sanitize unrepresentable numbers to empty.
+        if (id === "ibmQaoaReps" && qpu.$(id).value === "") continue;
+        assert.match(fieldError(id), /intero positivo/);
+        assert.equal(qpu.$("copyCommand").disabled, true);
+      }
+      qpu.set(id, "1");
+      assert.equal(fieldError(id), "");
+    }
+    qpu.set("ibmQaoaMaxiter", "7");
+    qpu.set("ibmQaoaReps", "");
     qpu.set("ibmWaitTimeout", "-1");
     assert.match(qpu.$("ibmWaitTimeout").closest(".field").querySelector(".error").textContent, /maggiore o uguale/);
     qpu.set("ibmWaitTimeout", "0");
@@ -164,13 +190,42 @@ async function main() {
     assert.match(preview.textContent, /--ibm-wait-timeout-seconds\s+0/);
     assert.match(preview.textContent, /--ibm-shots\s+23/);
     assert.doesNotMatch(preview.textContent, /--ibm-seed/);
+    assert.match(preview.textContent, /--ibm-qaoa-maxiter\s+7/);
+    assert.doesNotMatch(preview.textContent, /--ibm-qaoa-reps/);
+    assert.equal(qpu.$("copyCommand").disabled, false);
+    qpu.set("ibmQaoaReps", "3");
+    assert.match(preview.textContent, /--ibm-qaoa-reps\s+3/);
+    const warning = qpu.$("ibmQpuFields").textContent;
+    assert.match(warning, /maxiter \+ 1/);
+    assert.match(warning, /ciascuno.*shot/);
+    assert.match(warning, /non riprende l'ottimizzatore/);
+    qpu.save("QPU variazionale");
+    const saved = JSON.parse(qpu.store.get(key)).entries.find(entry => entry.name === "QPU variazionale");
+    assert.equal(saved.fields.ibmQaoaMaxiter, "7");
+    assert.equal(saved.fields.ibmQaoaReps, "3");
+    qpu.set("ibmQaoaMaxiter", "11");
+    qpu.select("QPU variazionale");
+    qpu.$("loadFavorite").click();
+    assert.equal(qpu.$("ibmQaoaMaxiter").value, "7");
+    assert.match(preview.textContent, /--ibm-qaoa-reps\s+3/);
     qpu.set("misSolver", "ibm_local_simulator");
     assert.equal(qpu.$("ibmDevice").disabled, true);
-    assert.doesNotMatch(preview.textContent, /--ibm-(device|wait-timeout-seconds)/);
+    assert.equal(qpu.$("ibmQaoaMaxiter").disabled, true);
+    assert.equal(qpu.$("ibmQaoaReps").disabled, true);
+    assert.doesNotMatch(preview.textContent, /--ibm-(device|wait-timeout-seconds|qaoa-)/);
+    qpu.set("misSolver", "local_greedy");
+    assert.equal(qpu.$("ibmQpuFields").hidden, true);
+    assert.equal(qpu.$("ibmQaoaMaxiter").disabled, true);
+    assert.doesNotMatch(preview.textContent, /--ibm-/);
     qpu.set("misSolver", "ibm_cloud_qpu");
     qpu.set("maxRounds", "0");
     assert.equal(qpu.$("ibmWaitTimeout").disabled, true);
+    assert.equal(qpu.$("ibmQaoaMaxiter").disabled, true);
+    assert.equal(qpu.$("ibmQaoaReps").disabled, true);
     assert.doesNotMatch(preview.textContent, /--ibm-|ibm_cloud_qpu/);
+    qpu.$("resetDefaults").click();
+    assert.equal(qpu.$("ibmQaoaMaxiter").value, "");
+    assert.equal(qpu.$("ibmQaoaReps").value, "");
     assert.deepEqual(qpu.errors, []);
     await new Promise(resolve => qpu.w.setTimeout(resolve, 0));
     qpu.dom.window.close();
@@ -460,6 +515,8 @@ async function main() {
   tooLarge.save("Too large");
   assert.match(tooLarge.$("favoritesMessage").textContent, /oltre 5 MiB/);
   assert.equal(tooLarge.store.has(key), false);
+  // Flush pending validation/favorites observers before destroying the DOM.
+  await new Promise(resolve => tooLarge.w.setTimeout(resolve, 0));
   tooLarge.dom.window.close();
   for (const instance of [app, reopened, otherBrowser, memory, corrupted]) {
     assert.deepEqual(instance.errors, []);

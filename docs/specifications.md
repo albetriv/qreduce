@@ -91,7 +91,7 @@ implementazione.
 | Backend classici `cplex` e `scip` | obbligatorio: integrazioni lazy con failure esplicita se binding, runtime o licenza non sono disponibili |
 | Adapter annealing/BQM D-Wave Ocean remoto | opzionale; Leap Hybrid o QPU restano adapter distinti con capability, credenziali, device ed embedding dichiarati |
 | Backend MIS locale `ibm_local_simulator` | Implementato: QUBO canonica, QAOA variazionale con Qiskit Optimization e campionamento Aer locale opzionali. |
-| Backend MIS `ibm_cloud_qpu` | IBM Runtime opzionale per Portfolio MV, con device esplicito, journal obbligatorio e recupero separato; percorso verificato offline, non su hardware. |
+| Backend MIS `ibm_cloud_qpu` | Implementato e validato offline con test mirati IBM e documentazione: IBM Runtime opzionale per Portfolio MV, QAOA variazionale con COBYLA, device esplicito, journal obbligatorio e recupero separato. Hardware variazionale pendente con budget esplicito; fase 1 storica a parametri fissi riuscita su hardware. |
 | Altri adapter gate-based, ad esempio AWS Braket | opzionali; contratto predisposto, non integrati nel catalogo built-in |
 | Adapter neutral-atom, ad esempio Pasqal/Pulser | opzionale; contratto predisposto |
 | Backend MIS locale `pasqal_local` | Implementato: compilazione pesata DMM della QUBO canonica e simulazione locale. |
@@ -110,10 +110,31 @@ esecuzione asincrona. Dipendenze mancanti e richieste incompatibili producono
 failure esplicite. Una QUBO costante non richiede ottimizzazione e viene
 campionata dallo stato uniforme; i run storici a parametri fissi non sono modificati.
 
-Il backend `ibm_cloud_qpu` usa `qiskit-ibm-runtime` del gruppo `experiments` e invia un solo circuito
-misurato per round. Prima dell'invio registra nel journal SQLite la QUBO
+Il backend `ibm_cloud_qpu` usa `qiskit-ibm-runtime` del gruppo `experiments` e
+sostituisce il circuito a parametri fissi con QAOA variazionale e COBYLA.
+La profondità `qaoa_reps` (CLI `--ibm-qaoa-reps`) ha default `2` e deve essere
+un intero positivo. `qaoa_maxiter` (CLI `--ibm-qaoa-maxiter`) è obbligatorio
+esplicitamente e intero positivo, senza default QPU. Ogni livello è inizializzato
+con gamma `0.8` e beta `0.4`, ordinando tutti i gamma prima dei beta;
+inizializzazione e scala del circuito non sono dichiarate equivalenti ad Aer.
+Ogni valutazione invia un job misurato con gli shot configurati; il campionamento
+finale è un job separato con gli stessi shot, al miglior punto effettivamente
+valutato, non a un punto non valutato restituito dall'ottimizzatore.
+I limiti superiori per round sono:
+
+```text
+jobs <= maxiter + 1
+total_shots <= shots * (maxiter + 1)
+```
+
+Il journal riserva il round una sola volta per impedire riavvii automatici e
+rilanci di COBYLA sullo stesso run/round. Le identità degli invii sono
+`<round>/qaoa/eval:N` (indice da zero) e `<round>/qaoa/final`.
+Prima di ciascun invio registra nel journal SQLite la QUBO
 canonica con l'ordine dei nodi, il circuito transpilato in QPY e la mappa
-delle misure. Il recupero verifica le impronte, legge il job senza
+delle misure, insieme ai parametri esatti dell'invio. Il journal non conserva
+in modo durevole i conteggi dei risultati: questi vengono letti dal job remoto
+in sola lettura. Il recupero verifica le impronte, legge il job senza
 ricompilare e restituisce i campioni in ordine canonico. Il journal e il
 file di lock devono rimanere sullo stesso filesystem locale, in un percorso
 stabile e indipendente dalla pubblicazione degli artefatti dell'esperimento.
@@ -121,6 +142,20 @@ Il budget locale include l'attesa del journal e non cancella il job remoto;
 le chiamate SDK possono superarlo. Un invio incerto blocca nuovi invii per
 lo stesso run e round. La riconciliazione può associare un ID soltanto dopo
 aver verificato il job remoto con il tag di correlazione e il device.
+
+La CLI `recover-ibm` accetta `--evaluation-index N` oppure `--final`, mutuamente
+esclusivi; il finale è il default per i round variazionali. Il recupero legacy
+del singolo job per round è preservato senza selettori. Il recupero non invia
+job, non crea un finale assente, non riprende COBYLA e non riavvia la pipeline.
+
+La fase 1 storica a parametri fissi è riuscita: run `ptf_12_reduce_ibm_qpu`,
+job `dc6s39uq4uuc73ac3cj0` su `ibm_marrakesh`, 1000 shot. I problemi Aer e QPU sono
+identici; gli obiettivi finali del portafoglio sono rispettivamente
+`-0.12650455010750242` e `-0.11897876290435219`. Questa prova non valida il ciclo
+variazionale su hardware. Il ciclo variazionale è implementato e validato
+offline con test mirati IBM e documentazione; la prova hardware richiede ancora
+un budget esplicito. Non si dichiara superata l'intera suite: ulteriori test
+sono in corso e cinque failure di baseline sono confermate anche su HEAD.
 
 Il resolver IBM predisposto per il cloud accetta credenziali esplicite, quindi
 la coppia di variabili d'ambiente `IBM_QUANTUM_TOKEN` e

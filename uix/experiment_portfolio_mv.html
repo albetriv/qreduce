@@ -407,7 +407,19 @@
                   <div class="error" role="status"></div>
                 </div>
                 <div id="ibmQpuFields" hidden>
-                  <p>La QPU usa un job remoto. Il timeout locale non annulla il job.</p>
+                  <p>QAOA variazionale su QPU reale: ogni solve può inviare fino a <code>maxiter + 1</code> job remoti, ciascuno con il numero di shot configurato (default 1024). Verifica quota e costi prima di avviare. Il timeout locale non annulla il job; <code>recover-ibm</code> recupera il job, ma non riprende l'ottimizzatore.</p>
+                  <!-- PARAM_DESC: Budget esplicito obbligatorio per QAOA variazionale su QPU. Intero positivo; fino a maxiter + 1 job per solve, ciascuno con gli shot configurati. -->
+                  <div class="field">
+                    <label for="ibmQaoaMaxiter">Budget QAOA obbligatorio <span class="param">--ibm-qaoa-maxiter</span></label>
+                    <input id="ibmQaoaMaxiter" data-favorite-default="" type="number" min="1" step="1" required disabled>
+                    <div class="error" role="status"></div>
+                  </div>
+                  <!-- PARAM_DESC: Profondità QAOA su QPU. Intero positivo opzionale; default 2. -->
+                  <div class="field">
+                    <label for="ibmQaoaReps">Profondità QAOA <span class="param">--ibm-qaoa-reps</span></label>
+                    <input id="ibmQaoaReps" data-favorite-default="" type="number" min="1" step="1" placeholder="2" disabled>
+                    <div class="error" role="status"></div>
+                  </div>
                   <!-- PARAM_DESC: Nome obbligatorio del dispositivo IBM Runtime disponibile nella tua istanza. Usato solo per il backend QPU. -->
                   <div class="field">
                     <label for="ibmDevice">Dispositivo IBM Runtime <span class="param">--ibm-device</span></label>

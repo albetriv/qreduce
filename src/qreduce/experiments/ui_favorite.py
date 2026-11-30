@@ -56,6 +56,8 @@ _MV = {
     "mis-num-sweeps": "numSweeps",
     "ibm-device": "ibmDevice",
     "ibm-wait-timeout-seconds": "ibmWaitTimeout",
+    "ibm-qaoa-reps": "ibmQaoaReps",
+    "ibm-qaoa-maxiter": "ibmQaoaMaxiter",
 }
 _SR = {
     "csv-path": "csvPath",
@@ -138,6 +140,8 @@ _DEFAULTS = {
         "ibmSeed": "",
         "ibmDevice": "",
         "ibmWaitTimeout": "",
+        "ibmQaoaReps": "",
+        "ibmQaoaMaxiter": "",
         "modelExport": False,
         "modelExportPath": "",
     },
@@ -354,7 +358,10 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         "pasqal_cloud_emulator",
     }:
         raise ValueError("Pasqal shots require a Pasqal solver")
-    if seen & {"ibm-shots", "ibm-seed", "ibm-device", "ibm-wait-timeout-seconds"}:
+    if seen & {
+        "ibm-shots", "ibm-seed", "ibm-device", "ibm-wait-timeout-seconds",
+        "ibm-qaoa-reps", "ibm-qaoa-maxiter",
+    }:
         if solver not in {"ibm_local_simulator", "ibm_cloud_qpu"}:
             raise ValueError("IBM options require an IBM solver")
         if ("ibm-seed" in seen and solver != "ibm_local_simulator") or (
@@ -373,6 +380,8 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
             "ibm-seed",
             "ibm-device",
             "ibm-wait-timeout-seconds",
+            "ibm-qaoa-reps",
+            "ibm-qaoa-maxiter",
             "graph-edge-mode",
             "edge-mode",
             "correlation-threshold",

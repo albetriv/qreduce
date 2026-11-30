@@ -65,7 +65,41 @@ riduzione attiva e un dispositivo IBM Runtime esplicito. Il job esegue lavoro
 remoto reale: verifica disponibilità, quota e costi del tuo piano. La scadenza
 locale non annulla il job; per recuperarlo senza un nuovo invio, consulta la
 [guida Portfolio MV](docs/experiments/portfolio-mv.md#ibm-runtime-su-qpu).
-Il percorso è stato verificato con un client simulato, non su hardware reale.
+Il percorso QPU usa ora QAOA variazionale con COBYLA, al posto dei parametri
+fissi: `--ibm-qaoa-reps` ha default `2`; `--ibm-qaoa-maxiter` richiede un
+intero positivo esplicito (nessun default QPU). Gli shot configurati sono usati
+per ogni valutazione e per un campionamento finale separato al miglior punto
+effettivamente valutato. Per round il limite superiore è:
+
+```text
+jobs <= maxiter + 1
+total_shots <= shots * (maxiter + 1)
+```
+
+Ogni livello parte da gamma `0.8` e beta `0.4`: inizializzazione e scala del
+circuito non sono dichiarate equivalenti ad Aer. Il journal riserva il round
+una sola volta e distingue le identità `<round>/qaoa/eval:N` e
+`<round>/qaoa/final`; impedisce il riavvio automatico o tramite nuova esecuzione
+di COBYLA per lo stesso run/round. `recover-ibm --evaluation-index N` recupera
+una valutazione; `--final` è il default per i round variazionali. Il recupero
+legacy è preservato: non invia nuovi job e non riavvia la pipeline.
+
+La fase 1 a parametri fissi è già riuscita su hardware reale: run
+`ptf_12_reduce_ibm_qpu`, job `dc6s39uq4uuc73ac3cj0`, dispositivo `ibm_marrakesh`,
+1000 shot. I problemi Aer e QPU sono identici; gli obiettivi finali del
+portafoglio sono rispettivamente `-0.12650455010750242` e
+`-0.11897876290435219`. Il nuovo ciclo variazionale è implementato e validato
+offline con test mirati IBM e documentazione; non è ancora stato eseguito su
+hardware e richiede un budget esplicito prima della prova. Questo non implica
+che l'intera suite sia verde: ulteriori test sono in corso e cinque failure
+di baseline sono confermate anche su HEAD.
+
+Per IBM Runtime, come per Pasqal, se presente viene usata la CA locale
+`~/.cato/cato-ca.pem` insieme alle CA pubbliche, mantenendo attiva la verifica
+TLS. Le impostazioni esplicite `REQUESTS_CA_BUNDLE` e `CURL_CA_BUNDLE` hanno
+precedenza; in assenza della CA locale resta il comportamento standard. Una CA
+locale non valida causa un errore. Il bundle è temporaneo e la configurazione
+dell'ambiente viene ripristinata al termine dell'operazione cloud.
 
 Il resolver del backend cloud IBM usa credenziali
 esplicite, oppure le variabili `IBM_QUANTUM_TOKEN` e `IBM_QUANTUM_INSTANCE`,
