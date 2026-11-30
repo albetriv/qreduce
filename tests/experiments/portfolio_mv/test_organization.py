@@ -123,11 +123,11 @@ def test_portfolio_cli_output_root(monkeypatch):
 def test_portfolio_notebooks_use_family_directory():
     root = Path(__file__).resolve().parents[3]
     notebooks = sorted((root / "notebooks/experiments/portfolio_mv").glob("*.ipynb"))
-    assert len(notebooks) == 4
+    assert notebooks == [root / "notebooks/experiments/portfolio_mv/001_mwis_pasqal_2d.ipynb"]
     for notebook in notebooks:
         content = json.loads(notebook.read_text(encoding="utf-8"))
         sources = "\n".join("".join(cell["source"]) for cell in content["cells"])
-        assert 'repository_root / "outputs/portfolio_mv/' in sources
+        assert 'REPOSITORY_ROOT / "outputs" / "portfolio_mv"' in sources
         assert "--output-root outputs " not in sources
 
 

@@ -1,0 +1,50 @@
+{
+  "application": "qreduce-uix-favorites",
+  "version": 1,
+  "family": "portfolio_mv",
+  "entries": [
+    {
+      "name": "ptf_12_classic",
+      "format": "inline",
+      "command": "poetry run python -m qreduce.experiments.portfolio_mv --run-id ptf_12_classic --asset-count 12 --risk-aversion 0.1 --observation-count 120 --lower-bound 0.04 --upper-bound 0.3 --min-selected-assets 4 --max-selected-assets 7 --max-reduction-rounds 0 --max-end-to-end-runtime-seconds 0 --classical-time-limit-seconds 0 --classical-solver-id cplex",
+      "fields": {
+        "assetCount": "12",
+        "chainStrengthMode": "auto",
+        "classicalSolver": "cplex",
+        "classicalTimeLimit": "0",
+        "correlationThreshold": "0.9",
+        "domainRecovery": "fail",
+        "edgeMode": "near_duplicate",
+        "embeddingProfile": "none",
+        "endToEndBudget": "0",
+        "generationSeed": "42",
+        "infeasibleRecovery": "fail",
+        "logConfig": "",
+        "lowerBound": "0.04",
+        "maxItems": "7",
+        "maxRounds": "0",
+        "maxSelectedAssets": "7",
+        "minItems": "1",
+        "minReductionRatio": "0.1",
+        "minSelectedAssets": "4",
+        "misChainStrength": "",
+        "misSolver": "local_greedy",
+        "modelExport": false,
+        "modelExportPath": "",
+        "numReads": "",
+        "numSourceMisCandidates": "1",
+        "numSweeps": "",
+        "observationCount": "120",
+        "outputRoot": "outputs/portfolio_mv",
+        "pasqalShots": "",
+        "recoveryAttempts": "0",
+        "returnDifference": "0.1",
+        "riskAversion": "0.1",
+        "runId": "ptf_12_classic",
+        "targetBinary": "3",
+        "upperBound": "0.3",
+        "varianceDifference": "0.1"
+      }
+    }
+  ]
+}

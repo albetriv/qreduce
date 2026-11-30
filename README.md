@@ -46,6 +46,21 @@ Vincoli quadratici, conici, indicatori o non lineari richiedono una
 riformulazione o un'estensione esplicita del contratto. Le specifiche
 dettagliate sono in [`docs/specifications.md`](./docs/specifications.md).
 
+Per orientarsi tra mapping, campionamento e hardware, vedi le guide visuali
+[D-Wave](docs/dwave-guida-visuale.md) e [Pasqal](docs/pasqal-guida-visuale.md).
+
+### Pasqal: stato attuale
+
+I backend `pasqal_local` e `pasqal_cloud_emulator` implementano la
+compilazione pesata DMM della QUBO canonica e la verifica della fedeltà dei
+minimi fisici prima del campionamento. La verifica è limitata alle istanze
+enumerabili e non garantisce campioni ottimi. Non è previsto un fallback non
+pesato; il percorso hardware Pasqal è stato rimosso. Il cloud usa solo `EMU_FREE`.
+
+Le prove su due istanze nel [piano di migrazione](PIANO-MIGRAZIONE-PASQAL-MWIS.md)
+non costituiscono una prova remota end-to-end del backend QReduce. Per dettagli
+si veda la [guida Pasqal](docs/pasqal-guida-visuale.md).
+
 Le tre modalita` di esecuzione sono determinate da `max_reduction_rounds`:
 - `0`: classical-only baseline, senza riduzione;
 - `1`: single-pass, un solo round di riduzione;

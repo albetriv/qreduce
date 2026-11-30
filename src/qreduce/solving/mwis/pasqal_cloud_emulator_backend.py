@@ -1,21 +1,7 @@
-"""Pasqal Cloud emulator backend for remote MIS execution.
+"""Fidelity-verified weighted DMM execution on Pasqal Cloud EMU_FREE."""
 
-This backend implements neutral-atom MIS solving via Pasqal Cloud emulators:
-1. Exact presolve for trivially solvable graphs (edgeless) - no cloud submission
-2. Remote execution on EMU_FREE via the pinned Pasqal Cloud SDK transport
-3. Transparent weight encoding mode (classical ranking, not physical encoding)
-4. Persistent batch_id before polling for recovery support
-
-The backend requires explicit selection of the free EMU_FREE service.
-
-Credentials are resolved from:
-1. Environment variables: PASQAL_USERNAME, PASQAL_PASSWORD, PASQAL_PROJECT_ID
-2. Profile file: ~/.pasqual/credentials
-
-Weights are used only for classical ranking of samples, not physically
-encoded in the Hamiltonian.
-"""
-
+import hashlib
+import json
 from collections.abc import Mapping
 from contextlib import ExitStack
 from enum import StrEnum
@@ -35,6 +21,7 @@ from qreduce.solving.mwis.contracts import (
     MISCompletionStatus,
     RawMISSample,
 )
+from qreduce.solving.mwis.dmm_compiler import compile_dmm
 from qreduce.solving.mwis.pasqal_cloud_tls import pasqal_ca_environment
 from qreduce.solving.mwis.pasqal_credentials import (
     PasqalCredentialsError,
@@ -42,11 +29,6 @@ from qreduce.solving.mwis.pasqal_credentials import (
 )
 from qreduce.solving.mwis.pasqal_mapping import diagnose_layout, search_layout
 from qreduce.solving.mwis.presolve import PresolveStatus, try_presolve
-from qreduce.solving.mwis.pulse_strategy import (
-    build_pulse_sequence,
-    default_smoothed_annealing_config,
-    diagnose_pulse_strategy,
-)
 from qreduce.status import BackendFamily, ExecutionMode, ProblemForm, TerminalReason
 
 
@@ -64,7 +46,44 @@ EMU_FREE_DEVICE_ID = "cloud:emu_free"
 EMU_FREE_MAX_ATOMS = 12
 
 # Payload version: increment when changing payload structure
-PAYLOAD_VERSION = 1
+PAYLOAD_VERSION = 2
+
+
+def _digest(value: Any) -> str:
+    """Hash a canonical JSON representation, rejecting non-finite numbers."""
+    def validate_keys(item: Any) -> None:
+        if isinstance(item, dict):
+            if any(not isinstance(key, str) for key in item):
+                raise TypeError("Hash input object keys must be strings.")
+            for nested in item.values():
+                validate_keys(nested)
+        elif isinstance(item, (list, tuple)):
+            for nested in item:
+                validate_keys(nested)
+
+    validate_keys(value)
+    data = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(data.encode("utf-8")).hexdigest()
+
+
+def _strict_json(value: str) -> Any:
+    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result = {}
+        for key, item in pairs:
+            if key in result:
+                raise ValueError("Duplicate key in abstract representation.")
+            result[key] = item
+        return result
+
+    return json.loads(value, object_pairs_hook=unique_object)
+
+
+def _binding(problem, device, sequence) -> dict[str, str]:
+    return {
+        "qubo_sha256": _digest(problem.qubo.to_dict()),
+        "profile_sha256": _digest(_strict_json(device.to_abstract_repr())),
+        "sequence_sha256": _digest(_strict_json(sequence.to_abstract_repr())),
+    }
 
 
 def _sdk_available() -> tuple[bool, str | None]:
@@ -76,7 +95,7 @@ def _sdk_available() -> tuple[bool, str | None]:
     """
     try:
         from pulser import Register  # noqa: F401
-        from pulser.devices import AnalogDevice  # noqa: F401
+        from pulser.devices import WeightedAnalogDevice  # noqa: F401
 
         return True, None
     except ImportError:
@@ -116,11 +135,8 @@ class PasqalCloudEmulatorMISBackend:
     3. Persists batch_id before polling for recovery support
     4. Returns raw samples for classical ranking by MWIS weight
 
-    Weight handling:
-    - Weights are NOT physically encoded in the Hamiltonian
-    - The backend solves unweighted MIS (all nodes have equal "weight")
-    - Weights are used only for classical ranking of samples post-execution
-    - This is explicitly declared as WeightEncodingMode.CLASSICAL_RANKING
+    The canonical QUBO is physically encoded and its diagonal endpoint is
+    exhaustively checked; this does not certify the measured samples.
 
     Required compilation parameters:
     - _emulator_service: Explicit emulator service (currently only "emu_free")
@@ -310,86 +326,56 @@ class PasqalCloudEmulatorMISBackend:
         # Non-trivial graph: build Pulser sequence for cloud submission
         try:
             from pulser import Register
-            from pulser.devices import AnalogDevice
+            from pulser.devices import WeightedAnalogDevice
 
-            if not problem.graph.node_ids:
-                raise ValueError("empty graph is unsupported")
+            from qreduce.solving.mwis.pasqal_mapping import LayoutSearchExhausted
 
-            def make_register(coords):
-                return Register({
-                    f"q{i}": coords[node]
-                    for i, node in enumerate(problem.graph.node_ids)
-                })
+            device = WeightedAnalogDevice
+            compiled = None
+            last_error = None
 
             def accept(coords):
+                nonlocal compiled, last_error
                 try:
-                    AnalogDevice.validate_register(make_register(coords))
+                    register = Register({node: coords[node] for node in problem.qubo.node_order})
+                    device.validate_register(register)
+                    compiled = compile_dmm(
+                        problem, register, device, scale=2.0, amplitude=3.0,
+                        max_nodes=EMU_FREE_MAX_ATOMS,
+                    )
                     return True
-                except ValueError:
+                except ValueError as error:
+                    last_error = str(error)
                     return False
 
-            coords, diag = search_layout(
-                problem.graph,
-                10.0,
-                1.0,
-                attempts=attempts,
-                seed=seed,
-                min_distance=AnalogDevice.min_atom_distance,
-                accept=accept,
-            )
-            register = make_register(coords)
-            AnalogDevice.validate_register(register)
-            if not diagnose_layout(problem.graph, coords, 10.0, 1.0)["valid"]:
-                raise ValueError("invalid final layout")
-
-            # Use smoothed annealing pulse strategy
-            pulse_config = default_smoothed_annealing_config()
-
-            # Set a conservative edge penalty scale
-            from math import dist
-            if problem.graph.edges:
-                min_edge = min(
-                    AnalogDevice.interaction_coeff / dist(coords[a], coords[b]) ** 6
-                    for a, b in problem.graph.edges
+            try:
+                coords, diag = search_layout(
+                    problem.graph, 10.0, 1.0, attempts=attempts, seed=seed,
+                    min_distance=device.min_atom_distance, accept=accept,
                 )
-                from dataclasses import replace
-                pulse_config = replace(
-                    pulse_config,
-                    final_detuning_rad_per_us=min(pulse_config.final_detuning_rad_per_us, 0.5 * min_edge)
-                )
-            seq = build_pulse_sequence(pulse_config, register, AnalogDevice)
-
-            # Compute minimum distance for diagnostics
-            min_dist = None
-            if len(coords) >= 2:
-                import math
-                distances = []
-                nodes_list = list(coords.keys())
-                for i in range(len(nodes_list)):
-                    for j in range(i + 1, len(nodes_list)):
-                        xi, yi = coords[nodes_list[i]]
-                        xj, yj = coords[nodes_list[j]]
-                        d = math.sqrt((xi - xj) ** 2 + (yi - yj) ** 2)
-                        distances.append(d)
-                min_dist = min(distances) if distances else None
-
-            # Get pulse diagnostics
-            pulse_diagnostics = diagnose_pulse_strategy(pulse_config, min_distance_um=min_dist)
-
+            except LayoutSearchExhausted as error:
+                if error.geometric_candidates and last_error:
+                    raise ValueError(f"layout search exhausted; candidate rejected: {last_error}") from error
+                raise
+            if compiled is None:
+                raise ValueError("no faithful weighted sequence")
+            seq = compiled.sequence
             payload = {
+                "payload_version": PAYLOAD_VERSION,
+                "physical_validation_scope": "diagonal_endpoint_not_dynamics",
                 "presolve_applied": False,
                 "sequence_abstract_repr": seq.to_abstract_repr(),
-                "target": "AnalogDevice",
+                "target": "WeightedAnalogDevice",
                 "emulator_service": service.value,
                 "node_order": list(request.node_order),
                 "coordinates": [list(coords[n]) for n in request.node_order],
                 "mapping": diag,
                 "sdk_version": _get_sdk_version(),
                 "pulser_version": version("pulser-core"),
-                "weight_encoding_mode": WeightEncodingMode.CLASSICAL_RANKING.value,
-                "pulse_strategy": pulse_config.to_dict(),
-                "pulse_diagnostics": pulse_diagnostics.to_dict(),
-                "min_interatomic_distance_um": min_dist,
+                "weight_encoding_mode": WeightEncodingMode.PHYSICALLY_ENCODED.value,
+                "detunings": list(compiled.detunings),
+                "fidelity": compiled.report.to_dict(),
+                "binding": _binding(problem, device, seq),
                 "pasqal_profile": profile,
             }
 
@@ -485,6 +471,8 @@ class PasqalCloudEmulatorMISBackend:
             or request.run_id != compiled_job.run_id
             or request.round_index != compiled_job.round_index
             or request.node_order != compiled_job.node_order
+            or tuple(compiled_job.compiled_problem.graph.node_ids) != tuple(compiled_job.node_order)
+            or tuple(compiled_job.compiled_problem.qubo.node_order) != tuple(compiled_job.node_order)
         ):
             return result([], TerminalReason.MIS_BACKEND_CAPABILITY_MISMATCH, "Job identity mismatch.")
 
@@ -581,8 +569,11 @@ class PasqalCloudEmulatorMISBackend:
             compiled_job.provider_payload_type != "pasqal.cloud.sequence"
             or compiled_job.provider_payload_version != PAYLOAD_VERSION
             or not isinstance(payload, Mapping)
-            or payload.get("target") != "AnalogDevice"
+            or payload.get("target") != "WeightedAnalogDevice"
+            or payload.get("payload_version") != PAYLOAD_VERSION
+            or payload.get("weight_encoding_mode") != WeightEncodingMode.PHYSICALLY_ENCODED.value
             or payload.get("node_order") != list(compiled_job.node_order)
+            or tuple(compiled_job.compiled_problem.qubo.node_order) != tuple(compiled_job.node_order)
             or payload.get("presolve_applied") is not False
             or compiled_job.effective_device_id != EMU_FREE_DEVICE_ID
             or len(compiled_job.node_order) > EMU_FREE_MAX_ATOMS
@@ -610,7 +601,7 @@ class PasqalCloudEmulatorMISBackend:
         try:
             from pasqal_cloud import PasqalCloudConnection
             from pulser import Sequence
-            from pulser.devices import AnalogDevice
+            from pulser.devices import WeightedAnalogDevice
 
             from qreduce.solving.mwis.pasqal_cloud_persistence import (
                 make_persistence_callback,
@@ -628,21 +619,27 @@ class PasqalCloudEmulatorMISBackend:
 
             # Reconstruct sequence from payload
             seq = Sequence.from_abstract_repr(payload["sequence_abstract_repr"])
-            if tuple(seq.register.qubit_ids) != tuple(f"q{i}" for i in range(len(compiled_job.node_order))):
+            if tuple(seq.register.qubit_ids) != tuple(compiled_job.node_order):
                 raise ValueError("invalid atom order in sequence")
-
-            # Validate register against device
-            if seq.device != AnalogDevice:
+            if seq.device != WeightedAnalogDevice:
                 raise ValueError("invalid device in sequence")
-            AnalogDevice.validate_register(seq.register)
-
-            # Validate geometry
-            coords = {
-                node: tuple(float(value) for value in seq.register.qubits[f"q{i}"])
-                for i, node in enumerate(compiled_job.node_order)
-            }
+            WeightedAnalogDevice.validate_register(seq.register)
+            coords = {node: tuple(float(value) for value in seq.register.qubits[node])
+                      for node in compiled_job.node_order}
             if not diagnose_layout(compiled_job.compiled_problem.graph, coords, 10.0, 1.0)["valid"]:
                 raise ValueError("invalid geometry in sequence")
+            if payload.get("coordinates") != [list(coords[n]) for n in compiled_job.node_order]:
+                raise ValueError("inconsistent coordinates")
+            if payload.get("binding") != _binding(compiled_job.compiled_problem, WeightedAnalogDevice, seq):
+                raise ValueError("invalid compilation binding")
+            checked = compile_dmm(
+                compiled_job.compiled_problem, seq.register, WeightedAnalogDevice,
+                scale=2.0, amplitude=3.0, max_nodes=EMU_FREE_MAX_ATOMS,
+            )
+            if (json.loads(seq.to_abstract_repr()) != json.loads(checked.sequence.to_abstract_repr())
+                or payload.get("detunings") != list(checked.detunings)
+                or payload.get("fidelity") != checked.report.to_dict()):
+                raise ValueError("sequence does not match verified compilation")
 
             # Security: Refuse to connect if TLS verification is disabled
             # The SDK respects PASQAL_SKIP_SSL_VERIFY which is a security risk
@@ -672,6 +669,8 @@ class PasqalCloudEmulatorMISBackend:
                 project_id=credentials.project_id,
                 pasqal_profile=profile,
                 sdk_version=_get_sdk_version(),
+                payload_version=PAYLOAD_VERSION,
+                binding=dict(payload["binding"]),
             )
             phase = "submit"
             submission = submit_sequence(
@@ -709,7 +708,7 @@ class PasqalCloudEmulatorMISBackend:
                 raise TimeoutError
 
             # Decode to samples using shared logic
-            weight_encoding = payload.get("weight_encoding_mode", WeightEncodingMode.CLASSICAL_RANKING.value)
+            weight_encoding = WeightEncodingMode.PHYSICALLY_ENCODED.value
 
             phase = "decode"
             samples = decode_results_to_samples(

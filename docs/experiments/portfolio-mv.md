@@ -79,15 +79,15 @@ In entrambe le modalità la correlazione assoluta deve raggiungere la soglia. In
 
 ### 4.4 Solver
 
+**Stato Pasqal:** `pasqal_local` e `pasqal_cloud_emulator` implementano la compilazione pesata DMM e la verifica di fedeltà alla QUBO canonica prima del campionamento; il cloud usa solo `EMU_FREE`, senza fallback non pesato. La verifica è limitata alle istanze enumerabili e non garantisce campioni ottimi. Il percorso hardware è stato rimosso. Le prove nel [piano](../../PIANO-MIGRAZIONE-PASQAL-MWIS.md) non dimostrano un'esecuzione remota end-to-end del backend QReduce.
+
 | Opzione | Significato, valori e default |
 |---|---|
-| `--mis-solver-id` | Solver MIS: `local_greedy` (default), `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`, `pasqal_qpu`. |
+| `--mis-solver-id` | Solver MIS: `local_greedy` (default), `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`. |
 | `--classical-solver-id` | Solver classico: `scip` (default) o `cplex`. |
 | `--classical-time-limit-seconds` | Limite per singola risoluzione classica, reale finito non negativo; default 60.0 secondi, 0 senza limite per singola risoluzione. Resta applicabile il budget complessivo. |
-| `--pasqal-shots` | Numero intero positivo di shot, solo per solver Pasqal; default 100 per locale ed emulatore cloud, esplicito e obbligatorio per QPU. |
+| `--pasqal-shots` | Numero intero positivo di shot, solo per solver Pasqal; default 100 per locale ed emulatore cloud. |
 | `--pasqal-emulator-service` | Servizio cloud: `emu_free`; obbligatorio esplicitamente e ammesso solo con `pasqal_cloud_emulator`, che richiede riduzione attiva. |
-| `--pasqal-device-id` | Identificatore non vuoto del dispositivo, obbligatorio e ammesso solo con `pasqal_qpu`. |
-| `--pasqal-cost-consent` | Conferma dei possibili costi, obbligatoria e ammessa solo con `pasqal_qpu`. |
 | `--mis-num-reads` | Numero intero positivo di letture, opzionale e solo per `dwave_simulated_annealing`; se omesso si usa il default del backend. |
 | `--mis-num-sweeps` | Numero intero positivo di sweep, opzionale e solo per `dwave_simulated_annealing`; se omesso si usa il default del backend. |
 | `--mis-embedding-profile` | `none` (default), `pegasus_p16` o `zephyr_z12`; un profilo diverso da `none` richiede `dwave_simulated_annealing` e riduzione attiva. |
@@ -95,7 +95,7 @@ In entrambe le modalità la correlazione assoluta deve raggiungere la soglia. In
 
 Esempio: a una run embedded su Pegasus o Zephyr aggiungere `--mis-chain-strength 0.75` per fissare la forza. L'opzione modifica solo gli accoppiamenti delle catene, non il repair. Per riprodurre una run storica, usare il suo `_chain_strength` registrato: le nuove run senza override usano `balanced_v1`, non la precedente politica `uniform_torque_compensation`. È un'euristica per il simulatore locale, non un default per QPU.
 
-Con `pasqal_local` e riduzione attiva occorre impostare esplicitamente `--max-end-to-end-runtime-seconds` a 0. `pasqal_qpu` richiede esattamente un round di riduzione; il cloud emulator richiede almeno un round.
+Con `pasqal_local` e riduzione attiva occorre impostare esplicitamente `--max-end-to-end-runtime-seconds` a 0. Il cloud emulator richiede almeno un round.
 
 ### 4.5 Politica di riduzione
 

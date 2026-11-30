@@ -925,7 +925,13 @@ var QReduceCommon = (function () {
       if (storage) {
         try {
           var raw = storage.getItem(key);
-          var current = raw === null ? [] : validateArchive(JSON.parse(raw));
+          var current;
+          try {
+            current = raw === null ? [] : validateArchive(JSON.parse(raw));
+          } catch (error) {
+            message("Archivio illeggibile o incompatibile: nessun dato sovrascritto. " + error.message);
+            return;
+          }
           if (JSON.stringify(envelope(current)) !== JSON.stringify(envelope(entries))) {
             message("Archivio modificato in un'altra finestra. Riapri la pagina prima di salvare.");
             return;

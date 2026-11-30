@@ -69,7 +69,7 @@ poetry run python -m qreduce.experiments.facility_location.run --help
 | --- | --- |
 | `--rounds` | Intero non negativo, massimo numero di round di riduzione; predefinito `0`, ossia baseline senza riduzione. |
 | `--solver` | Identificativo del solver classico: `scip` (predefinito) o `cplex`. |
-| `--mis-solver` | Solver del grafo di riduzione; predefinito `local_greedy`. Identificativi inclusi: `local_greedy`, `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`, `pasqal_qpu`. Usato nei round di riduzione. |
+| `--mis-solver` | Solver del grafo di riduzione; predefinito `local_greedy`. Identificativi inclusi: `local_greedy`, `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`. Usato nei round di riduzione. |
 | `--seed` | Intero, predefinito `7`; seed passato alle opzioni MIS e al solver classico. |
 | `--budget` | Secondi, numero finito non negativo; predefinito effettivo `60.0`. Budget complessivo condiviso tra round e recovery; `0` elimina il limite globale. |
 | `--classical-time-limit-seconds` | Secondi, numero finito non negativo; predefinito effettivo `60.0`. Limite per ciascuna invocazione del solver classico; `0` elimina il limite per solve, ma resta applicabile il budget globale. |
@@ -92,12 +92,13 @@ nei round di riduzione; i profili sono costruiti sull'istanza originale.
 | `--overlap-threshold` | Sovrapposizione minima dei profili, pesata per domanda, per creare un arco; in `[0, 1]`, predefinita `0.5`. |
 | `--capacity-difference` | Differenza relativa massima tra capacità per creare un arco, in `[0, 1]`; predefinita `0.25`. Anche la soglia di sovrapposizione deve essere soddisfatta. |
 
-Con `--rounds` maggiore di zero, i tre backend Pasqal non sono utilizzabili
+**Stato Pasqal:** `pasqal_local` e `pasqal_cloud_emulator` implementano la compilazione pesata DMM e la verifica di fedeltà alla QUBO canonica prima del campionamento; il cloud usa solo `EMU_FREE`, senza fallback non pesato. La verifica è limitata alle istanze enumerabili e non garantisce campioni ottimi. Il percorso hardware è stato rimosso. Le prove nel [piano](../../PIANO-MIGRAZIONE-PASQAL-MWIS.md) non dimostrano un'esecuzione remota end-to-end del backend QReduce.
+
+Con `--rounds` maggiore di zero, i backend Pasqal indicati non sono utilizzabili
 tramite questa CLI: il runner passa sempre un seed MIS intero, non supportato
-per il campionamento da nessuno dei tre. Impostare `--seed 0` non lo rimuove.
+per il loro campionamento. Impostare `--seed 0` non lo rimuove.
 Inoltre `pasqal_local` non supporta un budget globale positivo; `--budget 0`
-risolve solo questa limitazione, non quella del seed. Per `pasqal_qpu` servono
-anche device esplicito, shot e consenso ai costi, che questa CLI non espone.
+risolve solo questa limitazione, non quella del seed.
 Con `--rounds 0` il solver MIS non viene usato.
 
 ## 5. Directory degli artifact

@@ -49,8 +49,6 @@ def run_portfolio_experiment(
     mis_num_reads: int | None = None,
     pasqal_shots: int | None = None,
     pasqal_emulator_service: str | None = None,
-    pasqal_device_id: str | None = None,
-    pasqal_cost_consent: bool = False,
     mis_num_sweeps: int | None = None,
     mis_embedding_profile: str | None = None,
     mis_chain_strength: float | None = None,
@@ -138,8 +136,6 @@ def run_portfolio_experiment(
         mis_num_reads=mis_num_reads,
         pasqal_shots=pasqal_shots,
         pasqal_emulator_service=pasqal_emulator_service,
-        pasqal_device_id=pasqal_device_id,
-        pasqal_cost_consent=pasqal_cost_consent,
         mis_num_sweeps=mis_num_sweeps,
         mis_embedding_profile=mis_embedding_profile,
         mis_chain_strength=mis_chain_strength,
@@ -155,8 +151,6 @@ def run_portfolio_experiment(
         config = replace(config, reduction=reduction_policy)
     if mis_chain_strength is not None and config.reduction.max_reduction_rounds <= 0:
         raise ValueError("mis_chain_strength requires active reduction.")
-    if mis_solver_id == "pasqal_qpu" and config.reduction.max_reduction_rounds != 1:
-        raise ValueError("pasqal_qpu requires exactly one reduction round.")
 
     # Apply model export options
     if model_export_enabled or model_export_path is not None:

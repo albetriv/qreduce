@@ -22,6 +22,89 @@ from qreduce.artifacts.metadata import redact_metadata, to_primitive
 from qreduce.mwis.graph import Edge, ReductionGraph
 
 
+@dataclass(frozen=True, slots=True)
+class QuboFidelity:
+    """Exact ground-state comparison; a nonpositive margin is never certified."""
+
+    status: str
+    scale: float
+    tolerance: float
+    canonical_degeneracy: int
+    physical_degeneracy: int
+    admitted_canonical_optima: int
+    gap: float | None
+    max_linear_distortion: float | None
+    max_quadratic_distortion: float | None
+
+    def to_dict(self) -> dict[str, object]:
+        return to_primitive(self)
+
+
+def verify_qubo_fidelity(qubo, coordinates, detunings, c6_coefficient, *,
+                         scale=1.0, tolerance=1e-9, max_enumeration_size=12):
+    """Compare all binary QUBO states with the actual final diagonal Hamiltonian.
+
+    Detunings are per-node effective values, including global and local terms.
+    The tolerance is absolute in physical energy units. Near-optimal canonical
+    states are treated as non-optimal unless exactly degenerate, conservatively.
+    """
+    import math
+    from itertools import combinations, product
+    from fractions import Fraction
+
+    nodes = qubo.node_order
+    if (not math.isfinite(scale) or scale <= 0 or not math.isfinite(tolerance)
+            or tolerance < 0 or not math.isfinite(c6_coefficient) or c6_coefficient < 0):
+        raise ValueError("Invalid scale, tolerance or C6 coefficient")
+    if isinstance(max_enumeration_size, bool) or not isinstance(max_enumeration_size, int) or max_enumeration_size < 0:
+        raise ValueError("max_enumeration_size must be a nonnegative integer")
+    if set(coordinates) != set(nodes) or set(detunings) != set(nodes):
+        raise ValueError("Coordinates and detunings must cover exactly the QUBO nodes")
+    if len(nodes) > max_enumeration_size:
+        return QuboFidelity("unverifiable", scale, tolerance, 0, 0, 0, None, None, None)
+    for node in nodes:
+        point = coordinates[node]
+        if len(point) != 2 or not all(math.isfinite(v) for v in point) or not math.isfinite(detunings[node]):
+            raise ValueError("Coordinates and detunings must be finite")
+    interactions = {}
+    for a, b in combinations(nodes, 2):
+        distance = math.dist(coordinates[a], coordinates[b])
+        if distance <= 0:
+            raise ValueError("Atoms must have distinct coordinates")
+        interactions[(a, b)] = c6_coefficient / distance**6
+    linear_distortion = max((abs(-detunings[n] - scale * qubo.linear[n]) for n in nodes), default=0.0)
+    quadratic_distortion = max((abs(value - scale * qubo.quadratic.get(tuple(sorted(pair)), 0.0))
+                                for pair, value in interactions.items()), default=0.0)
+    energies = []
+    for state in product((0, 1), repeat=len(nodes)):
+        selected = {n for n, bit in zip(nodes, state) if bit}
+        # Exact arithmetic on the supplied binary floats avoids cancellation or a
+        # large constant offset turning a strictly suboptimal state into a tie.
+        canonical = Fraction(qubo.offset) + sum(Fraction(qubo.linear[n]) for n in nodes if n in selected) + sum(
+            Fraction(value) for (a, b), value in qubo.quadratic.items() if a in selected and b in selected)
+        # Compare physical energies exactly as well: floating-point summation can
+        # erase a small energy advantage next to large detunings and certify a
+        # non-optimal state as impossible (especially at zero tolerance).
+        physical = -sum(Fraction(detunings[n]) for n in nodes if n in selected) + sum(
+            Fraction(value) for (a, b), value in interactions.items() if a in selected and b in selected)
+        if not math.isfinite(canonical) or not math.isfinite(physical):
+            raise ValueError("Non-finite energy")
+        energies.append((canonical, physical))
+    minimum = min(c for c, _ in energies)
+    canonical_optima = [p for c, p in energies if c == minimum]
+    physical_min = min(p for _, p in energies)
+    exact_tolerance = Fraction(tolerance)
+    ground_count = sum(p <= physical_min + exact_tolerance for _, p in energies)
+    admitted = sum(p <= physical_min + exact_tolerance for p in canonical_optima)
+    nonoptimal = [p for c, p in energies if c != minimum]
+    gap = min(nonoptimal) - min(canonical_optima) if nonoptimal else None
+    faithful = gap is None or gap > exact_tolerance
+    return QuboFidelity("faithful" if faithful else "unfaithful", scale, tolerance,
+                        len(canonical_optima), ground_count, admitted,
+                        float(gap) if gap is not None else None,
+                        linear_distortion, quadratic_distortion)
+
+
 class InteractionClassification(StrEnum):
     """Classification of pairwise interactions."""
 

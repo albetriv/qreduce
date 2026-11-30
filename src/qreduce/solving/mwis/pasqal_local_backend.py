@@ -1,18 +1,6 @@
-"""Pulser local MIS sample generator with parametric annealing.
-
-This backend implements neutral-atom MIS solving with:
-1. Exact presolve for trivially solvable graphs (edgeless)
-2. Parametric pulse strategies (smoothed annealing default)
-3. Transparent weight encoding mode (classical ranking, not physical encoding)
-4. Geometry diagnostics for interaction fidelity
-
-Weights are used only for classical ranking of samples, not physically
-encoded in the Hamiltonian. This is explicitly declared in the audit
-metadata to maintain transparency.
-"""
+"""Local weighted Pulser compilation and QuTiP sampling."""
 
 from collections.abc import Mapping
-from dataclasses import replace
 from importlib.metadata import version
 from time import perf_counter
 
@@ -26,40 +14,28 @@ from qreduce.solving.mwis.contracts import (
     MISCompletionStatus,
     RawMISSample,
 )
-from qreduce.solving.mwis.geometry_diagnostics import (
-    compare_physical_vs_canonical,
-    diagnose_geometry_fidelity,
-)
+from qreduce.solving.mwis.dmm_compiler import compile_dmm
 from qreduce.solving.mwis.pasqal_mapping import diagnose_layout, search_layout
 from qreduce.solving.mwis.presolve import PresolveStatus, try_presolve
-from qreduce.solving.mwis.pulse_strategy import (
-    build_pulse_sequence,
-    default_smoothed_annealing_config,
-    diagnose_pulse_strategy,
-    legacy_constant_config,
-)
 from qreduce.status import BackendFamily, ExecutionMode, ProblemForm, TerminalReason
 
 LOCAL_QUTIP_MAX_ATOMS = 12
 
 # Payload version: increment when changing payload structure
-PAYLOAD_VERSION = 3  # v3 validates presolve identity/content and physical compilation.
+PAYLOAD_VERSION = 4  # Weighted DMM sequences only.
+
+
+def _presolve_matches_qubo(problem):
+    """Only certify graph presolve when its objective is the canonical QUBO."""
+    return (
+        all(problem.qubo.linear[node] == -problem.graph.node_weights[node]
+            for node in problem.graph.node_ids)
+        and all(value == 0 for value in problem.qubo.quadratic.values())
+    )
 
 
 class PasqalLocalMISBackend:
-    """Neutral-atom MIS backend with parametric annealing and exact presolve.
-
-    Key improvements over the legacy constant-pulse backend:
-    1. Exact presolve for edgeless graphs (100% accuracy, no backend needed)
-    2. Smoothed annealing schedule for proper adiabatic evolution
-    3. Transparent audit trail distinguishing backend samples from presolve
-
-    Weight handling:
-    - Weights are NOT physically encoded in the Hamiltonian
-    - The backend solves unweighted MIS (all nodes have equal "weight")
-    - Weights are used only for classical ranking of samples post-execution
-    - This is explicitly declared as WeightEncodingMode.CLASSICAL_RANKING
-    """
+    """Compile and sample a fidelity-verified weighted neutral-atom model."""
 
     provider_id = "pasqal"
     backend_id = "pasqal_local"
@@ -91,7 +67,7 @@ class PasqalLocalMISBackend:
             requires_geometric_mapping=True,
             supported_parameter_names=frozenset({"shots"}),
             supported_compilation_parameter_names=frozenset(
-                {"layout_attempts", "layout_seed", "use_legacy_pulse", "allow_unfaithful_physics"}
+                {"layout_attempts", "layout_seed"}
             ),
             required_sdk="pulser",
             maximum_variables=LOCAL_QUTIP_MAX_ATOMS,
@@ -104,14 +80,7 @@ class PasqalLocalMISBackend:
         )
 
     def compile(self, problem, request):
-        """Compile graph to Pulser sequence with presolve check and parametric annealing.
-
-        Compilation flow:
-        1. Check for exact presolve (edgeless graphs)
-        2. If presolve applies, return special payload with presolve result
-        3. Otherwise, build parametric annealing sequence (default: smoothed)
-        4. Use legacy constant pulse only if explicitly requested
-        """
+        """Presolve edgeless graphs or compile a certified weighted sequence."""
         start = perf_counter()
         caps = self.capabilities()
         validation = validate_compilation_request(problem, request, caps)
@@ -135,7 +104,7 @@ class PasqalLocalMISBackend:
                 "; ".join(i.message for i in validation.issues),
             )
         if (
-            request.requested_device_id not in (None, "AnalogDevice")
+            request.requested_device_id not in (None, "WeightedAnalogDevice")
             or request.residual_time_budget_seconds > 0
         ):
             return fail(
@@ -145,7 +114,6 @@ class PasqalLocalMISBackend:
         params = request.compilation_parameters
         attempts = params.get("layout_attempts", 1000)
         seed = params.get("layout_seed", 0)
-        use_legacy_pulse = params.get("use_legacy_pulse", False)
 
         if isinstance(seed, bool) or not isinstance(seed, int):
             return fail(
@@ -155,13 +123,13 @@ class PasqalLocalMISBackend:
 
         if isinstance(attempts, bool) or not isinstance(attempts, int) or attempts < 1:
             return fail(TerminalReason.MIS_BACKEND_CAPABILITY_MISMATCH, "layout_attempts must be a positive integer.")
-        if not isinstance(use_legacy_pulse, bool) or not isinstance(params.get("allow_unfaithful_physics", False), bool):
-            return fail(TerminalReason.MIS_BACKEND_CAPABILITY_MISMATCH, "Pulse and experimental flags must be boolean.")
-
         # Check for exact presolve opportunity (edgeless graphs)
         presolve_result = try_presolve(
             problem.graph, requested_backend_id=self.backend_id
         )
+
+        if presolve_result.status == PresolveStatus.APPLIED and not _presolve_matches_qubo(problem):
+            return fail(TerminalReason.MIS_COMPILATION_FAILED, "Presolve graph does not match canonical QUBO.")
 
         if presolve_result.status == PresolveStatus.APPLIED:
             # Edgeless graph: return presolve result without backend execution
@@ -169,12 +137,12 @@ class PasqalLocalMISBackend:
             payload = {
                 "presolve_applied": True,
                 "presolve_reason": presolve_result.reason.value if presolve_result.reason else None,
-                "presolve_delta": list(presolve_result.delta) if presolve_result.delta else None,
+                "presolve_delta": list(presolve_result.delta) if presolve_result.delta is not None else None,
                 "presolve_weight": presolve_result.selection_weight,
                 "presolve_size": presolve_result.num_selected,
                 "is_certified_optimal": presolve_result.is_certified_optimal,
                 "node_order": list(request.node_order),
-                "target": "AnalogDevice",
+                "target": "WeightedAnalogDevice",
                 "sdk_version": "presolve",
                 "weight_encoding_mode": WeightEncodingMode.NOT_APPLICABLE.value,
             }
@@ -210,126 +178,49 @@ class PasqalLocalMISBackend:
                 effective_compilation_parameters=params,
             )
 
-        # Non-trivial graph: proceed with Pulser compilation
+        # Search geometries until both device constraints and canonical fidelity hold.
         try:
             from pulser import Register
-            from pulser.devices import AnalogDevice
+            from pulser.devices import WeightedAnalogDevice
 
-            if not problem.graph.node_ids:
-                raise ValueError("empty graph is unsupported by Pulser")
-            if (
-                AnalogDevice.max_atom_num is not None
-                and len(problem.graph.node_ids) > AnalogDevice.max_atom_num
-            ):
-                return fail(
-                    TerminalReason.MIS_DEVICE_MAPPING_FAILED,
-                    "target_atom_limit_exceeded",
-                )
+            from qreduce.solving.mwis.pasqal_mapping import LayoutSearchExhausted
 
-            def make_register(coords):
-                return Register(
-                    {
-                        f"q{i}": coords[node]
-                        for i, node in enumerate(problem.graph.node_ids)
-                    }
-                )
+            device = WeightedAnalogDevice
+            last_error = None
+            compiled = None
 
             def accept(coords):
+                nonlocal last_error, compiled
                 try:
-                    AnalogDevice.validate_register(make_register(coords))
+                    register = Register({node: coords[node] for node in problem.qubo.node_order})
+                    device.validate_register(register)
+                    compiled = compile_dmm(problem, register, device, scale=2.0, amplitude=3.0, max_nodes=LOCAL_QUTIP_MAX_ATOMS)
                     return True
-                except ValueError:
+                except ValueError as error:
+                    last_error = str(error)
                     return False
 
-            coords, diag = search_layout(
-                problem.graph,
-                10.0,
-                1.0,
-                attempts=attempts,
-                seed=seed,
-                min_distance=AnalogDevice.min_atom_distance,
-                accept=accept,
-            )
-            register = make_register(coords)
-            AnalogDevice.validate_register(register)
-            if not diagnose_layout(problem.graph, coords, 10.0, 1.0)["valid"]:
-                raise ValueError("invalid final layout")
-
-            # Select pulse strategy
-            if use_legacy_pulse:
-                pulse_config = legacy_constant_config()
-            else:
-                pulse_config = default_smoothed_annealing_config()
-
-            # Set a conservative edge penalty scale; residual non-edge effects are
-            # checked exhaustively below, not assumed away by this pairwise bound.
-            if not use_legacy_pulse:
-                from math import dist
-                min_edge = min(AnalogDevice.interaction_coeff / dist(coords[a], coords[b]) ** 6
-                               for a, b in problem.graph.edges)
-                pulse_config = replace(pulse_config, final_detuning_rad_per_us=min(
-                    pulse_config.final_detuning_rad_per_us, 0.5 * min_edge))
-            seq = build_pulse_sequence(pulse_config, register, AnalogDevice)
-
-            # Compute minimum distance for diagnostics
-            min_dist = None
-            if len(coords) >= 2:
-                import math
-                distances = []
-                nodes_list = list(coords.keys())
-                for i in range(len(nodes_list)):
-                    for j in range(i + 1, len(nodes_list)):
-                        xi, yi = coords[nodes_list[i]]
-                        xj, yj = coords[nodes_list[j]]
-                        d = math.sqrt((xi - xj) ** 2 + (yi - yj) ** 2)
-                        distances.append(d)
-                min_dist = min(distances) if distances else None
-
-            # Get pulse diagnostics
-            pulse_diagnostics = diagnose_pulse_strategy(
-                pulse_config, min_distance_um=min_dist
-            )
-            pulse_diagnostics = replace(pulse_diagnostics, device_compatible=True)
-
-            # Get geometry diagnostics: analyze interaction fidelity
-            # Uses the final detuning as threshold for significant interaction
-            geometry_diag = diagnose_geometry_fidelity(
-                problem.graph,
-                coords,
-                interaction_threshold=pulse_config.final_detuning_rad_per_us,
-                c6_coefficient=AnalogDevice.interaction_coeff,
-                include_pair_details=False,  # Keep payload size small
-            )
-
-            # Compare physical Hamiltonian ground state vs canonical MWIS optimum
-            # Only for small graphs where full enumeration is tractable
-            physical_comparison = compare_physical_vs_canonical(
-                problem.graph,
-                coords,
-                pulse_config.final_detuning_rad_per_us,
-                c6_coefficient=AnalogDevice.interaction_coeff,
-                max_enumeration_size=LOCAL_QUTIP_MAX_ATOMS,
-            )
-
-            if (physical_comparison is None or not physical_comparison.all_ground_states_independent) and not params.get("allow_unfaithful_physics", False):
-                return fail(TerminalReason.MIS_DEVICE_MAPPING_FAILED,
-                            "Physical diagonal ground states violate independence or could not be verified; experimental override requires allow_unfaithful_physics=true.")
+            try:
+                coords, diag = search_layout(
+                    problem.graph, 10.0, 1.0, attempts=attempts, seed=seed,
+                    min_distance=device.min_atom_distance, accept=accept,
+                )
+            except LayoutSearchExhausted as error:
+                if error.geometric_candidates and last_error:
+                    raise ValueError(f"layout search exhausted; candidate rejected: {last_error}") from error
+                raise
             payload = {
-                "physical_validation_scope": "diagonal_only_not_dynamics" if not use_legacy_pulse else "diagonal_only_nonzero_final_amplitude",
-                "experimental_physics_override": params.get("allow_unfaithful_physics", False),
+                "physical_validation_scope": "diagonal_endpoint_not_dynamics",
                 "presolve_applied": False,
-                "sequence_abstract_repr": seq.to_abstract_repr(),
-                "target": "AnalogDevice",
+                "sequence_abstract_repr": compiled.sequence.to_abstract_repr(),
+                "target": "WeightedAnalogDevice",
                 "node_order": list(request.node_order),
                 "coordinates": [list(coords[n]) for n in request.node_order],
                 "mapping": diag,
                 "sdk_version": version("pulser-core"),
-                "weight_encoding_mode": WeightEncodingMode.CLASSICAL_RANKING.value,
-                "pulse_strategy": pulse_config.to_dict(),
-                "pulse_diagnostics": pulse_diagnostics.to_dict(),
-                "geometry_diagnostics": geometry_diag.to_dict(),
-                "physical_vs_canonical": physical_comparison.to_dict() if physical_comparison else None,
-                "min_interatomic_distance_um": min_dist,
+                "weight_encoding_mode": WeightEncodingMode.PHYSICALLY_ENCODED.value,
+                "detunings": list(compiled.detunings),
+                "fidelity": compiled.report.to_dict(),
             }
         except (ValueError, TypeError) as error:
             return fail(TerminalReason.MIS_DEVICE_MAPPING_FAILED, str(error))
@@ -352,7 +243,7 @@ class PasqalLocalMISBackend:
             effective_backend_id=self.backend_id,
             backend_family=BackendFamily.NEUTRAL_ATOM,
             execution_mode=ExecutionMode.LOCAL,
-            effective_device_id="AnalogDevice",
+            effective_device_id="WeightedAnalogDevice",
             runtime_seconds=elapsed,
             effective_compilation_parameters=params,
             capabilities_snapshot=caps,
@@ -421,7 +312,7 @@ class PasqalLocalMISBackend:
             or request.round_index != compiled_job.round_index
             or request.node_order != compiled_job.node_order
             or compiled_job.effective_provider_id != ("qreduce" if compiled_job.provider_payload_type == "pasqal.presolve" else self.provider_id)
-            or compiled_job.effective_backend_id not in (self.backend_id, "presolve_exact")
+            or compiled_job.effective_backend_id != ("presolve_exact" if compiled_job.provider_payload_type == "pasqal.presolve" else self.backend_id)
         ):
             return result(
                 [],
@@ -466,6 +357,7 @@ class PasqalLocalMISBackend:
             if (
                 compiled_job.provider_payload_version != PAYLOAD_VERSION
                 or expected.status != PresolveStatus.APPLIED
+                or not _presolve_matches_qubo(compiled_job.compiled_problem)
                 or not isinstance(payload, Mapping)
                 or payload.get("presolve_applied") is not True
                 or payload.get("node_order") != list(compiled_job.node_order)
@@ -541,36 +433,40 @@ class PasqalLocalMISBackend:
             )
 
         try:
+            import json
+
             from pulser import Sequence
             from pulser.backend import BitStrings, EmulationConfig
+            from pulser.devices import WeightedAnalogDevice
             from pulser_simulation import QutipBackendV2
 
             if (
                 compiled_job.provider_payload_type != "pasqal.pulser.sequence"
                 or compiled_job.provider_payload_version != PAYLOAD_VERSION
                 or not isinstance(payload, Mapping)
-                or payload.get("target") != "AnalogDevice"
+                or payload.get("target") != "WeightedAnalogDevice"
+                or compiled_job.effective_device_id != "WeightedAnalogDevice"
+                or payload.get("weight_encoding_mode") != WeightEncodingMode.PHYSICALLY_ENCODED.value
                 or payload.get("node_order") != list(compiled_job.node_order)
+                or tuple(compiled_job.compiled_problem.qubo.node_order) != tuple(compiled_job.node_order)
             ):
                 raise ValueError("invalid payload")
             seq = Sequence.from_abstract_repr(payload["sequence_abstract_repr"])
-            if tuple(seq.register.qubit_ids) != tuple(
-                f"q{i}" for i in range(len(compiled_job.node_order))
-            ):
+            if tuple(seq.register.qubit_ids) != tuple(compiled_job.node_order):
                 raise ValueError("invalid atom order")
-            from pulser.devices import AnalogDevice
-
-            if seq.device != AnalogDevice:
+            if seq.device != WeightedAnalogDevice:
                 raise ValueError("invalid device")
-            AnalogDevice.validate_register(seq.register)
-            coords = {
-                node: tuple(float(value) for value in seq.register.qubits[f"q{i}"])
-                for i, node in enumerate(compiled_job.node_order)
-            }
-            if not diagnose_layout(
-                compiled_job.compiled_problem.graph, coords, 10.0, 1.0
-            )["valid"]:
+            WeightedAnalogDevice.validate_register(seq.register)
+            coords = {node: tuple(float(v) for v in seq.register.qubits[node])
+                      for node in compiled_job.node_order}
+            if not diagnose_layout(compiled_job.compiled_problem.graph, coords, 10.0, 1.0)["valid"]:
                 raise ValueError("invalid geometry")
+            # Recompile from the canonical problem and actual register; never trust
+            # endpoint metadata or a serialized sequence supplied by the caller.
+            checked = compile_dmm(compiled_job.compiled_problem, seq.register, WeightedAnalogDevice, scale=2.0, amplitude=3.0,
+                                  max_nodes=LOCAL_QUTIP_MAX_ATOMS)
+            if json.loads(seq.to_abstract_repr()) != json.loads(checked.sequence.to_abstract_repr()):
+                raise ValueError("sequence does not match verified compilation")
             simulation = QutipBackendV2(
                 seq,
                 config=EmulationConfig(
@@ -587,8 +483,8 @@ class PasqalLocalMISBackend:
                 raise ValueError("shot count mismatch")
 
             # Extract pulse strategy info for sample metadata
-            weight_encoding = payload.get("weight_encoding_mode", WeightEncodingMode.CLASSICAL_RANKING.value)
-            pulse_strategy_info = payload.get("pulse_strategy", {})
+            weight_encoding = WeightEncodingMode.PHYSICALLY_ENCODED.value
+            pulse_strategy_info = {"strategy_id": "weighted_dmm"}
 
             samples = []
             for i, (bits, count) in enumerate(sorted(counts.items())):

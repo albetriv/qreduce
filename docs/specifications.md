@@ -92,35 +92,29 @@ implementazione.
 | Adapter annealing/BQM D-Wave Ocean remoto | opzionale; Leap Hybrid o QPU restano adapter distinti con capability, credenziali, device ed embedding dichiarati |
 | Adapter gate-based, ad esempio IBM Qiskit o AWS Braket | opzionale; contratto predisposto |
 | Adapter neutral-atom, ad esempio Pasqal/Pulser | opzionale; contratto predisposto |
-| Backend MIS locale `pasqal_local` | Pulser/QuTiP nel gruppo `experiments`, mapping 2D rigoroso, massimo 12 nodi, campioni MIS e ranking MWIS classico; nessun accesso remoto |
-| Backend MIS `pasqal_cloud_emulator` | Opzionale, portfolio MV, solo `emu_free`; massimo prudenziale di 12 atomi per gli invii. Un solo tentativo di creazione; riferimento durevole prima delle letture; recupero in sola lettura nel progetto originale, senza fallback. Verificato con trasporto simulato. |
-| Backend MIS `pasqal_qpu` | Opzionale, portfolio MV, un solo round. Ricerca vincolata sulle trappole dei layout calibrati idonei, con budget e verifica del margine geometrico. Preflight senza creazione batch anche dal modello canonico persistito del round 0 (`--from-artifacts`); distingue presolve classico e sequenza QPU misurata validata. Il run richiede device, shot e consenso espliciti; invio singolo e recupero con verifica del target. Test con trasporto simulato; pilota hardware completato sul percorso custom opt-in. |
+| Backend MIS locale `pasqal_local` | Implementato: compilazione pesata DMM della QUBO canonica e simulazione locale. |
+| Backend MIS `pasqal_cloud_emulator` | Implementato: compilazione pesata DMM e solo servizio `EMU_FREE`, senza fallback non pesato. |
+| QPU remota, embedding o mapping fisico | non richiesti dal kernel; richiesti soltanto dagli adapter che li dichiarano necessari |
 
-La modalità `preflight --layout-mode custom` è esplicita e richiede
-`Device.accepts_new_layouts`. Genera un registro dallo stesso grafo e delega a
-Pulser la collocazione delle trappole vuote, con limite di tentativi e deadline
-cooperativa. Diagnostica e hash identificano layout, specifiche e sequenza.
-`--sequence-output` esporta esattamente i byte della sequenza misurata, solo
-dopo la validazione, senza sovrascrivere file esistenti né inviare il batch.
-Il percorso calibrato resta il default e il comportamento EMU non cambia.
-`submit-preflight` ricarica il modello verificato del round 0 e la sequenza
-esportata; non esegue la compilazione. Verifica gli hash, la geometria e
-l'ordine atomo-nodo. `--check-only` non usa la rete; l'invio richiede consenso
-e controlla progetto, specifiche correnti e limiti degli shot. Il journal
-riserva il run ID prima dell'invio e salva il riferimento del batch prima
-del polling. Il comando restituisce i campioni MIS, non esegue il postcheck
-applicativo Portfolio MV.
+La migrazione dei backend Pasqal è implementata nel codice; il percorso
+hardware è stato rimosso. Le prove su due istanze riportate nel
+[piano](../PIANO-MIGRAZIONE-PASQAL-MWIS.md) non costituiscono una prova
+remota end-to-end del backend QReduce.
 
-Il configuratore Portfolio MV espone `pasqal_qpu` come opzione separata da
-`EMU_FREE`. Genera il comando solo con un round, device, shot e consenso
-espliciti; non contatta il cloud. Il consenso non viene ripristinato dai preferiti.
+La scelta del solver cambia la ricerca, non l'obiettivo MWIS:
+la QUBO canonica del round e` la fonte di verita`. La compilazione Pasqal deve
+codificare i pesi e verificare, a Rabi finale nulla, che tutti i minimi fisici
+siano ottimi canonici; puo` favorire un sottoinsieme degli ottimi degeneri,
+registrandolo. Entro una soglia esplicita la verifica enumera gli stati; oltre
+la soglia la fedelta` non e` verificabile e l'esecuzione deve essere rifiutata.
+Il presolve esatto dei grafi senza archi resta senza sequenza, shot o invio.
+Il ranking comune e la validazione dei campioni restano necessari, ma non
+sostituiscono la codifica dei pesi. Nessun fallback al percorso non pesato.
 
 Per invio e recupero Pasqal Cloud, la verifica TLS resta obbligatoria. Se il
 client non ha gia` un bundle CA esplicito, QReduce aggiunge la CA locale
 `~/.cato/cato-ca.pem`, quando presente, alle CA pubbliche per la sola durata
 dell'operazione. In assenza del file mantiene la configurazione standard.
-| QPU remota, embedding o mapping fisico | non richiesti dal kernel; richiesti soltanto dagli adapter che li dichiarano necessari |
-
 Le dipendenze Pasqal/Pulser sono raccolte nel gruppo Poetry `experiments`.
 L'installazione dell'SDK cloud non richiede credenziali; il backend locale
 non lo usa a runtime.
@@ -845,7 +839,7 @@ local classical heuristic or simulated annealing solver
 D-Wave Ocean local simulated annealing sampler (built-in ID dwave_simulated_annealing), Leap Hybrid sampler or QPU sampler with embedding management
 IBM Qiskit local simulator or IBM Quantum gate-based QPU
 AWS Braket local/managed simulator, gate-based QPU or annealing target when disponibile
-Pasqal/Pulser local emulator or neutral-atom QPU/service
+Pasqal/Pulser local emulator or EMU_FREE service
 ```
 
 L'elenco non impone l'adozione di un provider, non dichiara disponibili gli adapter non implementati e non implica che tutti gli adapter abbiano le stesse capability. L'assenza di credenziali, pacchetti, accesso remoto, topologia, geometria, quota o device compatibile deve produrre un errore o stato esplicito.
@@ -1667,7 +1661,7 @@ esplicita, seguita dall'aggiornamento di queste specifiche e della roadmap.
 
 Tra queste idee rientrano:
 
-- implementazione di ulteriori adapter per D-Wave Leap Hybrid e QPU, IBM Quantum/Qiskit, AWS Braket, Pasqal Cloud/QPU e altri provider;
+- implementazione di ulteriori adapter per D-Wave Leap Hybrid e QPU, IBM Quantum/Qiskit, AWS Braket, altri provider;
 - ulteriori esperimenti di portfolio o di altri domini, oltre agli esperimenti dimostrativi gia` previsti, e selezione automatica di backend, device e simulatori compatibili per classe di istanze;
 - politiche di graph construction apprese o data-driven;
 - integrazione con certificate di presolve e reduced-cost fixing;

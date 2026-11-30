@@ -119,13 +119,26 @@ def submit_sequence(
 
 
 def create_batch_once(transport, payload: dict[str, Any], *, deadline: float | None = None) -> str:
-    """Create a batch without redirects or SDK retries; return only a validated ID."""
+    """Create only an EMU_FREE batch, without redirects or SDK retries."""
+    if payload.get("device_type") != "EMU_FREE":
+        raise ValueError("Only EMU_FREE batch creation is supported.")
     from pasqal_cloud.http_client import HTTPClient
 
     if (_get_sdk_version() != "0.24.0" or type(transport) is not HTTPClient
             or transport.session.verify is not True):
         raise ValueError("Unexpected Pasqal SDK, transport or TLS settings.")
     url = transport._get_url("send_batch")
+    # Never send credentials to a caller-configured endpoint, even with valid TLS.
+    if url not in {
+        "https://apis.pasqal.cloud/core-fast/api/v1/batches",
+        "https://apis.sa.pasqal.cloud/core-fast/api/v1/batches",
+    }:
+        raise ValueError("Unexpected Pasqal batch endpoint.")
+    from requests.adapters import HTTPAdapter
+
+    adapter = transport.session.get_adapter(url)
+    if type(adapter) is not HTTPAdapter or adapter.max_retries.total != 0:
+        raise ValueError("Batch creation requires a no-retry HTTP adapter.")
     # Resolve authentication before the creation call; it cannot replay the POST.
     token = transport.user_token()
     if not token:
@@ -215,7 +228,7 @@ def read_batch_results(
         expected_project: Project ID to validate against.
         expected_shots: Expected shot count, or None to skip validation.
         job_ids: Optional job IDs to validate against.
-        expected_device_type: Expected device type (e.g., "EMU_FREE", "FRESNEL").
+        expected_device_type: Expected device type, including historical hardware IDs.
             If None, accepts EMU_FREE for backwards compatibility.
     """
     from pasqal_cloud.errors import BatchFetchingError

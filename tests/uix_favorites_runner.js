@@ -90,7 +90,10 @@ async function main() {
   if (family === "portfolio_mv") {
     const preset = launch();
     for (const name of ["portfolio_500_classic", "portfolio_500_dwave"]) {
-      const archive = JSON.parse(fs.readFileSync(path.join(root, "favorites", name + ".json"), "utf8"));
+      const presetPath = path.join(root, "favorites", name + ".json");
+      // Local presets are optional and are not distributed with the repository.
+      if (!fs.existsSync(presetPath)) continue;
+      const archive = JSON.parse(fs.readFileSync(presetPath, "utf8"));
       await preset.importData(archive);
       assert.match(preset.$("favoritesMessage").textContent, /Importati 1 preferiti/);
       preset.select(name);
@@ -269,8 +272,6 @@ async function main() {
     for (const savedValue of [undefined, "", "3"]) {
       const compatible = JSON.parse(JSON.stringify(archive));
       compatible.entries = [compatible.entries[0]];
-      delete compatible.entries[0].fields.pasqalQpuDevice;
-      delete compatible.entries[0].fields.pasqalQpuShots;
       if (savedValue === undefined) delete compatible.entries[0].fields.numSourceMisCandidates;
       else compatible.entries[0].fields.numSourceMisCandidates = savedValue;
       // Verify both existing local archives and imported JSON.
@@ -279,14 +280,10 @@ async function main() {
         if (imported) await legacy.importData(compatible);
         const storedBeforeLoad = legacy.store.get(key);
         legacy.set("numSourceMisCandidates", "7");
-        legacy.set("pasqalQpuDevice", "FRESNEL_CAN1");
-        legacy.set("pasqalQpuShots", "100");
         legacy.select(compatible.entries[0].name);
         assert.equal(legacy.$("loadFavorite").disabled, false);
         legacy.$("loadFavorite").click();
         assert.equal(legacy.$("numSourceMisCandidates").value, savedValue || "");
-        assert.equal(legacy.$("pasqalQpuDevice").value, "");
-        assert.equal(legacy.$("pasqalQpuShots").value, "");
         if (savedValue) assert.match(legacy.$("cliPreview").textContent, /--num-source-mis-candidates\s+3/);
         else assert.doesNotMatch(legacy.$("cliPreview").textContent, /--num-source-mis-candidates/);
         assert.deepEqual(legacy.errors, []);
@@ -294,21 +291,43 @@ async function main() {
         legacy.dom.window.close();
       }
     }
-    const qpu = launch();
-    qpu.set("misSolver", "pasqal_qpu");
-    qpu.set("pasqalQpuDevice", "FRESNEL_CAN1");
-    qpu.set("pasqalQpuShots", "100");
-    qpu.set("pasqalQpuConsent", true);
-    qpu.save("QPU");
-    const saved = JSON.parse(qpu.store.get(key)).entries[0];
-    assert.equal(saved.fields.pasqalQpuDevice, "FRESNEL_CAN1");
-    assert.equal(saved.fields.pasqalQpuConsent, undefined);
-    assert.equal(saved.command, "");
-    qpu.select("QPU");
-    qpu.$("loadFavorite").click();
-    assert.equal(qpu.$("pasqalQpuConsent").checked, false);
-    assert.equal(qpu.$("copyCommand").disabled, true);
-    qpu.dom.window.close();
+    // Removed solvers are rejected by generic select validation, without migration.
+    const legacyArchive = JSON.parse(JSON.stringify(archive));
+    legacyArchive.entries[0].fields.misSolver = "pasqal_qpu";
+    const historicalArchive = JSON.parse(JSON.stringify(legacyArchive));
+    historicalArchive.entries[0].fields.pasqalQpuDevice = "old-device";
+    historicalArchive.entries[0].fields.pasqalQpuShots = "100";
+    const historical = launch();
+    await historical.importData(historicalArchive);
+    assert.match(historical.$("favoritesMessage").textContent, /rifiutata/);
+    assert.equal(historical.store.has(key), false);
+    historical.dom.window.close();
+    const original = JSON.stringify(legacyArchive);
+    const rejectedImport = launch(new Map([[key, before]]));
+    await rejectedImport.importData(legacyArchive);
+    assert.match(rejectedImport.$("favoritesMessage").textContent, /rifiutata.*misSolver/);
+    assert.equal(rejectedImport.store.get(key), before);
+    assert.equal(JSON.stringify(legacyArchive), original);
+    rejectedImport.dom.window.close();
+
+    const legacyStore = new Map([[key, original]]);
+    const rejectedStorage = launch(legacyStore);
+    assert.match(rejectedStorage.$("favoritesStorage").textContent, /incompatibile.*misSolver/);
+    assert.equal(rejectedStorage.$("saveFavorite").disabled, true);
+    assert.equal(rejectedStorage.$("importFavorites").disabled, true);
+    rejectedStorage.save("Non salvare");
+    assert.equal(legacyStore.get(key), original);
+    assert.deepEqual(rejectedStorage.errors, []);
+    rejectedStorage.dom.window.close();
+
+    const concurrentStore = new Map([[key, before]]);
+    const concurrent = launch(concurrentStore);
+    concurrentStore.set(key, original);
+    concurrent.save("Non salvare");
+    assert.match(concurrent.$("favoritesMessage").textContent, /incompatibile.*misSolver/);
+    assert.equal(concurrentStore.get(key), original);
+    assert.equal(concurrent.$("favoritesList").options.length, 3);
+    concurrent.dom.window.close();
 
     // Compatibility must not allow arbitrary missing or unknown fields.
     for (const invalidFields of [

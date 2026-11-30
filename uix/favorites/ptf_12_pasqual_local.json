@@ -1,0 +1,50 @@
+{
+  "application": "qreduce-uix-favorites",
+  "version": 1,
+  "family": "portfolio_mv",
+  "entries": [
+    {
+      "name": "ptf_12_pasqual_local",
+      "format": "inline",
+      "command": "poetry run python -m qreduce.experiments.portfolio_mv --run-id ptf_12_pasqual_local --asset-count 12 --risk-aversion 0.1 --observation-count 120 --lower-bound 0.04 --upper-bound 0.3 --min-selected-assets 4 --max-selected-assets 7 --max-end-to-end-runtime-seconds 0 --classical-time-limit-seconds 0 --graph-edge-mode correlation_only --correlation-threshold 0.88 --candidate-domain-min-items 1 --candidate-domain-max-items 7 --target-binary-variables 3 --min-reduction-ratio 0.1 --num-source-mis-candidates 1 --mis-solver-id pasqal_local --pasqal-shots 5000 --classical-solver-id cplex",
+      "fields": {
+        "assetCount": "12",
+        "chainStrengthMode": "auto",
+        "classicalSolver": "cplex",
+        "classicalTimeLimit": "0",
+        "correlationThreshold": "0.88",
+        "domainRecovery": "fail",
+        "edgeMode": "correlation_only",
+        "embeddingProfile": "none",
+        "endToEndBudget": "0",
+        "generationSeed": "42",
+        "infeasibleRecovery": "fail",
+        "logConfig": "",
+        "lowerBound": "0.04",
+        "maxItems": "7",
+        "maxRounds": "1",
+        "maxSelectedAssets": "7",
+        "minItems": "1",
+        "minReductionRatio": "0.1",
+        "minSelectedAssets": "4",
+        "misChainStrength": "",
+        "misSolver": "pasqal_local",
+        "modelExport": false,
+        "modelExportPath": "",
+        "numReads": "",
+        "numSourceMisCandidates": "1",
+        "numSweeps": "",
+        "observationCount": "120",
+        "outputRoot": "outputs/portfolio_mv",
+        "pasqalShots": "5000",
+        "recoveryAttempts": "0",
+        "returnDifference": "0.1",
+        "riskAversion": "0.1",
+        "runId": "ptf_12_pasqual_local",
+        "targetBinary": "3",
+        "upperBound": "0.3",
+        "varianceDifference": "0.1"
+      }
+    }
+  ]
+}

@@ -205,6 +205,9 @@ binarie e violazioni dei vincoli con le tolleranze previste.
 
 ## 7. Riferimenti
 
+**Stato Pasqal:** `pasqal_local` e `pasqal_cloud_emulator` implementano la compilazione pesata DMM e la verifica di fedeltà alla QUBO canonica prima del campionamento; il cloud usa solo `EMU_FREE`, senza fallback non pesato. La verifica è limitata alle istanze enumerabili e non garantisce campioni ottimi. Il percorso hardware è stato rimosso. Questa CLI espone solo il backend locale. Le prove nel [piano](../../PIANO-MIGRAZIONE-PASQAL-MWIS.md) non dimostrano un'esecuzione remota end-to-end del backend QReduce.
+
+
 - [Sharpe, The Sharpe Ratio (1994)](https://web.stanford.edu/~wfsharpe/art/sr/sr.htm): definizione e interpretazione del rapporto di Sharpe.
 - M. Mattesi et al., [Diversifying Investments and Maximizing Sharpe Ratio: a novel QUBO formulation](https://arxiv.org/abs/2302.12291), 2023: formulazione QUBO distinta dal MIQP e dai vincoli settoriali qui descritti.
 - [Cornuéjols e Tütüncü, Optimization Methods in Finance](https://doi.org/10.1017/CBO9780511754871): modelli e trasformazioni per l'ottimizzazione di portafoglio.

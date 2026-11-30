@@ -41,7 +41,7 @@ from qreduce.solving.mwis.pasqal_credentials import resolve_pasqal_credentials
 logger = logging.getLogger(__name__)
 
 # Schema version for job reference files
-JOB_REFERENCE_SCHEMA_VERSION = "1.2"  # Updated for QPU support
+JOB_REFERENCE_SCHEMA_VERSION = "1.3"  # Weighted compilation binding is optional for historical references.
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +89,9 @@ class PasqalCloudJobReference:
 
     # QPU-specific fields (schema 1.2)
     target_type: str = "emulator"  # "emulator" or "qpu"
-    device_id: str | None = None  # QPU device ID (e.g., "FRESNEL")
+    device_id: str | None = None  # Historical device identity.
+    payload_version: int | None = None
+    binding: dict[str, str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable dictionary."""
@@ -110,6 +112,8 @@ class PasqalCloudJobReference:
             "job_ids": list(self.job_ids) if self.job_ids else None,
             "target_type": self.target_type,
             "device_id": self.device_id,
+            "payload_version": self.payload_version,
+            "binding": self.binding,
         }
 
     @classmethod
@@ -119,12 +123,23 @@ class PasqalCloudJobReference:
         if schema not in {"1.0", "1.1", "1.2", JOB_REFERENCE_SCHEMA_VERSION}:
             raise ValueError(f"Unsupported job reference schema: {schema}")
 
-        # Handle backwards compatibility with schema 1.0
+        # A missing mapping cannot establish the original register ordering.
+        # Never invent one, even for schema 1.0: raw batch counts remain available.
         atom_to_node_map = data.get("atom_to_node_map")
-        if atom_to_node_map is None:
-            # Schema 1.0 didn't have this, reconstruct from node_order
-            node_order = data["node_order"]
-            atom_to_node_map = {f"q{i}": node for i, node in enumerate(node_order)}
+        node_order = data.get("node_order")
+        if (not isinstance(node_order, list) or not node_order
+                or any(not isinstance(node, str) or not node for node in node_order)
+                or len(set(node_order)) != len(node_order)
+                or not isinstance(atom_to_node_map, dict)
+                or any(not isinstance(atom, str) or not atom or not isinstance(node, str)
+                       for atom, node in atom_to_node_map.items())
+                or len(atom_to_node_map) != len(node_order)
+                or set(atom_to_node_map.values()) != set(node_order)):
+            raise ValueError("Missing or invalid original Pasqal node mapping.")
+        job_ids = data.get("job_ids")
+        if job_ids is not None and (not isinstance(job_ids, list) or not job_ids
+                                    or any(not isinstance(job, str) or not job for job in job_ids)):
+            raise ValueError("Invalid Pasqal job IDs.")
 
         project_id = data.get("project_id", "unknown")
 
@@ -134,7 +149,7 @@ class PasqalCloudJobReference:
 
         # Infer target_type from emulator_service if not explicitly set
         emulator_service = data["emulator_service"]
-        if target_type == "emulator" and emulator_service == "qpu":
+        if "target_type" not in data and emulator_service == "qpu":
             target_type = "qpu"
 
         return cls(
@@ -153,6 +168,8 @@ class PasqalCloudJobReference:
             job_ids=tuple(data["job_ids"]) if data.get("job_ids") else None,
             target_type=target_type,
             device_id=device_id,
+            payload_version=data.get("payload_version"),
+            binding=dict(data["binding"]) if data.get("binding") is not None else None,
         )
 
 
@@ -207,6 +224,8 @@ def create_job_reference_from_submission(
     project_id: str,
     pasqal_profile: str,
     sdk_version: str,
+    payload_version: int | None = None,
+    binding: dict[str, str] | None = None,
 ) -> PasqalCloudJobReference:
     """Create a PasqalCloudJobReference from a SubmissionResult.
 
@@ -233,6 +252,8 @@ def create_job_reference_from_submission(
         ).isoformat(),
         pasqal_profile=pasqal_profile,
         sdk_version=sdk_version,
+        payload_version=payload_version,
+        binding=binding,
     )
 
 
@@ -246,6 +267,8 @@ def make_persistence_callback(
     project_id: str,
     pasqal_profile: str,
     sdk_version: str,
+    payload_version: int | None = None,
+    binding: dict[str, str] | None = None,
 ):
     """Create a SubmissionCallback that persists job references atomically.
 
@@ -269,6 +292,8 @@ def make_persistence_callback(
             project_id=project_id,
             pasqal_profile=pasqal_profile,
             sdk_version=sdk_version,
+            payload_version=payload_version,
+            binding=binding,
         )
         save_job_reference(reference, output_directory)
 

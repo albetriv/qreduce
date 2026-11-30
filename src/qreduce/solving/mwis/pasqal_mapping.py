@@ -11,6 +11,14 @@ from itertools import combinations
 from qreduce.mwis.graph import ReductionGraph
 
 
+class LayoutSearchExhausted(ValueError):
+    """Bounded search exhausted; candidates are not proof of incompatibility."""
+
+    def __init__(self, geometric_candidates: int):
+        super().__init__("layout_search_exhausted")
+        self.geometric_candidates = geometric_candidates
+
+
 def diagnose_layout(
     graph: ReductionGraph,
     coordinates: Mapping[str, Sequence[float]],
@@ -90,6 +98,7 @@ def search_layout(
     if graph.edges and min_distance > edge_max:
         raise ValueError("target_minimum_spacing_exceeds_edge_limit")
     width = max(1.0, len(graph.node_ids) ** 0.5) * nonedge_min
+    geometric_candidates = 0
     for attempt in range(attempts):
         if before_attempt is not None:
             before_attempt()
@@ -133,6 +142,8 @@ def search_layout(
             cy = sum(y for _, y in coords.values()) / len(coords)
             coords = {n: (x - cx, y - cy) for n, (x, y) in coords.items()}
         diagnostic = diagnose_layout(graph, coords, radius, margin)
+        if diagnostic["valid"]:
+            geometric_candidates += 1
         if diagnostic["valid"] and (accept is None or accept(coords)):
             diagnostic.update(
                 {
@@ -142,4 +153,4 @@ def search_layout(
                 }
             )
             return coords, diagnostic
-    raise ValueError("layout_search_exhausted")
+    raise LayoutSearchExhausted(geometric_candidates)

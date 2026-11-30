@@ -435,6 +435,57 @@ class TestPayloadValidation:
         assert result.completion_status == MISCompletionStatus.FAILED
 
 
+def test_presolve_rejects_reordered_problem_before_credentials():
+    pytest.importorskip("pulser")
+    backend = PasqalCloudEmulatorMISBackend()
+    original = edgeless_problem(2)
+    job = backend.compile(original, cloud_compilation_request(original)).compiled_job
+    reordered_graph = replace(original.graph, node_ids=tuple(reversed(original.graph.node_ids)))
+    reordered_qubo = build_mwis_qubo(reordered_graph, 3)
+    reordered_problem = CanonicalMWISProblem(reordered_graph, reordered_qubo, qubo_to_ising(reordered_qubo))
+    altered = replace(job)
+    object.__setattr__(altered, "compiled_problem", reordered_problem)
+    request = MISBackendRequest("run", 0, job.compiled_job_id, original.graph.node_ids, None, 10, 0)
+    with patch("qreduce.solving.mwis.pasqal_cloud_emulator_backend.resolve_pasqal_credentials") as credentials:
+        result = backend.solve(altered, request)
+    assert result.completion_status == MISCompletionStatus.FAILED
+    credentials.assert_not_called()
+
+
+def test_weighted_cloud_payload_and_tampering_rejected_before_connection(tmp_path):
+    pytest.importorskip("pulser")
+    pytest.importorskip("pasqal_cloud")
+    backend = PasqalCloudEmulatorMISBackend(job_reference_directory=tmp_path)
+    p = problem()
+    job = backend.compile(p, cloud_compilation_request(p)).compiled_job
+    assert job is not None
+    assert job.provider_payload["weight_encoding_mode"] == "physically_encoded"
+    assert set(job.provider_payload["binding"]) == {"qubo_sha256", "profile_sha256", "sequence_sha256"}
+    request = MISBackendRequest("run", 0, job.compiled_job_id, p.graph.node_ids, None, 10, 60)
+    for change in ({"binding": {}}, {"sequence_abstract_repr": "{}"},
+                   {"target": "AnalogDevice"}, {"payload_version": 1}):
+        altered = replace(job, provider_payload={**job.provider_payload, **change})
+        with patch("pasqal_cloud.PasqalCloudConnection") as connection:
+            result = backend.solve(altered, request)
+        assert result.completion_status == MISCompletionStatus.FAILED
+        connection.assert_not_called()
+
+
+def test_weighted_reference_binding_roundtrip(tmp_path):
+    from qreduce.solving.mwis.pasqal_cloud_persistence import make_persistence_callback
+    binding = {"qubo_sha256": "a", "profile_sha256": "b", "sequence_sha256": "c"}
+    callback = make_persistence_callback(
+        tmp_path, compiled_job_id="job", run_id="run", round_index=0,
+        node_order=("a",), project_id="project", pasqal_profile="default",
+        sdk_version="test", payload_version=PAYLOAD_VERSION, binding=binding,
+    )
+    callback(SimpleNamespace(batch_id="batch", service=PasqalCloudEmulatorService.EMU_FREE,
+                             shots=1, atom_order=("a",), submission_timestamp=0))
+    reference = load_job_reference(tmp_path / "pasqal_cloud_job_batch.json")
+    assert reference.payload_version == PAYLOAD_VERSION
+    assert reference.binding == binding
+
+
 class TestEmulatorServiceEnum:
     """Test PasqalCloudEmulatorService enum."""
 

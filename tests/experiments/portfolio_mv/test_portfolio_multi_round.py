@@ -3,7 +3,6 @@
 import json
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -84,7 +83,7 @@ def test_correlation_remains_available_without_compiled_graph(tmp_path, monkeypa
     assert graph is None
 
 
-def test_notebook_displays_persisted_round_and_partial_failure(tmp_path):
+def test_notebook_displays_persisted_round_and_partial_failure(tmp_path, monkeypatch):
     run = run_portfolio_experiment(
         "notebook",
         output_root=tmp_path,
@@ -92,18 +91,34 @@ def test_notebook_displays_persisted_round_and_partial_failure(tmp_path):
         reduction_policy=_multi_round_policy(6),
     )
     artifacts = load_experiment_run(run.run_directory)
+    from qreduce.notebooks.portfolio_mv import load_run_view, run_summary
+    from qreduce.experiments.portfolio_mv.analysis import load_portfolio_solution_analysis
+
+    analysis = load_portfolio_solution_analysis(run.run_directory)
+    partial = {"round_index": 1}
+    monkeypatch.setattr(
+        "qreduce.notebooks.portfolio_mv.load_portfolio_solution_analysis",
+        lambda _: replace(analysis, artifacts=replace(artifacts, round_results=(artifacts.round_results[0], partial))),
+    )
     notebook_path = (
         Path(__file__).resolve().parents[3]
-        / "notebooks/experiments/portfolio_mv/004_synthetic_portfolio_multi_round.ipynb"
+        / "notebooks/experiments/portfolio_mv/001_mwis_pasqal_2d.ipynb"
     )
     notebook = json.loads(notebook_path.read_text(encoding="utf-8"))
-    cell = next(cell for cell in notebook["cells"] if cell.get("id") == "86396ca6")
+    cell = next(cell for cell in notebook["cells"] if cell.get("id") == "portfolio-mv-03")
+    source = "".join(cell["source"])
     calls = []
-    namespace = {
-        "artifacts": SimpleNamespace(round_results=(artifacts.round_results[0], {"round_index": 1})),
-        "display_vertical": lambda values, **kwargs: calls.append((values, kwargs)),
-    }
-    # Execute this repository-owned notebook cell against persisted and partial rounds.
-    exec(compile("".join(cell["source"]), str(notebook_path), "exec"), namespace)  # noqa: S102
-    assert calls[0][0]["run_status"] == artifacts.round_results[0]["run_status"]
-    assert calls[2][0]["run_status"] is None
+    for round_index in (0, 1):
+        namespace = {
+            "OUTPUT_ROOT": tmp_path,
+            "load_run_view": lambda root, _run_id, *_args: load_run_view(root, "notebook", round_index),
+            "run_summary": run_summary,
+            "display_vertical": lambda values, **kwargs: calls.append((values, kwargs)),
+        }
+        # Execute the presentation cell with persisted and partially populated rounds.
+        exec(compile(source.replace('BASELINE_RUN_ID = "ptf_12_classic"', 'BASELINE_RUN_ID = None'),
+                     str(notebook_path), "exec"), namespace)  # noqa: S102
+    assert calls[0][0]["round"] == artifacts.round_results[0]["round_index"]
+    assert calls[0][0]["stato"] == artifacts.manifest["run_status"]
+    assert calls[2][0]["round"] == 1
+    assert calls[2][0]["nodi_grafo"] is None

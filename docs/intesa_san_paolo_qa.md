@@ -1,5 +1,8 @@
 # QReduce — preparazione all’incontro con Intesa Sanpaolo
 
+
+**Stato e perimetro:** il pilot su QPU descritto qui è una proposta futura, non una capacità verificata del perimetro Pasqal previsto. Il [piano di migrazione](../PIANO-MIGRAZIONE-PASQAL-MWIS.md) non è ancora implementato: prevede simulazione locale e cloud con il solo `EMU_FREE`, non un backend hardware. Oggi il campionamento Pasqal non codifica i pesi nella ricerca; la fedeltà alla QUBO canonica resta da implementare e verificare. Eventuali confronti su QPU richiedono un backend futuro qualificato e autorizzato.
+
 Le risposte in citazione sono pensate per essere dette a voce. Le note sotto le risposte servono per gli approfondimenti e distinguono i risultati documentati da ciò che resta da misurare.
 
 **Messaggio chiave:** nel pilot il solve finale resta classico. Vogliamo misurare se usare una QPU per restringere il dominio aggiunge valore rispetto al solver sul modello completo e a una riduzione classica competitiva. Non presupponiamo un vantaggio quantistico.
@@ -76,7 +79,7 @@ Se il solver effettivo non accetta la varianza quadratica nei pesi continui, dic
 
 ### 11. «Che cosa avete già dimostrato, e a quale scala?»
 
-> «Su Pasqal è documentato un pilota con invio e recupero di 100 shot su hardware reale, con layout custom. È evidenza del funzionamento di quel flusso, non di prestazioni end-to-end, validità del mapping calibrato o scala produttiva. Per la scala contano i nodi del grafo, la sua densità e la possibilità di rappresentarlo sul dispositivo. Misurerei anche quante istanze non compilano, non restituiscono candidati utili o non rientrano nella scadenza.»
+> «Il piano riporta una verifica di compatibilità della codifica DMM su due piccole istanze, sia in locale sia su `EMU_FREE`; non è una verifica del backend QReduce completo né una prova di prestazioni end-to-end. Per la scala contano i nodi del grafo, la densità e la rappresentabilità. Misurerei anche istanze che non compilano, non restituiscono candidati utili o non rientrano nella scadenza.»
 
 **Esempi separati: portfolio media-varianza, non prove hardware su `portfolio-sr`.**
 
@@ -143,4 +146,4 @@ Se il solver effettivo non accetta la varianza quadratica nei pesi continui, dic
 - Intesa Sanpaolo Innovation Center: [comunicazione pubblica che menziona il progetto QRPO](https://www.intesasanpaoloinnovationcenter.com/it/news-ed-eventi/news/2026/02/what-if-quantum-computing/).
 - D-Wave: [proprietà del solver CQM](https://docs.dwavequantum.com/en/latest/industrial_optimization/solver_cqm_properties.html), [API `sample_cqm`](https://docs.dwavequantum.com/en/latest/ocean/api_ref_system/generated/dwave.system.samplers.LeapHybridCQMSampler.sample_cqm.html).
 - Qiskit Optimization: [API `ADMMOptimizer`](https://qiskit-community.github.io/qiskit-optimization/stubs/qiskit_optimization.algorithms.ADMMOptimizer.html) e [codice sorgente](https://qiskit-community.github.io/qiskit-optimization/_modules/qiskit_optimization/algorithms/admm_optimizer.html); IBM Quantum: [tutorial su QAOA](https://quantum.cloud.ibm.com/docs/en/tutorials/quantum-approximate-optimization-algorithm).
-- Repository: confronto metodologico in `src/qreduce/experiments/portfolio_sr/README.md`; pilota hardware in `docs/specifications.md`.
+- Repository: confronto metodologico in `src/qreduce/experiments/portfolio_sr/README.md`; piano di migrazione Pasqal collegato sopra.

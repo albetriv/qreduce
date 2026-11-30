@@ -1,4 +1,4 @@
-"""Strict geometry, parametric annealing, and presolve tests for Pasqal backend."""
+"""Geometry, weighted local execution, and presolve tests for Pasqal backend."""
 
 from itertools import combinations
 from types import SimpleNamespace
@@ -65,7 +65,7 @@ def test_geometry_boundaries_and_exhaustion():
         search_layout(graph, 10, 1, attempts=2, accept=lambda _: False)
 
 
-def compilation_request(p, use_legacy_pulse=False):
+def compilation_request(p):
     return MISCompilationRequest(
         "run",
         0,
@@ -76,7 +76,7 @@ def compilation_request(p, use_legacy_pulse=False):
         BackendFamily.NEUTRAL_ATOM,
         ExecutionMode.LOCAL,
         ProblemForm.MIS_GRAPH,
-        compilation_parameters={"use_legacy_pulse": use_legacy_pulse},
+        compilation_parameters={},
     )
 
 
@@ -104,10 +104,8 @@ def test_real_local_roundtrip():
     )
     job = compiled.compiled_job
     assert job.provider_payload["node_order"] == ["b", "a"]
-    # Verify new payload fields
-    assert job.provider_payload.get("presolve_applied") is False
-    assert "pulse_strategy" in job.provider_payload
-    assert "weight_encoding_mode" in job.provider_payload
+    assert job.provider_payload["weight_encoding_mode"] == "physically_encoded"
+    assert job.provider_payload["fidelity"]["status"] == "faithful"
     execution = MISBackendRequest(
         "run", 0, job.compiled_job_id, p.graph.node_ids, None, 5, 0
     )
@@ -118,32 +116,6 @@ def test_real_local_roundtrip():
     assert sum(sample.occurrence_count for sample in result.samples) == 5
     assert all(sample.node_order == ("b", "a") for sample in result.samples)
     assert result.effective_execution_parameters == {"shots": 5}
-
-
-def test_legacy_pulse_mode():
-    """Test that legacy pulse mode can be explicitly enabled."""
-    pytest.importorskip("pulser_simulation")
-    backend = PasqalLocalMISBackend()
-    p = problem()
-    compiled = backend.compile(p, compilation_request(p, use_legacy_pulse=True))
-    assert compiled.completion_status is MISCompletionStatus.COMPLETED
-
-    job = compiled.compiled_job
-    pulse_strategy = job.provider_payload.get("pulse_strategy", {})
-    assert pulse_strategy.get("strategy_id") == "constant"
-
-
-def test_smoothed_annealing_default():
-    """Test that smoothed annealing is the default strategy."""
-    pytest.importorskip("pulser_simulation")
-    backend = PasqalLocalMISBackend()
-    p = problem()
-    compiled = backend.compile(p, compilation_request(p, use_legacy_pulse=False))
-    assert compiled.completion_status is MISCompletionStatus.COMPLETED
-
-    job = compiled.compiled_job
-    pulse_strategy = job.provider_payload.get("pulse_strategy", {})
-    assert pulse_strategy.get("strategy_id") == "smoothed_annealing"
 
 
 def test_presolve_edgeless_graph():
@@ -280,7 +252,7 @@ def test_reordered_asymmetric_bitstring(monkeypatch):
         "QutipBackendV2",
         lambda *args, **kwargs: SimpleNamespace(
             run=lambda: SimpleNamespace(
-                atom_order=("q1", "q0"), final_bitstrings={"10": 7}
+                atom_order=("a", "b"), final_bitstrings={"10": 7}
             )
         ),
     )
@@ -310,7 +282,7 @@ def test_compile_rejects_graph_over_local_limit():
 
 def test_payload_version():
     """Verify payload version is updated."""
-    assert PAYLOAD_VERSION >= 2  # Version 2 adds pulse_strategy and presolve
+    assert PAYLOAD_VERSION == 4  # Weighted DMM payload.
 
 
 def test_weight_encoding_mode_in_samples():
@@ -326,10 +298,12 @@ def test_weight_encoding_mode_in_samples():
     )
     result = backend.solve(job, execution)
 
+    assert result.completion_status is MISCompletionStatus.COMPLETED, result.diagnostic_message
+    assert result.samples
     for sample in result.samples:
         exec_params = sample.effective_execution_parameters
-        assert "weight_encoding_mode" in exec_params
-        assert exec_params["weight_encoding_mode"] == "classical_ranking"
+        assert exec_params["weight_encoding_mode"] == "physically_encoded"
+        assert exec_params["pulse_strategy_id"] == "weighted_dmm"
 
 
 def test_portfolio_pasqal_options_keep_all_distinct_samples():
@@ -347,7 +321,7 @@ def test_portfolio_pasqal_options_keep_all_distinct_samples():
 
 
 def test_compilation_includes_geometry_diagnostics():
-    """Compilation payload should include geometry and physical vs canonical diagnostics."""
+    """Compilation records a valid layout and endpoint fidelity."""
     pytest.importorskip("pulser_simulation")
     backend = PasqalLocalMISBackend()
     p = problem()
@@ -356,21 +330,10 @@ def test_compilation_includes_geometry_diagnostics():
     assert compiled.completion_status is MISCompletionStatus.COMPLETED
     payload = compiled.compiled_job.provider_payload
 
-    # Should have geometry diagnostics
-    assert "geometry_diagnostics" in payload
-    geom = payload["geometry_diagnostics"]
-    assert "is_valid" in geom
-    assert "fidelity_score" in geom
-    assert "graph_edge_count" in geom
-    assert geom["graph_edge_count"] == 1  # problem() has one edge
-
-    # Should have physical vs canonical comparison (small graph)
-    assert "physical_vs_canonical" in payload
-    comparison = payload["physical_vs_canonical"]
-    if comparison is not None:  # Only present for small graphs
-        assert "ground_state_matches_optimum" in comparison
-        assert "physical_ground_state" in comparison
-        assert "canonical_optimum" in comparison
+    coords = dict(zip(p.graph.node_ids, payload["coordinates"]))
+    assert diagnose_layout(p.graph, coords, 10, 1)["valid"]
+    assert payload["fidelity"]["status"] == "faithful"
+    assert payload["physical_validation_scope"] == "diagonal_endpoint_not_dynamics"
 
 
 def test_geometry_diagnostics_detects_interaction_issues():
@@ -422,31 +385,24 @@ def test_presolve_rejects_tampered_payload(change):
     assert backend.solve(job, request).completion_status is MISCompletionStatus.FAILED
 
 
-def test_standard_pair_has_independent_physical_ground_states():
-    pytest.importorskip("pulser")
-    backend = PasqalLocalMISBackend()
-    p = problem()
-    job = backend.compile(p, compilation_request(p)).compiled_job
-    assert job.provider_payload["physical_vs_canonical"]["all_ground_states_independent"]
-    assert job.provider_payload["geometry_diagnostics"]["c6_coefficient"] > 865000
-    assert job.provider_payload["pulse_strategy"]["final_detuning_rad_per_us"] < 10
-
-
-def test_unsafe_physics_rejected_unless_experimental(monkeypatch):
+def test_unfaithful_candidates_are_rejected(monkeypatch):
     from dataclasses import replace
 
     from qreduce.solving.mwis import pasqal_local_backend as module
-    pytest.importorskip("pulser")
-    original = module.compare_physical_vs_canonical
-    monkeypatch.setattr(module, "compare_physical_vs_canonical",
-                        lambda *a, **kw: replace(original(*a, **kw), all_ground_states_independent=False))
-    backend = PasqalLocalMISBackend()
+    from qreduce.solving.mwis.dmm_compiler import FidelityError
+
+    pytest.importorskip("pulser_simulation")
+
+    def reject(*args, **kwargs):
+        raise FidelityError("unfaithful endpoint")
+
+    monkeypatch.setattr(module, "compile_dmm", reject)
     p = problem()
-    request = compilation_request(p)
-    assert backend.compile(p, request).completion_status is MISCompletionStatus.FAILED
-    experimental = replace(request, compilation_parameters={"allow_unfaithful_physics": True})
-    job = backend.compile(p, experimental).compiled_job
-    assert job.provider_payload["experimental_physics_override"] is True
+    request = replace(compilation_request(p), compilation_parameters={"layout_attempts": 2})
+    result = PasqalLocalMISBackend().compile(p, request)
+    assert result.completion_status is MISCompletionStatus.FAILED
+    assert result.terminal_reason is TerminalReason.MIS_DEVICE_MAPPING_FAILED
+    assert "unfaithful endpoint" in result.diagnostic_message
 
 
 @pytest.mark.parametrize("params", [{"layout_attempts": 0}, {"layout_attempts": True},

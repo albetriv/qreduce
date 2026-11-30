@@ -40,6 +40,18 @@ Gli esperimenti del repository sono esclusi dal wheel e pubblicano artifact;
 i notebook li leggono e usano logica definita nei moduli Python. Le verifiche
 storiche e le precedenti schede delle milestone sono nella cronologia Git.
 
+## Migrazione Pasqal MWIS
+
+I backend `pasqal_local` e `pasqal_cloud_emulator` implementano la
+compilazione pesata DMM della QUBO canonica e la verifica di fedeltà dei
+minimi prima del campionamento. La verifica fallisce quando non è possibile
+enumerare gli stati entro il limite previsto. Il cloud usa solo `EMU_FREE`,
+senza fallback non pesato; il percorso hardware Pasqal è stato rimosso.
+
+Le prove su due istanze nel [piano](../../PIANO-MIGRAZIONE-PASQAL-MWIS.md)
+non costituiscono una prova remota end-to-end del backend QReduce. Per dettagli
+e limiti si veda [integrazione Pasqal](pasqal-integration.md).
+
 ## Capacità e verifiche ulteriori
 
 La disponibilità dei backend dipende da dipendenze, capability e ambiente.

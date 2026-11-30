@@ -32,7 +32,7 @@ Activate this skill when the user request contains or concerns one or more of th
 - `Pasqal`, `PASQAL`, `pasqal-cloud`, `Pasqal Cloud`, `QPU Pasqal`
 - `Pulser`, `pulser`, `pulser-pasqal`, `pulser-simulation`
 - neutral atoms, atomi neutri, Rydberg atoms, Rydberg blockade
-- Pulser concepts such as `Register`, `Sequence`, `Pulse`, `Channel`, `Device`, `AnalogDevice`, `DigitalAnalogDevice`, `Fresnel`
+- Pulser concepts such as `Register`, `Sequence`, `Pulse`, `Channel`, `Device`, `AnalogDevice`, `DigitalAnalogDevice`, and DMM
 - Pasqal/Pulser backends, emulators, `EmuFreeBackend`, `PasqalCloud`
 - MIS / Maximum Independent Set mapped to neutral atoms or geometric graphs
 - analog pulse sequences, detuning, Rabi frequency, amplitude, phase, pulse duration
@@ -44,6 +44,25 @@ Activate this skill when the user request contains or concerns one or more of th
 2. Use local workspace files as additional context when relevant, if Pasqal/Pulser-specific files are present in this workspace.
 3. If official documentation and local code disagree, explicitly mention the discrepancy and prefer the MCP-fetched official documentation for current API behavior.
 4. If MCP/documentation access is unavailable, state that clearly and base the answer on internal knowledge plus local files, warning that `pasqal-cloud`, `pulser-pasqal`, and Pulser APIs may have changed.
+
+## QReduce MWIS: current implementation and migration target
+
+The current implementation uses a shared weighted DMM compiler for the canonical
+QUBO in `pasqal_local` and `pasqal_cloud_emulator` (`EMU_FREE` only). Global
+and per-site detuning encode the linear terms; fidelity verification includes
+all pair interactions. Every minimum of the final programmed model must be a
+canonical optimum, though canonical degeneracy can be reduced and is recorded.
+This does not guarantee optimal samples. Exact enumeration is limited to 12
+nodes; cases whose fidelity cannot be verified are rejected. Edgeless presolve
+uses no shots or submission.
+
+New hardware execution and the unweighted fallback are removed; historical batch
+recovery remains read-only and obsolete configurations are rejected. The
+[migration plan](../../../PIANO-MIGRAZIONE-PASQAL-MWIS.md) records outstanding
+verification: local and mocked tests do not establish a remote end-to-end run
+of the migrated QReduce backend. Earlier two-instance remote DMM compatibility
+experiments were not that backend test. Consult current code and do not invent
+verification results.
 
 ## Steps
 

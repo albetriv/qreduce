@@ -1,89 +1,62 @@
 # Integrazione Pasqal: stato e limiti
 
-QReduce offre tre backend distinti: `pasqal_local`,
-`pasqal_cloud_emulator` e `pasqal_qpu`. Il gruppo Poetry `experiments`
-installa Pulser e l'SDK cloud; il backend locale non richiede credenziali.
-Per installare le dipendenze usare `poetry install --with experiments`.
-La disponibilità effettiva dipende dalle versioni installate e dall'accesso
-al servizio; le funzionalità cloud di Pasqal non sono tutte supportate da QReduce.
+Questa pagina descrive il codice presente nel workspace. Il [piano di migrazione](../../PIANO-MIGRAZIONE-PASQAL-MWIS.md) documenta obiettivi e motivazioni, non costituisce di per sé una prova remota del backend.
 
-Il presolve Pasqal risolve esattamente i grafi senza archi prima del mapping.
-Il risultato è deterministico e non rappresenta una misura fisica. I pesi MWIS
-sono usati nel ranking classico, non codificati nell'Hamiltoniana. La
-diagnostica del payload include geometria, impulso e confronto con l'ottimo
-canonico per grafi piccoli; il completamento classico è opzionale e
-disabilitato per default.
+I backend registrati sono `pasqal_local` e `pasqal_cloud_emulator`, quest'ultimo solo con `EMU_FREE`. Non sono disponibili nuovi invii QPU o fallback non pesati; il recupero dei riferimenti storici rimane in lettura. Il gruppo Poetry `experiments` installa Pulser e l'SDK cloud; il backend locale non richiede credenziali. La disponibilità dipende dalle versioni installate e dall'accesso al servizio.
 
-## Backend locale `pasqal_local`
+## Compilazione pesata e fedeltà
 
-Il backend usa Pulser/QuTiP con `AnalogDevice` ed esegue localmente.
+La QUBO di `CanonicalMWISProblem` è l'obiettivo canonico del round. I backend
+condividono `dmm_compiler.compile_dmm` e il profilo Pulser
+`WeightedAnalogDevice`. Il compilatore traduce i coefficienti lineari in
+detuning per atomo, combinando il canale globale con una mappa DMM quando i
+valori differiscono. I backend usano scala 2 e ampiezza 3; l'ampiezza finale è
+zero. Pulser verifica i limiti del dispositivo; il compilatore controlla anche
+sincronizzazione, durata e precisione effettivamente programmata della mappa.
+Una precisione insufficiente o una sequenza non valida causa il rifiuto, senza
+saturazione o fallback a una sequenza non pesata.
 
-## Mapping e geometria
+La verifica esatta enumera tutti gli stati binari fino a 12 nodi e confronta
+la QUBO con l'energia diagonale finale, includendo le interazioni fisiche di
+tutte le coppie, anche non-archi. Certifica solo se il minimo degli stati non
+ottimi canonici è separato dal minimo degli ottimi oltre la tolleranza. Sono
+registrati gap, distorsioni e degenerazioni canonica e fisica, inclusi gli
+ottimi canonici ammessi. Una riduzione della degenerazione è possibile; una
+fedeltà non verificabile o non certificata impedisce l'esecuzione.
 
-Il mapping locale posiziona i nodi vicino ai vicini già collocati, con un
-budget di tentativi, e verifica
-gli archi e i non-archi con soglia 10 e margine 1 micrometro, oltre ai vincoli
-del dispositivo. L'esaurimento della ricerca non dimostra che un grafo non
-sia rappresentabile. La soglia geometrica e un'approssimazione, non una
-garanzia di comportamento fisico. La sequenza e un'euristica MIS: i pesi MWIS
-sono valutati classicamente e non sono codificati nella sequenza. Non sono
-garantite fattibilita o ottimalita dei campioni.
+La certificazione riguarda l'endpoint diagonale, non la dinamica: non garantisce
+che un numero finito di shot misuri un ottimo o un independent set.
+Validazione, eventuale repair e ranking classico dei campioni restano distinti
+dalla codifica fisica pesata.
 
-## Limiti noti del modello fisico
+## Backend locale `pasqal_local` e mapping
 
-Il controesempio a due nodi mostra che il modello fisico attuale può favorire
-violazioni degli archi:
-- Due nodi connessi da un arco, distanza 6.68 µm
-- Interazione fisica: ~9.72 rad/µs (C6/r^6 con C6 = 862690)
-- Detuning finale: 10 rad/µs
-- Energia([1,0]) = -10, Energia([1,1]) = -20 + 9.72 = -10.27
-- Lo stato fondamentale fisico è [1,1] (entrambi selezionati), che viola l'arco
+Il backend esegue localmente la sequenza con Pulser e `QutipBackendV2`. La
+ricerca geometrica, condivisa con il cloud, posiziona i nodi vicino ai vicini
+già collocati e verifica archi e non-archi con raggio 10 e margine 1
+micrometro, oltre ai vincoli del dispositivo e alla fedeltà QUBO. La ricerca è
+limitata: il suo esaurimento non dimostra che un grafo sia irrappresentabile.
+La sola soglia geometrica è un'approssimazione e non certifica la fisica.
 
-**Conseguenza:** anche con evoluzione adiabatica perfetta, il sistema può
-trovare stati che non sono independent set validi.
-
-**Correzione applicata:** il backend usa il C6 effettivo di `AnalogDevice` e
-limita il detuning finale standard alla metà dell'interazione sull'arco più
-debole (senza aumentare il default). Per la coppia isolata serve:
-
-```text
-interaction_ab > final_detuning
-```
-
-Non il contrario. Per grafi generali questa disuguaglianza non basta a
-certificare l'obiettivo MWIS o a trascurare le interazioni sui non-archi.
-Il backend enumera tutti gli stati entro il limite locale e rifiuta la
-compilazione se anche uno dei minimi diagonali fisici viola l'indipendenza.
-Il rifiuto usa `MIS_DEVICE_MAPPING_FAILED`; non viene restituito un job valido.
-`allow_unfaithful_physics=true` permette solo un'esecuzione sperimentale,
-esplicitamente marcata nel payload. Il controllo non garantisce che la dinamica
-finita produca campioni indipendenti o ottimi.
-
-La diagnostica confronta tutti i minimi degeneri per indipendenza e qualità
-dell'obiettivo, non l'uguaglianza con un singolo ottimo arbitrario. Il gap è
-calcolato rispetto alla minima energia fisica tra tutti gli ottimi canonici.
-Per l'impulso legacy con ampiezza finale non nulla, il confronto riguarda solo
-la parte diagonale, non il vero ground state quantistico; questo ambito è
-registrato in `physical_validation_scope`.
-
-Il backend accetta `layout_attempts`, `layout_seed`, `use_legacy_pulse` e `allow_unfaithful_physics` in
-compilazione e `shots` in esecuzione. In assenza di `shots`, usa il numero di
-soluzioni richieste come numero di misure, non come numero di campioni distinti.
-Nelle CLI portfolio MV e SR `--pasqal-shots` imposta il numero di misure
-(default 100); il cap dei campioni distinti coincide con gli shot e non tronca
-l'istogramma prima del ranking. Il limite locale è di 12 atomi, distinto dal
-limite fisico del dispositivo. Il seed del layout non controlla il sampling.
-Il backend non supporta seed di sampling, timeout o cancellazione. Nelle CLI
-portfolio MV e SR, una riduzione con questo backend richiede esplicitamente
-`--max-end-to-end-runtime-seconds=0`: l'emulatore non puo garantire il rispetto
-di una scadenza.
+Sono accettati `layout_attempts` e `layout_seed` in compilazione, `shots` in
+esecuzione. Le vecchie opzioni `use_legacy_pulse` e
+`allow_unfaithful_physics` non sono supportate. In assenza di `shots` si usa il
+numero di soluzioni richieste come numero di misure, non di campioni distinti.
+Nelle CLI portfolio MV e SR `--pasqal-shots` imposta le misure (default 100);
+il cap dei campioni distinti coincide con gli shot. Il limite locale di 12
+atomi è distinto dal limite fisico del dispositivo. Il seed del layout non
+controlla il sampling. Il backend non supporta seed di sampling, timeout o
+cancellazione; nelle CLI portfolio MV e SR la riduzione locale richiede
+`--max-end-to-end-runtime-seconds=0`.
 
 ## Audit delle trasformazioni e presolve
 
-Il presolve controlla versione, ordine dei nodi, valori binari, peso, cardinalità,
-motivo e certificazione confrontandoli con il risultato esatto ricalcolato.
-Non accetta un vettore subottimo o un payload alterato. Le opzioni di compilazione
-sono validate anche quando non viene costruito un impulso.
+Il presolve ricontrolla versione, ordine dei nodi, valori binari, peso,
+cardinalità e certificazione confrontandoli con il risultato esatto ricalcolato.
+Il backend locale verifica anche la coerenza del presolve con la QUBO canonica;
+entrambi verificano il payload di presolve confrontandolo con il risultato del
+grafo. Le opzioni di compilazione sono validate anche quando non viene costruito
+un impulso.
 Provider effettivo e sorgente del risultato sono `qreduce`, backend
 `presolve_exact`; il backend richiesto resta registrato. Gli shot richiesti sono
 conservati ma `effective_shots=0`: viene prodotto un solo risultato deterministico
@@ -100,9 +73,10 @@ Il confronto UI mostra presolve, codifica dei pesi, strategia, esito del control
 di indipendenza e aggiunte classiche; negli artefatti precedenti i dati assenti
 restano non disponibili, senza ricostruzioni arbitrarie.
 
-I nuovi payload usano versione 3. Payload Pasqal precedenti devono essere
-ricompilati: non vengono eseguiti implicitamente senza le nuove verifiche fisiche.
-Questo riguarda il contratto di esecuzione, non la lettura UI degli artefatti storici.
+I payload compilati correnti usano versione 4 per il locale e versione 2
+per il cloud. Le sequenze di versioni precedenti non sono eseguite
+implicitamente: vanno ricompilate. Questo non impedisce la lettura degli
+artefatti e dei riferimenti storici supportati.
 
 
 ## Emulatore cloud `pasqal_cloud_emulator`
@@ -126,17 +100,25 @@ poetry install --with experiments
 Il backend `pasqal_cloud_emulator` compila localmente con Pulser ed esegue
 remotamente su Pasqal Cloud. Caratteristiche:
 
-- **Compilazione locale**: usa Pulser/AnalogDevice come il backend locale
+- **Compilazione locale**: usa Pulser/WeightedAnalogDevice e il compilatore DMM condiviso con il locale
 - **Presolve**: grafi senza archi sono risolti esattamente senza invio cloud
 - **Servizio esplicito**: richiede `_emulator_service` (solo `emu_free` supportato)
 - **Solo servizio gratuito**: nessun consenso sintetico e nessun fallback a servizi a pagamento
+- **Verifica prima del POST**: ricostruisce e ricompila la sequenza, verificando
+  binding, coordinate, detuning e fedeltà del payload
 - **Persistenza pre-polling**: il batch ID viene salvato atomicamente prima della prima lettura
 
 ### Architettura invio/polling
 
 L'architettura separa esplicitamente:
 1. **Invio** (`submit_sequence`): usa il formato e il trasporto di `pasqal-cloud`
-   0.24.0 senza passare da `submit()` o dai retry del POST; non segue redirect
+   0.24.0 senza passare da `submit()` o dai retry del POST; non segue redirect.
+   Accetta solo gli endpoint batch HTTPS predefiniti globale e `sa` dell'SDK,
+   verifica TLS attiva e `HTTPAdapter` standard con retry totali pari a zero.
+   Endpoint personalizzati, adapter diversi o retry abilitati sono rifiutati
+   prima di ottenere il token: possono quindi impedire l'invio anche se legittimi.
+   Il vincolo dipende dai dettagli interni della versione 0.24.0; aggiornare
+   l'SDK richiede una nuova verifica di compatibilità prima dell'abilitazione.
 2. **Callback persistenza**: chiamato tra invio e polling, scrive atomicamente
    il job reference su file
 3. **Polling** (`wait_for_completion`): attende completamento con budget monotono
@@ -177,11 +159,6 @@ al termine. Durante l'operazione la variabile è visibile a tutto il processo;
 non vengono modificati il contesto `ssl` globale, la shell o i file di sistema.
 
 ### Uso dalla CLI
-
-In UIX, **Portfolio MV → 03 · Solver → Backend MIS → Pasqal QPU (hardware reale)**
-genera lo stesso comando di esecuzione con un round, device, shot e consenso
-espliciti. Il browser non usa credenziali e non interroga il cloud. I preferiti
-non salvano il consenso né il comando QPU già autorizzato.
 
 ```bash
 python -m qreduce.experiments.portfolio_mv \
@@ -244,7 +221,8 @@ Funzioni di persistenza disponibili:
 - `recover_job_to_samples()`: recupero completo con decodifica a RawMISSample
 - `find_job_references()`: cerca riferimenti in una directory
 
-Lo schema persistente (versione 1.1) include:
+Lo schema persistente corrente include versione del payload e binding; resta
+supportata la lettura dei riferimenti storici compatibili. Include:
 - batch_id e service
 - project_id (non segreto, per audit)
 - run_id, round_index, compiled_job_id
@@ -273,11 +251,16 @@ Il backend valida:
 
 ### Test
 
-I test non richiedono credenziali Pasqal Cloud. Il test end-to-end usa le
-classi SDK reali e intercetta tutte le richieste HTTP:
+I test cloud non richiedono credenziali reali: usano mock del provider oppure
+classi SDK reali con richieste HTTP intercettate. Il flusso CLI verificato è
+end-to-end solo nel processo di test, non verso Pasqal Cloud. Non è documentata
+qui alcuna prova remota end-to-end del backend DMM QReduce su `EMU_FREE`; i
+mock non dimostrano accettazione o esecuzione del payload da parte del servizio.
+Le prove DMM su due istanze citate nel piano riguardano la compatibilità della
+codifica, non questo backend. I test coprono:
 - Validazioni di configurazione e parametri
 - Presolve per grafi senza archi
-- Persistenza job reference (schema 1.1)
+- Persistenza e recupero job reference
 - Sanitizzazione errori SDK (nessun segreto nei log)
 - Tampering payload
 - **End-to-end**: singola submission, persistenza pre-polling, recovery senza reinvio
@@ -285,157 +268,8 @@ classi SDK reali e intercetta tutte le richieste HTTP:
 
 ```bash
 poetry run pytest tests/solving/mwis/test_pasqal_cloud_emulator_backend.py \
-  tests/experiments/portfolio_mv/test_pasqal_cloud_flow.py -v
-```
-
-
-## QPU reale `pasqal_qpu`
-
-QReduce implementa l'esecuzione su QPU reale tramite il backend `pasqal_qpu`.
-Questo backend è separato da `pasqal_cloud_emulator` e richiede:
-- Le dipendenze del gruppo Poetry `experiments`
-- Credenziali Pasqal Cloud configurate
-- Selezione esplicita del device QPU
-- Consenso esplicito ai potenziali costi
-
-### Backend `pasqal_qpu`
-
-Il backend `pasqal_qpu` compila localmente con Pulser ed esegue remotamente su
-QPU Pasqal Cloud. Caratteristiche:
-
-- **Discovery dinamica**: interroga Pasqal Cloud per i device disponibili
-- **Compilazione locale**: usa Pulser con specifiche del device target
-- **Presolve**: grafi senza archi sono risolti esattamente senza invio QPU
-- **Device esplicito**: richiede `--pasqal-device-id` (es. 'FRESNEL')
-- **Consenso**: `--pasqal-cost-consent` è richiesto per l'invio e verificato
-  nella richiesta di esecuzione; non serve per il preflight
-- **Shot espliciti**: richiede `--pasqal-shots` esplicito (nessun default)
-- **Persistenza pre-polling**: il batch ID viene salvato atomicamente prima della prima lettura
-
-### Uso dalla CLI
-
-```bash
-# 1. Scoprire i device disponibili
-python -m qreduce.experiments.portfolio_mv preflight --discover
-
-# 2. Testare la compilazione senza invio
-python -m qreduce.experiments.portfolio_mv preflight \
-  --compile --device-id FRESNEL --asset-count 6
-
-# 3. Eseguire un run completo
-python -m qreduce.experiments.portfolio_mv \
-  --run-id test-qpu \
-  --asset-count 6 --graph-edge-mode correlation_only --correlation-threshold 0.9 \
-  --mis-solver-id pasqal_qpu \
-  --pasqal-device-id FRESNEL \
-  --pasqal-shots 100 \
-  --pasqal-cost-consent
-```
-
-### Differenze da EMU_FREE
-
-| Aspetto | EMU_FREE | QPU |
-|---------|----------|-----|
-| Device ID | Fisso `cloud:emu_free` | Dinamico (es. `FRESNEL`) |
-| Cost consent | Non richiesto | Obbligatorio |
-| Shots | Default 100 | Esplicito, obbligatorio |
-| Discovery | Non necessaria | Disponibile via preflight |
-| max_runs | Non applicabile | Verificato vs limite device |
-
-### Schema di persistenza
-
-Lo schema 1.2 aggiunge:
-- `target_type`: "emulator" o "qpu" per distinguere il tipo di job
-- `device_id`: ID del device QPU (es. "FRESNEL")
-
-I job reference esistenti (schema 1.0, 1.1) restano leggibili con valori
-inferiti per i nuovi campi.
-
-### Preflight
-
-Il comando `preflight` esegue discovery o compilazione senza submission:
-
-```bash
-# Elencare i device QPU disponibili
-python -m qreduce.experiments.portfolio_mv preflight --discover
-
-# Compilare senza inviare il job
-python -m qreduce.experiments.portfolio_mv preflight \
-  --compile --device-id FRESNEL --asset-count 6
-```
-
-L'output è JSON leggibile da script per automazione. Usare un ID restituito
-dalla discovery, che non conferma accesso al calcolo o disponibilità di crediti.
-`--compile` genera un'istanza sintetica con le opzioni indicate e usa la
-stessa costruzione canonica del run. Per conservare invece il problema
-originale, usare `--from-artifacts`:
-
-```bash
-python -m qreduce.experiments.portfolio_mv preflight \
-  --from-artifacts "$RUN_DIRECTORY" --device-id "$DEVICE_ID" \
-  --compilation-time-limit-seconds 60
-```
-
-Il loader verifica gli hash del manifest e legge il modello canonico del
-round 0 senza rigenerarlo. Il mapper cerca direttamente sulle trappole
-calibrate idonee. Un registro rifiutato non esclude da solo l'intero layout.
-L'output distingue `qpu_sequence_validated` (inclusa la misura) da
-`presolve_only` e mostra diagnostica geometrica ed esito della ricerca.
-La deadline è cooperativa: non interrompe una chiamata SDK già in corso.
-
-Per un dispositivo con `accepts_new_layouts: true` nella discovery, aggiungere
-`--layout-mode custom` per provare un layout generato dal grafo, senza
-riusare le coordinate dell'emulatore. Il percorso normale resta calibrato.
-`--sequence-output "$NEW_FILE"` conserva la sequenza misurata esatta; non
-invia alcun job. Un preflight locale riuscito non prova che il nuovo layout
-sia già calibrato né che il progetto possa eseguire il batch.
-
-`submit-preflight --check-only` verifica offline il report, gli artefatti e
-la sequenza salvata. Per un invio autorizzato, il comando usa gli stessi byte
-e il journal registra l'intenzione prima del POST. In caso di esito ambiguo
-non riutilizzare il run ID né crearne uno nuovo per ripetere il tentativo:
-riconciliare prima il journal con Pasqal Cloud e, se c'è un riferimento,
-usare `recover-pasqal --reference`.
-
-### Validazioni
-
-Il backend valida:
-- Disponibilità SDK (Pulser per compilazione, pasqal-cloud per esecuzione)
-- Credenziali configurate
-- Device disponibile nel progetto
-- TLS non disabilitato
-- Coerenza payload compilato vs esecuzione
-- Target configurato vs compilato
-- Limiti del device (max_atoms, max_runs)
-- Variazione delle specifiche tra compilazione ed esecuzione
-- Archi, non-archi e margine geometrico sulle trappole finali
-
-### Limiti attuali
-
-- Un solo device alla volta (scelto esplicitamente)
-- Nessun fallback automatico tra device o a EMU
-- Un solo round e un solo tentativo di creazione. Se l'esito del POST è ignoto,
-  riconciliare con Pasqal prima di un nuovo invio
-- Il timeout locale non annulla il batch remoto
-- La cancellazione automatica non è supportata
-- La compilazione richiede connessione cloud per recuperare le specifiche del device
-- Lo smoke test su QPU reale richiede autorizzazione esplicita e crediti
-
-### Test
-
-I test non richiedono credenziali Pasqal Cloud o accesso QPU:
-- Capabilities e configurazione
-- Discovery e preflight senza invio; compilazione su un layout Pulser e
-  rifiuto delle assegnazioni fuori margine
-- Invio con consenso, rifiuto se le specifiche cambiano e distinzione tra
-  rifiuto certo ed esito ignoto, senza retry
-- Flusso con trasporto simulato: un POST, journal prima del polling, lettura
-  e recupero con verifica del device
-- Esecuzione presolve
-- Schema persistenza 1.2
-- Verifica TLS
-
-```bash
-poetry run pytest tests/solving/mwis/test_pasqal_qpu_backend.py \
-  tests/experiments/portfolio_mv/test_pasqal_cloud_flow.py -v
+  tests/experiments/portfolio_mv/test_pasqal_cloud_flow.py \
+  tests/solving/mwis/test_dmm_compiler.py \
+  tests/solving/mwis/test_pasqal_local_weighted.py \
+  tests/solving/mwis/test_qubo_fidelity.py -v
 ```

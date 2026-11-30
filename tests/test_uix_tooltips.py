@@ -49,9 +49,6 @@ PORTFOLIO_PARAMS = [
     "chainStrengthMode",
     "misChainStrength",
     "pasqalShots",
-    "pasqalQpuDevice",
-    "pasqalQpuShots",
-    "pasqalQpuConsent",
     "modelExport",
     "modelExportPath",
 ]
@@ -538,3 +535,15 @@ class TestTooltipJSExecution:
         result = self.run_tooltip_test("facility_location")
         assert result.get("hasAriaExpanded", False), \
             "Info buttons should have aria-expanded attribute"
+
+
+def test_portfolio_qpu_controls_and_solver_info_removed():
+    """The portfolio configurator must not advertise the removed QPU backend."""
+    html = (get_uix_path() / "experiment_portfolio_mv.html").read_text()
+    info = (get_uix_path() / "assets" / "solver_info.js").read_text()
+    assert 'value="pasqal_qpu"' not in html
+    for field in ("pasqalQpuParams", "pasqalQpuDevice", "pasqalQpuShots", "pasqalQpuConsent"):
+        assert f'id="{field}"' not in html
+    assert "pasqal_qpu:" not in info
+    assert 'value="pasqal_local"' in html
+    assert 'value="pasqal_cloud_emulator"' in html
