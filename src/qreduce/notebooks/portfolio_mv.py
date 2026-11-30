@@ -94,6 +94,24 @@ def run_summary(view: PortfolioRunView) -> dict:
     }
 
 
+def ibm_execution_summary(view: PortfolioRunView) -> dict:
+    """Present recorded execution metadata without inferring missing legacy values."""
+    execution = view.round_result.get("mis_execution_result") or {}
+    params = execution.get("effective_execution_parameters") or {}
+    return {
+        "completion_status": execution.get("completion_status"),
+        "terminal_reason": execution.get("terminal_reason"),
+        "diagnostic_message": execution.get("diagnostic_message"),
+        "execution_mode": execution.get("execution_mode"),
+        "runtime_seconds": execution.get("runtime_seconds"),
+        "effective_execution_parameters": params,
+        "qaoa_reps": params.get("qaoa_reps"),
+        "qaoa_maxiter": params.get("qaoa_maxiter"),
+        "qaoa_objective": params.get("qaoa_objective"),
+        "qaoa_evaluations": params.get("qaoa_evaluations"),
+    }
+
+
 def incompatibility_rows(view: PortfolioRunView) -> list[dict]:
     """Expose saved edge reasons and node weights without interpreting correlations again."""
     if view.graph is None:
@@ -318,7 +336,8 @@ def plot_sampling(view: PortfolioRunView, top_k: int = 20):
     axes[0].set(title=f"Top {len(top)} campioni raw per frequenza",
                 ylabel="Occorrenze (non rinormalizzate sul top)")
     axes[0].legend(handles=[Patch(color=color, label=label)
-                            for key, (color, label) in styles.items() if key in keys])
+                            for key, (color, label) in styles.items()
+                            if key != (True, None) or key in keys])
     frequencies = [sum(row["occorrenze"] * int(row["bitstring"][i]) for row in rows) / total
                    for i in range(len(view.graph.node_ids))]
     axes[1].bar(view.graph.node_ids, frequencies, color="tab:blue")

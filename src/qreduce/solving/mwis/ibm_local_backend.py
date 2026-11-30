@@ -1,5 +1,6 @@
 """Offline QAOA sampling of the canonical MWIS QUBO with Qiskit Aer."""
 
+import logging
 from importlib import import_module
 from time import perf_counter
 
@@ -20,6 +21,9 @@ MAX_VARIABLES = 20
 MAX_SHOTS = 100_000
 GAMMA = 0.8
 BETA = 0.4
+DEFAULT_QAOA_REPS = 2
+DEFAULT_QAOA_MAXITER = 100
+logger = logging.getLogger(__name__)
 
 
 def _qubo_scale(qubo):
@@ -52,8 +56,86 @@ def build_qaoa_circuit(qubo):
     return circuit, gamma, beta
 
 
+def _optimize_qaoa(qubo, reps, maxiter, seed, shots):
+    """Optimize the exact canonical binary objective with shot-based Qiskit QAOA."""
+    import numpy as np
+    from qiskit import QuantumCircuit
+    from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
+    from qiskit_aer import AerSimulator
+    from qiskit_aer.primitives import SamplerV2
+    from qiskit_optimization import QuadraticProgram
+    from qiskit_optimization.algorithms import MinimumEigenOptimizer
+    from qiskit_optimization.minimum_eigensolvers import QAOA
+    from qiskit_optimization.optimizers import COBYLA
+
+    indices = {node: i for i, node in enumerate(qubo.node_order)}
+    program = QuadraticProgram()
+    for i in range(len(indices)):
+        program.binary_var(name=f"delta_{i}")
+    program.minimize(
+        constant=qubo.offset,
+        linear={indices[node]: coefficient for node, coefficient in qubo.linear.items()},
+        quadratic={(indices[left], indices[right]): coefficient
+                   for (left, right), coefficient in qubo.quadratic.items()},
+    )
+    operator, operator_offset = program.to_ising()
+    # A constant objective has no cost parameters. Sample the uniform initial state.
+    if not any(abs(complex(coefficient)) > 0 for coefficient in operator.coeffs):
+        logger.info("QAOA: constant objective; optimization skipped, sampling uniform state objective=%s", qubo.offset)
+        circuit = QuantumCircuit(len(indices))
+        circuit.h(range(len(indices)))
+        circuit.measure_all()
+        return circuit, {
+            "qaoa_optimizer": None,
+            "qaoa_initial_parameters": [],
+            "qaoa_optimal_parameters": [],
+            "qaoa_parameter_names": [],
+            "qaoa_optimization_seconds": 0.0,
+            "qaoa_objective": float(qubo.offset),
+            "qaoa_operator_offset": float(operator_offset),
+            "qaoa_evaluations": 0,
+        }
+
+    simulator = AerSimulator()
+    pass_manager = generate_preset_pass_manager(optimization_level=0, backend=simulator)
+    initial = np.random.default_rng(seed).uniform(0, 1, 2 * reps)
+
+    def callback(evaluation, parameters, operator_objective, _metadata):
+        # Qiskit's callback evaluates the Ising operator without its offset.
+        logger.info(
+            "QAOA: evaluation=%d parameters=%s operator_objective=%s "
+            "operator_offset=%s qubo_objective=%s",
+            evaluation, [float(value) for value in parameters],
+            float(operator_objective.real), float(operator_offset),
+            float(operator_objective.real + operator_offset),
+        )
+
+    qaoa = QAOA(
+        sampler=SamplerV2(default_shots=shots, seed=seed),
+        optimizer=COBYLA(maxiter=maxiter), reps=reps, initial_point=initial,
+        pass_manager=pass_manager, callback=callback,
+    )
+    started = perf_counter()
+    result = MinimumEigenOptimizer(qaoa).solve(program)
+    elapsed = perf_counter() - started
+    eigen = result.min_eigen_solver_result
+    if eigen is None or eigen.optimal_point is None:
+        raise ValueError("QAOA did not return optimized parameters.")
+    circuit = qaoa.ansatz.assign_parameters(eigen.optimal_point)
+    return circuit, {
+        "qaoa_optimizer": "COBYLA",
+        "qaoa_initial_parameters": initial.tolist(),
+        "qaoa_optimal_parameters": [float(value) for value in eigen.optimal_point],
+        "qaoa_parameter_names": [str(parameter) for parameter in qaoa.ansatz.parameters],
+        "qaoa_optimization_seconds": elapsed,
+        "qaoa_objective": float(eigen.eigenvalue.real + operator_offset),
+        "qaoa_operator_offset": float(operator_offset),
+        "qaoa_evaluations": int(eigen.cost_function_evals),
+    }
+
+
 class IBMLocalSimulatorMISBackend:
-    """Execute fixed-parameter QAOA locally, without credentials or network access."""
+    """Execute variational QAOA locally, without credentials or network access."""
 
     provider_id = "ibm"
     backend_id = "local_simulator"
@@ -63,6 +145,7 @@ class IBMLocalSimulatorMISBackend:
         try:
             import_module("qiskit")
             import_module("qiskit_aer")
+            import_module("qiskit_optimization")
             available = True
         except ImportError:
             available = False
@@ -81,14 +164,14 @@ class IBMLocalSimulatorMISBackend:
             supports_cancellation=False,
             supports_local_simulator=True,
             maximum_variables=MAX_VARIABLES,
-            supported_parameter_names=frozenset({"shots"}),
-            required_sdk="qiskit and qiskit-aer",
+            supported_parameter_names=frozenset({"shots", "qaoa_reps", "qaoa_maxiter"}),
+            required_sdk="qiskit, qiskit-aer and qiskit-optimization",
             runtime_terminal_reason=None
             if available
             else TerminalReason.MIS_SDK_DEPENDENCY_UNAVAILABLE,
             diagnostic_message=None
             if available
-            else "Install Qiskit Aer with: poetry install --with experiments",
+            else "Qiskit, Qiskit Aer and qiskit-optimization are required.",
         )
 
     def compile(self, problem, request: MISCompilationRequest) -> MISCompilationResult:
@@ -107,7 +190,7 @@ class IBMLocalSimulatorMISBackend:
             )
         job = None
         if reason is None:
-            params = {"gamma": GAMMA, "beta": BETA, "depth": 1, "qubo_scale": _qubo_scale(problem.qubo)}
+            params = {}
             job = CompiledMISJob(
                 compiled_job_id=f"{request.run_id}:round:{request.round_index}:ibm-local-simulator",
                 run_id=request.run_id,
@@ -153,6 +236,8 @@ class IBMLocalSimulatorMISBackend:
         shots = params.get("shots", request.requested_solution_count)
         params["shots"] = shots
         params["seed_simulator"] = request.random_seed
+        reps = params.setdefault("qaoa_reps", DEFAULT_QAOA_REPS)
+        maxiter = params.setdefault("qaoa_maxiter", DEFAULT_QAOA_MAXITER)
         if (
             request.compiled_job_id != compiled_job.compiled_job_id
             or request.run_id != compiled_job.run_id
@@ -164,13 +249,18 @@ class IBMLocalSimulatorMISBackend:
         elif (
             compiled_job.effective_provider_id != self.provider_id
             or compiled_job.effective_backend_id != self.backend_id
-            or set(request.execution_parameters) - {"shots"}
+            or set(request.execution_parameters) - {"shots", "qaoa_reps", "qaoa_maxiter"}
         ):
             reason = TerminalReason.MIS_BACKEND_CAPABILITY_MISMATCH
         elif isinstance(shots, bool) or not isinstance(shots, int) or not 1 <= shots <= MAX_SHOTS:
             reason, message = (
                 TerminalReason.INVALID_CONFIGURATION,
                 f"shots must be an integer between 1 and {MAX_SHOTS}.",
+            )
+        elif type(reps) is not int or reps < 1 or type(maxiter) is not int or maxiter < 1:
+            reason, message = (
+                TerminalReason.INVALID_CONFIGURATION,
+                "qaoa_reps and qaoa_maxiter must be positive integers.",
             )
         elif request.random_seed is not None and (
             isinstance(request.random_seed, bool)
@@ -185,10 +275,22 @@ class IBMLocalSimulatorMISBackend:
             try:
                 from qiskit_aer import AerSimulator
 
-                circuit, gamma, beta = build_qaoa_circuit(
-                    compiled_job.compiled_problem.qubo
+                qubo = compiled_job.compiled_problem.qubo
+                logger.info("QAOA: optimizing qubits=%d reps=%d maxiter=%d", len(qubo.node_order), reps, maxiter)
+                circuit, optimization_metadata = _optimize_qaoa(qubo, reps, maxiter, request.random_seed, shots)
+                params.update(optimization_metadata)
+                logger.info(
+                    "QAOA: optimization completed optimizer=%s evaluations=%s "
+                    "qubo_objective=%s parameter_names=%s optimal_parameters=%s elapsed_seconds=%s",
+                    params.get("qaoa_optimizer"), params.get("qaoa_evaluations"),
+                    params.get("qaoa_objective"), params.get("qaoa_parameter_names"),
+                    params.get("qaoa_optimal_parameters"), params.get("qaoa_optimization_seconds"),
                 )
-                circuit = circuit.assign_parameters({gamma: GAMMA, beta: BETA})
+                logger.info(
+                    "QAOA: final circuit prepared; "
+                    "starting Aer shots=%d seed=%s",
+                    shots, request.random_seed,
+                )
                 counts = (
                     AerSimulator()
                     .run(circuit, shots=shots, seed_simulator=request.random_seed)
@@ -196,12 +298,22 @@ class IBMLocalSimulatorMISBackend:
                     .get_counts()
                 )
                 samples = decode_counts(counts, compiled_job, self.backend_id, params)
+                if sum(sample.occurrence_count for sample in samples) != shots:
+                    raise ValueError("IBM measurement count differs from the requested shots.")
+                logger.info(
+                    "QAOA: Aer completed run_id=%s round=%s measured_shots=%d "
+                    "distinct_bitstrings=%d elapsed_seconds=%.3f",
+                    request.run_id, request.round_index,
+                    sum(sample.occurrence_count for sample in samples), len(samples),
+                    perf_counter() - started,
+                )
             except ImportError:
                 reason, message = (
                     TerminalReason.MIS_SDK_DEPENDENCY_UNAVAILABLE,
-                    "Qiskit Aer is unavailable.",
+                    "Qiskit, Qiskit Aer or qiskit-optimization is unavailable.",
                 )
             except Exception as error:  # noqa: BLE001 - Normalize optional SDK failures.
+                samples = ()
                 reason, message = (
                     TerminalReason.MIS_EXECUTION_FAILED,
                     f"Aer execution failed: {error}",

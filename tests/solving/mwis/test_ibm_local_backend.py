@@ -1,5 +1,6 @@
 """Offline tests for the IBM local QAOA backend."""
 
+import logging
 from dataclasses import replace
 from itertools import product
 
@@ -89,10 +90,9 @@ def test_shot_limit_including_fallback(monkeypatch, shots, explicit):
     monkeypatch.setitem(sys.modules, "qiskit_aer", SimpleNamespace(
         AerSimulator=lambda: SimpleNamespace(run=run)
     ))
-    circuit = SimpleNamespace(assign_parameters=lambda _: object())
     monkeypatch.setattr(
-        "qreduce.solving.mwis.ibm_local_backend.build_qaoa_circuit",
-        lambda _: (circuit, "gamma", "beta"),
+        "qreduce.solving.mwis.ibm_local_backend._optimize_qaoa",
+        lambda *args: (object(), {"qaoa_objective": -1.0, "qaoa_evaluations": 2}),
     )
     p = problem()
     backend = IBMLocalSimulatorMISBackend()
@@ -127,9 +127,8 @@ def test_effective_seed_validation_before_aer(monkeypatch, seed):
     monkeypatch.setitem(sys.modules, "qiskit_aer", SimpleNamespace(
         AerSimulator=lambda: SimpleNamespace(run=run)
     ))
-    circuit = SimpleNamespace(assign_parameters=lambda _: object())
-    build = Mock(return_value=(circuit, "gamma", "beta"))
-    monkeypatch.setattr("qreduce.solving.mwis.ibm_local_backend.build_qaoa_circuit", build)
+    build = Mock(return_value=(object(), {"qaoa_objective": -1.0, "qaoa_evaluations": 2}))
+    monkeypatch.setattr("qreduce.solving.mwis.ibm_local_backend._optimize_qaoa", build)
     p = problem()
     backend = IBMLocalSimulatorMISBackend()
     job = backend.compile(p, compilation_request(p)).compiled_job
@@ -189,3 +188,132 @@ def test_aer_reproducible_and_normalizes_samples():
         ).terminal_reason
         == TerminalReason.INVALID_CONFIGURATION
     )
+
+
+def test_aer_logs_actual_qaoa_stages(caplog):
+    pytest.importorskip("qiskit_aer")
+    p = problem()
+    backend = IBMLocalSimulatorMISBackend()
+    job = backend.compile(p, compilation_request(p)).compiled_job
+    request = MISBackendRequest(
+        run_id="test", round_index=0, compiled_job_id=job.compiled_job_id,
+        node_order=job.node_order, random_seed=31, requested_solution_count=16,
+        residual_time_budget_seconds=0,
+    )
+    with caplog.at_level(logging.INFO, logger="qreduce.solving.mwis.ibm_local_backend"):
+        result = backend.solve(job, request)
+    assert result.terminal_reason is None
+    assert "qubits=3" in caplog.text
+    assert "reps=2 maxiter=100" in caplog.text
+    assert "starting Aer shots=16 seed=31" in caplog.text
+    assert "measured_shots=16" in caplog.text
+    assert f"distinct_bitstrings={len(result.samples)}" in caplog.text
+
+
+@pytest.mark.parametrize("name,value", [
+    ("qaoa_reps", 0), ("qaoa_reps", True), ("qaoa_reps", 1.5),
+    ("qaoa_maxiter", 0), ("qaoa_maxiter", False), ("qaoa_maxiter", "2"),
+])
+def test_invalid_variational_parameters(monkeypatch, name, value):
+    monkeypatch.setattr("qreduce.solving.mwis.ibm_local_backend.import_module", lambda _: object())
+    p = problem()
+    backend = IBMLocalSimulatorMISBackend()
+    job = backend.compile(p, compilation_request(p)).compiled_job
+    request = MISBackendRequest(
+        run_id="test", round_index=0, compiled_job_id=job.compiled_job_id,
+        node_order=job.node_order, requested_solution_count=2,
+        residual_time_budget_seconds=0, random_seed=None, execution_parameters={name: value},
+    )
+    result = backend.solve(job, request)
+    assert result.terminal_reason == TerminalReason.INVALID_CONFIGURATION
+    assert not result.samples
+
+
+def test_qiskit_quadratic_program_preserves_canonical_qubo(monkeypatch):
+    pytest.importorskip("qiskit_optimization")
+    from qiskit_optimization.algorithms import MinimumEigenOptimizer
+
+    from qreduce.solving.mwis.ibm_local_backend import _optimize_qaoa
+
+    original = MinimumEigenOptimizer.solve
+    def check(self, program):
+        p = problem()
+        for delta in product((0, 1), repeat=3):
+            assert program.objective.evaluate(list(delta)) == pytest.approx(qubo_energy(p.qubo, delta))
+        return original(self, program)
+    monkeypatch.setattr(MinimumEigenOptimizer, "solve", check)
+    _, metadata = _optimize_qaoa(problem().qubo, 2, 20, 31, 128)
+    assert isinstance(metadata["qaoa_objective"], float)
+    assert metadata["qaoa_evaluations"] > 0
+
+
+def test_constant_qubo_sampling(caplog):
+    pytest.importorskip("qiskit_optimization")
+    from dataclasses import replace
+
+    from qreduce.solving.mwis.ibm_local_backend import _optimize_qaoa
+    qubo = replace(problem().qubo, linear={node: 0 for node in problem().qubo.node_order}, quadratic={}, offset=3.0)
+    with caplog.at_level(logging.INFO, logger="qreduce.solving.mwis.ibm_local_backend"):
+        circuit, metadata = _optimize_qaoa(qubo, 2, 10, 31, 32)
+    assert circuit.num_qubits == 3
+    assert metadata["qaoa_objective"] == 3.0
+    assert metadata["qaoa_evaluations"] == 0
+    assert metadata["qaoa_optimizer"] is None
+    assert metadata["qaoa_initial_parameters"] == metadata["qaoa_optimal_parameters"] == []
+    assert "optimization skipped" in caplog.text
+
+
+def test_real_callback_and_metadata_include_ising_offset(caplog):
+    import ast
+    import re
+
+    pytest.importorskip("qiskit_optimization")
+    from qreduce.solving.mwis.ibm_local_backend import _optimize_qaoa
+
+    qubo = replace(problem().qubo, offset=7.25)
+    with caplog.at_level(logging.INFO, logger="qreduce.solving.mwis.ibm_local_backend"):
+        _, metadata = _optimize_qaoa(qubo, 1, 8, 31, 128)
+    messages = [record.message for record in caplog.records if "QAOA: evaluation=" in record.message]
+    assert len(messages) == metadata["qaoa_evaluations"] > 0
+    pattern = (r"evaluation=(\d+) parameters=(\[[^]]+\]) operator_objective=(\S+) "
+               r"operator_offset=(\S+) qubo_objective=(\S+)")
+    parsed = [re.search(pattern, message) for message in messages]
+    assert all(parsed)
+    assert [int(match[1]) for match in parsed] == list(range(1, len(parsed) + 1))
+    assert ast.literal_eval(parsed[0][2]) == pytest.approx(metadata["qaoa_initial_parameters"])
+    for match in parsed:
+        assert float(match[4]) == pytest.approx(metadata["qaoa_operator_offset"])
+        assert float(match[5]) == pytest.approx(float(match[3]) + float(match[4]))
+    assert metadata["qaoa_optimizer"] == "COBYLA"
+    assert metadata["qaoa_optimization_seconds"] >= 0
+    assert len(metadata["qaoa_parameter_names"]) == len(metadata["qaoa_optimal_parameters"]) == 2
+    assert any(ast.literal_eval(match[2]) == pytest.approx(metadata["qaoa_optimal_parameters"])
+               and float(match[5]) == pytest.approx(metadata["qaoa_objective"])
+               for match in parsed)
+
+    _, shifted = _optimize_qaoa(replace(qubo, offset=0), 1, 8, 31, 128)
+    assert metadata["qaoa_objective"] == pytest.approx(shifted["qaoa_objective"] + 7.25)
+    assert metadata["qaoa_optimal_parameters"] == pytest.approx(shifted["qaoa_optimal_parameters"])
+
+
+def test_rejects_counts_that_do_not_match_shots(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("qreduce.solving.mwis.ibm_local_backend.import_module", lambda _: object())
+    monkeypatch.setattr("qreduce.solving.mwis.ibm_local_backend._optimize_qaoa", lambda *args: (object(), {"qaoa_objective": 0.0, "qaoa_evaluations": 1}))
+    monkeypatch.setitem(sys.modules, "qiskit_aer", SimpleNamespace(
+        AerSimulator=lambda: SimpleNamespace(run=lambda *args, **kwargs: SimpleNamespace(
+            result=lambda: SimpleNamespace(get_counts=lambda: {"000": 1})
+        ))
+    ))
+    p = problem()
+    backend = IBMLocalSimulatorMISBackend()
+    job = backend.compile(p, compilation_request(p)).compiled_job
+    result = backend.solve(job, MISBackendRequest(
+        run_id="test", round_index=0, compiled_job_id=job.compiled_job_id,
+        node_order=job.node_order, random_seed=None, requested_solution_count=2,
+        residual_time_budget_seconds=0,
+    ))
+    assert result.terminal_reason == TerminalReason.MIS_EXECUTION_FAILED
+    assert not result.samples

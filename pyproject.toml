@@ -35,6 +35,7 @@ experiments = [
     "minorminer (>=0.2.15,<1)",
     "qiskit (>=1.4.1,<3)",
     "qiskit-aer (>=0.16,<0.18)",
+    "qiskit-optimization (>=0.7,<0.8)",
     "qiskit-ibm-runtime (==0.43.1)",
     "requests (>=2.19,<3)",
 ]

@@ -12,6 +12,7 @@ from qreduce.notebooks.portfolio_mv import (
     allocation_rows,
     exact_diagnostic,
     geometry_report,
+    ibm_execution_summary,
     load_run_view,
     plot_allocations,
     plot_mwis_graph,
@@ -85,10 +86,76 @@ def test_original_portfolio_feasibility_is_distinct_from_graph_independence():
     assert summary["occorrenze_non_indipendenti"] == 2
 
 
+def test_sampling_legend_always_shows_three_categories_and_gray_only_when_needed():
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import to_rgba
+
+    view = make_view()
+    view.analysis.artifacts.problem.update(
+        lower_bounds={"a": 0.1, "b": 0.1, "c": 0.1},
+        upper_bounds={"a": 0.6, "b": 0.6, "c": 0.6},
+        min_selected_assets=2,
+        max_selected_assets=2,
+    )
+    try:
+        _, axes = plot_sampling(view, 1)
+        legend = axes[0].get_legend()
+        assert [text.get_text() for text in legend.get_texts()] == [
+            "Conflitti nel grafo MIS",
+            "MIS valido, portafoglio non fattibile",
+            "MIS valido e portafoglio fattibile",
+        ]
+        assert [handle.get_facecolor() for handle in legend.legend_handles] == [
+            to_rgba("tab:orange"), to_rgba("tab:red"), to_rgba("tab:green"),
+        ]
+        assert axes[0].patches[0].get_facecolor() == to_rgba("tab:green")
+
+        view.analysis.artifacts.problem = {"asset_ids": ["a", "b", "c"]}
+        _, axes = plot_sampling(view, 1)
+        assert [text.get_text() for text in axes[0].get_legend().get_texts()][-1] == (
+            "MIS valido, fattibilità non disponibile"
+        )
+        assert axes[0].patches[0].get_facecolor() == to_rgba("tab:gray")
+    finally:
+        plt.close("all")
+
+
 def test_exact_is_bounded_and_matches_candidate():
     view = make_view()
     assert exact_diagnostic(view)["selected_ids"] == ["a", "c"]
     assert not exact_diagnostic(view, max_nodes=2)["disponibile"]
+
+
+def test_ibm_execution_summary_preserves_recorded_and_legacy_metadata():
+    view = make_view()
+    execution = view.round_result["mis_execution_result"]
+    assert ibm_execution_summary(view)["qaoa_reps"] is None
+    execution["effective_execution_parameters"] = {
+        "shots": 5000, "qaoa_reps": 2, "qaoa_maxiter": 100,
+        "qaoa_objective": -1.25, "qaoa_evaluations": 42,
+    }
+    summary = ibm_execution_summary(view)
+    assert summary["qaoa_reps"] == 2
+    assert summary["qaoa_maxiter"] == 100
+    assert summary["qaoa_objective"] == -1.25
+    assert summary["qaoa_evaluations"] == 42
+    assert summary["effective_execution_parameters"]["shots"] == 5000
+    view.round_result = {}
+    assert ibm_execution_summary(view)["qaoa_objective"] is None
+
+
+def test_ibm_notebook_reproduction_and_exact_diagnostic():
+    path = Path("notebooks/experiments/portfolio_mv/002_mwis_ibm_simulator.ipynb")
+    notebook = json.loads(path.read_text())
+    source = "\n".join("".join(cell["source"]) for cell in notebook["cells"])
+    assert 'RUN_ID = "ptf_12_reduce_aer_qaoa"' in source
+    assert "--run-id ptf_12_reduce_aer_qaoa" in source
+    assert "--ibm-qaoa-reps 2" in source
+    assert "--ibm-qaoa-maxiter 100" in source
+    assert "exact_diagnostic(view, EXACT_MAX_NODES)" in source
+    assert "ibm_execution_summary(view)" in source
 
 
 def test_baseline_and_missing_layout_are_not_fabricated():

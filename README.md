@@ -52,9 +52,11 @@ Per orientarsi tra mapping, campionamento e hardware, vedi le guide visuali
 ### IBM Aer e IBM Runtime su QPU
 
 Il solver MIS `ibm_local_simulator` campiona localmente la QUBO MWIS con
-Qiskit Aer, senza credenziali o rete. È una euristica QAOA a un livello con
-parametri fissi non ottimizzati: non garantisce campioni ottimi né un vantaggio
-quantistico. Accetta da 1 a 20 variabili; la simulazione può essere onerosa.
+Qiskit Aer e Qiskit Optimization, senza credenziali o rete. QAOA ottimizza
+i parametri con COBYLA (default due livelli e 100 valutazioni massime), poi
+campiona il circuito finale. È un'euristica: non garantisce campioni ottimi né
+un vantaggio quantistico. Accetta da 1 a 20 variabili; le valutazioni ripetute
+e gli shot possono rendere la simulazione onerosa.
 Non supporta limiti di tempo di compilazione o esecuzione, cancellazione o
 esecuzione asincrona.
 

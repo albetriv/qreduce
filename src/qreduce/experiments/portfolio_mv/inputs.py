@@ -39,6 +39,15 @@ SYNTHETIC_PORTFOLIO_EXPERIMENT_ID = "synthetic-portfolio-single-pass"
 DEFAULT_PORTFOLIO_OUTPUT_ROOT = "outputs/portfolio_mv"
 
 
+def validate_ibm_qaoa_options(solver: str, reps: int | None, maxiter: int | None) -> None:
+    """Validate optional local-only variational parameters."""
+    if (reps is not None or maxiter is not None) and solver != "ibm_local_simulator":
+        raise ValueError("IBM QAOA options require ibm_local_simulator")
+    for name, value in (("ibm_qaoa_reps", reps), ("ibm_qaoa_maxiter", maxiter)):
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 1):
+            raise ValueError(f"{name} must be a positive integer")
+
+
 # Re-export for backward compatibility and convenience
 __all__ = [
     "DEFAULT_PORTFOLIO_OUTPUT_ROOT",
@@ -140,6 +149,8 @@ def build_synthetic_portfolio_inputs(
     pasqal_shots: int | None = None,
     ibm_shots: int | None = None,
     ibm_seed: int | None = None,
+    ibm_qaoa_reps: int | None = None,
+    ibm_qaoa_maxiter: int | None = None,
     ibm_device: str | None = None,
     ibm_wait_timeout_seconds: float | None = None,
     pasqal_emulator_service: str | None = None,
@@ -170,6 +181,8 @@ def build_synthetic_portfolio_inputs(
             default of 60 seconds. The limit restarts for each solve.
         mis_num_reads: Optional D-Wave num_reads parameter.
         pasqal_shots: Local or cloud emulator shot count; defaults to 100.
+        ibm_qaoa_reps: Local QAOA depth, default 2.
+        ibm_qaoa_maxiter: Local optimizer iteration limit, default 100.
         pasqal_emulator_service: Cloud emulator service; only 'emu_free' is supported.
         mis_num_sweeps: Optional D-Wave num_sweeps parameter.
         mis_embedding_profile: Local embedding profile for D-Wave simulated annealing.
@@ -206,6 +219,7 @@ def build_synthetic_portfolio_inputs(
         mis_solver_id, ibm_shots, ibm_seed,
         device=ibm_device, wait_timeout_seconds=ibm_wait_timeout_seconds,
     )
+    validate_ibm_qaoa_options(mis_solver_id, ibm_qaoa_reps, ibm_qaoa_maxiter)
 
     # Validate and resolve classical time limit - reject booleans, NaN, infinity
     if classical_time_limit_seconds is None:
@@ -286,7 +300,12 @@ def build_synthetic_portfolio_inputs(
         shots = 100 if ibm_shots is None else ibm_shots
         config = replace(config, mis_execution=replace(
             config.mis_execution, random_seed=17 if ibm_seed is None else ibm_seed,
-            max_distinct_samples=shots, provider_parameters={"shots": shots}
+            max_distinct_samples=shots,
+            provider_parameters={
+                "shots": shots,
+                "qaoa_reps": 2 if ibm_qaoa_reps is None else ibm_qaoa_reps,
+                "qaoa_maxiter": 100 if ibm_qaoa_maxiter is None else ibm_qaoa_maxiter,
+            },
         ))
     elif mis_solver_id == "ibm_cloud_qpu":
         assert ibm_device is not None  # Validated above.

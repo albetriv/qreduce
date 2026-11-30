@@ -90,7 +90,7 @@ implementazione.
 | Backend MIS locale `dwave_simulated_annealing` | obbligatorio: integrazione lazy con Ocean `dimod` + `dwave-samplers`, QUBO e simulated annealing locale senza credenziali, QPU o embedding |
 | Backend classici `cplex` e `scip` | obbligatorio: integrazioni lazy con failure esplicita se binding, runtime o licenza non sono disponibili |
 | Adapter annealing/BQM D-Wave Ocean remoto | opzionale; Leap Hybrid o QPU restano adapter distinti con capability, credenziali, device ed embedding dichiarati |
-| Backend MIS locale `ibm_local_simulator` | Implementato: QUBO canonica, campionamento QAOA a parametri fissi con Qiskit Aer locale opzionale. |
+| Backend MIS locale `ibm_local_simulator` | Implementato: QUBO canonica, QAOA variazionale con Qiskit Optimization e campionamento Aer locale opzionali. |
 | Backend MIS `ibm_cloud_qpu` | IBM Runtime opzionale per Portfolio MV, con device esplicito, journal obbligatorio e recupero separato; percorso verificato offline, non su hardware. |
 | Altri adapter gate-based, ad esempio AWS Braket | opzionali; contratto predisposto, non integrati nel catalogo built-in |
 | Adapter neutral-atom, ad esempio Pasqal/Pulser | opzionale; contratto predisposto |
@@ -98,15 +98,17 @@ implementazione.
 | Backend MIS `pasqal_cloud_emulator` | Implementato: compilazione pesata DMM e solo servizio `EMU_FREE`, senza fallback non pesato. |
 | QPU remota, embedding o mapping fisico | non richiesti dal kernel; richiesti soltanto dagli adapter che li dichiarano necessari |
 
-Il backend `ibm_local_simulator` usa `qiskit` e `qiskit-aer` del gruppo `experiments`,
+Il backend `ibm_local_simulator` usa `qiskit`, `qiskit-aer` e `qiskit-optimization` del gruppo `experiments`,
 senza credenziali o rete. Compila QUBO non vuote fino a 20 variabili e
-campiona con `AerSimulator`, QAOA a un livello e parametri fissi non
-ottimizzati. Gli shot sono interi da 1 a 100000 inclusi; se omessi a livello backend,
+ottimizza i parametri del circuito QAOA con COBYLA e il sampler Aer a shot finiti;
+il campionamento finale usa `AerSimulator`. Il default è due livelli e 100
+valutazioni COBYLA. Gli shot sono interi da 1 a 100000 inclusi; se omessi a livello backend,
 usano il numero di soluzioni richiesto. Il seed è supportato; i campioni
 sono riportati nell'ordine canonico e non garantiscono l'ottimo. Non sono
 supportati limiti di tempo di compilazione o esecuzione, cancellazione o
 esecuzione asincrona. Dipendenze mancanti e richieste incompatibili producono
-failure esplicite.
+failure esplicite. Una QUBO costante non richiede ottimizzazione e viene
+campionata dallo stato uniforme; i run storici a parametri fissi non sono modificati.
 
 Il backend `ibm_cloud_qpu` usa `qiskit-ibm-runtime` del gruppo `experiments` e invia un solo circuito
 misurato per round. Prima dell'invio registra nel journal SQLite la QUBO

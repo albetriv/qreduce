@@ -66,14 +66,12 @@ def test_aer_counts_reach_normalization_without_candidate_loss(
     )
     monkeypatch.setitem(sys.modules, "qiskit_aer", aer)
     monkeypatch.setattr(
-        "qreduce.solving.mwis.ibm_local_backend.build_qaoa_circuit",
-        lambda qubo: (
-            SimpleNamespace(assign_parameters=lambda params: object()),
-            "g",
-            "b",
-        ),
+        "qreduce.solving.mwis.ibm_local_backend._optimize_qaoa",
+        lambda *args: (object(), {"qaoa_objective": -1.0, "qaoa_evaluations": 2}),
     )
-    result = IBMLocalSimulatorMISBackend().solve(job, backend_request)
+    result = IBMLocalSimulatorMISBackend().solve(
+        job, replace(backend_request, requested_solution_count=11)
+    )
     assert result.completion_status == MISCompletionStatus.COMPLETED
     assert result.terminal_reason is None
     assert {s.delta: s.occurrence_count for s in result.samples} == {

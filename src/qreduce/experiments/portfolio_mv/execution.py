@@ -51,6 +51,8 @@ def run_portfolio_experiment(
     pasqal_shots: int | None = None,
     ibm_shots: int | None = None,
     ibm_seed: int | None = None,
+    ibm_qaoa_reps: int | None = None,
+    ibm_qaoa_maxiter: int | None = None,
     ibm_device: str | None = None,
     ibm_wait_timeout_seconds: float | None = None,
     ibm_client_factory: Callable[[], object] | None = None,
@@ -84,6 +86,8 @@ def run_portfolio_experiment(
         command_line: Optional invocation to persist alongside the run artifacts.
         ibm_shots: IBM local or cloud shot count. Defaults to 100 for Aer and 1024 for QPU.
         ibm_seed: Optional Aer simulator seed, incompatible with the IBM QPU.
+        ibm_qaoa_reps: Local QAOA depth, default 2.
+        ibm_qaoa_maxiter: Local optimizer iteration limit, default 100.
         ibm_device: Explicit IBM Runtime device, required for QPU runs.
         ibm_wait_timeout_seconds: Local IBM QPU budget, clamped to the overall budget.
         ibm_client_factory: Optional zero-argument IBM Runtime client factory.
@@ -148,6 +152,8 @@ def run_portfolio_experiment(
         pasqal_shots=pasqal_shots,
         ibm_shots=ibm_shots,
         ibm_seed=ibm_seed,
+        ibm_qaoa_reps=ibm_qaoa_reps,
+        ibm_qaoa_maxiter=ibm_qaoa_maxiter,
         ibm_device=ibm_device,
         ibm_wait_timeout_seconds=ibm_wait_timeout_seconds,
         pasqal_emulator_service=pasqal_emulator_service,

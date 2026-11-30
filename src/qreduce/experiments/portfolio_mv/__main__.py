@@ -17,7 +17,10 @@ from pathlib import Path
 
 from qreduce.config import validate_chain_strength, validate_timeout_value
 from qreduce.experiments._cli_logging import log_run_command
-from qreduce.experiments.ibm_options import IBM_QPU_DEFAULT_WAIT_SECONDS, validate_ibm_options
+from qreduce.experiments.ibm_options import (
+    IBM_QPU_DEFAULT_WAIT_SECONDS,
+    validate_ibm_options,
+)
 from qreduce.experiments.portfolio_mv.execution import (
     DEFAULT_PORTFOLIO_OUTPUT_ROOT,
     run_portfolio_experiment,
@@ -216,6 +219,8 @@ Examples:
     )
     solver_group.add_argument("--ibm-shots", type=int, help="IBM shots (default: Aer 100, QPU 1024).")
     solver_group.add_argument("--ibm-seed", type=int, help="IBM Aer simulator seed (default: 17).")
+    solver_group.add_argument("--ibm-qaoa-reps", type=int, help="IBM local QAOA depth (default: 2).")
+    solver_group.add_argument("--ibm-qaoa-maxiter", type=int, help="IBM local optimizer iteration limit (default: 100).")
     solver_group.add_argument("--ibm-device", help="Explicit IBM Runtime device (required for ibm_cloud_qpu).")
     solver_group.add_argument(
         "--ibm-wait-timeout-seconds", type=float,
@@ -325,10 +330,13 @@ Examples:
 def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """Validate argument combinations."""
     try:
+        from qreduce.experiments.portfolio_mv.inputs import validate_ibm_qaoa_options
+
         validate_ibm_options(
             args.mis_solver_id, args.ibm_shots, args.ibm_seed,
             device=args.ibm_device, wait_timeout_seconds=args.ibm_wait_timeout_seconds,
         )
+        validate_ibm_qaoa_options(args.mis_solver_id, args.ibm_qaoa_reps, args.ibm_qaoa_maxiter)
     except ValueError as exc:
         parser.error(str(exc))
     if args.mis_solver_id == "ibm_cloud_qpu" and args.max_reduction_rounds == 0:
@@ -656,6 +664,8 @@ def main() -> int:
         pasqal_shots=args.pasqal_shots,
         ibm_shots=args.ibm_shots,
         ibm_seed=args.ibm_seed,
+        ibm_qaoa_reps=args.ibm_qaoa_reps,
+        ibm_qaoa_maxiter=args.ibm_qaoa_maxiter,
         ibm_device=args.ibm_device,
         ibm_wait_timeout_seconds=args.ibm_wait_timeout_seconds,
         pasqal_emulator_service=args.pasqal_emulator_service,

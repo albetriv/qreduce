@@ -91,6 +91,8 @@ simulatore locale, vedere [IBM Aer negli esperimenti](README.md#ibm-aer-negli-es
 | `--classical-time-limit-seconds` | Limite per singola risoluzione classica, reale finito non negativo; default 60.0 secondi, 0 senza limite per singola risoluzione. Resta applicabile il budget complessivo. |
 | `--ibm-shots` | Numero intero da `1` a `100000` inclusi; default `100` per Aer, `1024` per QPU. Il dispositivo può imporre limiti inferiori. |
 | `--ibm-seed` | Seed IBM Aer, intero tra `0` e `4294967295`; default `17`. Ammesso solo con `ibm_local_simulator`. |
+| `--ibm-qaoa-reps` | Numero positivo di livelli QAOA locali; default `2`. Solo `ibm_local_simulator`. |
+| `--ibm-qaoa-maxiter` | Limite positivo di valutazioni COBYLA; default `100`. Solo `ibm_local_simulator`. |
 | `--ibm-device` | Nome esplicito del dispositivo IBM Runtime; obbligatorio e ammesso solo con `ibm_cloud_qpu`. |
 | `--ibm-wait-timeout-seconds` | Budget locale IBM QPU finito e non negativo; default `60`. `0` rimuove il limite MIS, ma non un eventuale budget end-to-end. |
 | `--pasqal-shots` | Numero intero positivo di shot, solo per solver Pasqal; default 100 per locale ed emulatore cloud. |
@@ -103,6 +105,14 @@ simulatore locale, vedere [IBM Aer negli esperimenti](README.md#ibm-aer-negli-es
 Esempio: a una run embedded su Pegasus o Zephyr aggiungere `--mis-chain-strength 0.75` per fissare la forza. L'opzione modifica solo gli accoppiamenti delle catene, non il repair. Per riprodurre una run storica, usare il suo `_chain_strength` registrato: le nuove run senza override usano `balanced_v1`, non la precedente politica `uniform_torque_compensation`. È un'euristica per il simulatore locale, non un default per QPU.
 
 Con `pasqal_local` e riduzione attiva occorre impostare esplicitamente `--max-end-to-end-runtime-seconds` a 0. Il cloud emulator richiede almeno un round.
+
+Con `ibm_local_simulator`, Qiskit Optimization esegue QAOA con COBYLA e
+il log INFO mostra le valutazioni dell'obiettivo, i parametri e il riepilogo
+dei campioni finali. Ogni valutazione usa gli shot configurati, seguita da un
+campionamento finale separato: il costo totale è quindi maggiore del solo numero
+di shot finali. I messaggi sono emessi durante una nuova esecuzione; la lettura
+di un run già salvato non li riproduce. La simulazione è senza rumore esplicito
+e non certifica l'ottimo MWIS; il notebook ne mostra uno esatto per piccoli grafi.
 
 ### IBM Runtime su QPU
 
