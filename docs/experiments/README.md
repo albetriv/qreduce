@@ -21,6 +21,54 @@ universale da modelli MIP generici. Gli esperimenti restano nel repository e
 sono esclusi dal wheel. I benchmark del solo core MWIS sono distinti dagli
 esperimenti end-to-end.
 
+## IBM Aer negli esperimenti
+
+`facility_location`, `portfolio_mv` e `portfolio_sr` espongono il solver MIS
+`ibm_local_simulator`. Richiede `poetry install --with experiments`; usa solo il
+simulatore locale, non IBM cloud o QPU. È una euristica QAOA a parametri
+fissi, limitata a grafi da 1 a 20 variabili, senza garanzia di ottimalità.
+Non supporta deadline di compilazione o esecuzione: un limite MIS positivo
+è incompatibile e un budget globale non interrompe il simulatore. La baseline
+senza round non usa il solver MIS.
+
+In Aer, `--ibm-shots` accetta interi da 1 a 100000 inclusi (default 100).
+L'opzione `--ibm-seed` (intero tra 0 e 4294967295) è riservata ad Aer. Il seed
+predefinito è 17 per i due Portfolio e il valore di `--seed` per Facility
+Location, normalmente 7. Per i nomi dei selettori e gli altri parametri si
+vedano le rispettive schede. I campioni sono candidati per la riduzione,
+non soluzioni certificate del problema originale.
+
+Solo Portfolio MV espone anche `ibm_cloud_qpu`, con un dispositivo esplicito,
+riduzione attiva e recupero del singolo round senza nuovi invii. Vedere
+[le opzioni e i limiti di Portfolio MV](portfolio-mv.md#ibm-runtime-su-qpu).
+
+## IBM Runtime su QPU
+
+Installa il gruppo con `poetry install --with experiments` e configura le
+[credenziali IBM](../../README.md#ibm-aer-e-ibm-runtime-su-qpu).
+Sostituisci `NOME_DISPOSITIVO` con un dispositivo disponibile nella tua istanza
+IBM. Questo comando può inviare lavoro a hardware reale: verifica quota e costi.
+
+```bash
+poetry run python -m qreduce.experiments.portfolio_mv \
+  --run-id ibm001 --asset-count 6 --max-reduction-rounds 1 \
+  --mis-solver-id ibm_cloud_qpu --ibm-device NOME_DISPOSITIVO \
+  --ibm-shots 1024 --ibm-wait-timeout-seconds 60
+```
+
+Il timeout locale non annulla il job. Con la stessa istanza IBM, leggi il
+risultato del round senza inviare un altro job:
+
+```bash
+poetry run python -m qreduce.experiments.portfolio_mv recover-ibm \
+  --run-id ibm001 --round-index 0 --ibm-wait-timeout-seconds 60
+```
+
+Se l'invio ha avuto esito incerto, cerca nell'istanza IBM il tag di correlazione
+riportato da `recover-ibm`. Se trovi un ID candidato, aggiungi
+`--reconcile-job-id ID_CANDIDATO` al comando per verificarlo e registrarlo;
+poi ripeti il recupero senza l'opzione. Non inviare di nuovo il job.
+
 ## Infrastruttura condivisa
 
 Runner, lettura degli artifact e loader sono condivisi tra tutte le famiglie:

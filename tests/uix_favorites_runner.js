@@ -86,8 +86,95 @@ async function verifyLegacyChainStrength() {
 }
 
 async function main() {
+  const ibm = launch();
+  if (family === "facility_location") ibm.set("instancePath", "instance.txt");
+  ibm.set(family === "facility_location" ? "rounds" : "maxRounds", "1");
+  ibm.set("misSolver", "ibm_local_simulator");
+  assert.equal(ibm.$("ibmShots").disabled, false);
+  ibm.set("ibmShots", "23");
+  ibm.set("ibmSeed", "0");
+  assert.match(ibm.$("cliPreview").textContent, /--ibm-shots\s+23/);
+  assert.match(ibm.$("cliPreview").textContent, /--ibm-seed\s+0/);
+  ibm.set("ibmSeed", "4294967296");
+  assert.equal(ibm.$("ibmSeed").closest(".field").querySelector(".error").textContent.includes("intero"), true);
+  ibm.set("ibmSeed", "17");
+  assert.equal(ibm.$("ibmShots").min, "1");
+  assert.equal(ibm.$("ibmShots").max, "100000");
+  assert.equal(ibm.$("ibmShots").step, "1");
+  for (const shots of ["1", "100000"]) {
+    ibm.set("ibmShots", shots);
+    assert.equal(ibm.$("ibmShots").closest(".field").querySelector(".error").textContent, "");
+    assert.match(ibm.$("cliPreview").textContent, new RegExp("--ibm-shots\\s+" + shots + "(?:\\s|$)"));
+  }
+  for (const shots of ["0", "100001", "1.5"]) {
+    ibm.set("ibmShots", shots);
+    assert.match(ibm.$("ibmShots").closest(".field").querySelector(".error").textContent, /intero tra 1 e 100000/);
+  }
+  ibm.set("misSolver", "local_greedy");
+  assert.equal(ibm.$("ibmShots").disabled, true);
+  assert.doesNotMatch(ibm.$("cliPreview").textContent, /--ibm-(shots|seed)/);
+  await new Promise(resolve => ibm.w.setTimeout(resolve, 0));
+  ibm.dom.window.close();
+  // Old archives store flat option IDs; grouped options must remain restorable.
+  const catalogApp = launch();
+  const expectedGroups = {
+    portfolio_mv: [["QReduce", ["local_greedy"]], ["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator", "ibm_cloud_qpu"]], ["Pasqal", ["pasqal_local", "pasqal_cloud_emulator"]]],
+    portfolio_sr: [["QReduce", ["local_greedy"]], ["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator"]], ["Pasqal", ["pasqal_local"]]],
+    facility_location: [["QReduce", ["local_greedy"]], ["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator"]]],
+  }[family];
+  const solver = catalogApp.$("misSolver");
+  assert.deepEqual(Array.from(solver.children, group => [group.label, Array.from(group.children, option => option.value)]), expectedGroups);
+  assert.equal(solver.value, "local_greedy");
+  if (family === "facility_location") catalogApp.set("instancePath", "instance.txt");
+  catalogApp.save("Archivio precedente");
+  const legacy = JSON.parse(catalogApp.store.get(key));
+  await new Promise(resolve => catalogApp.w.setTimeout(resolve, 0));
+  catalogApp.dom.window.close();
+  delete legacy.entries[0].fields.ibmShots;
+  delete legacy.entries[0].fields.ibmSeed;
+  delete legacy.entries[0].fields.ibmDevice;
+  delete legacy.entries[0].fields.ibmWaitTimeout;
+  for (const [, values] of expectedGroups) for (const value of values) {
+    legacy.entries[0].fields.misSolver = value;
+    const restored = launch(new Map([[key, JSON.stringify(legacy)]]));
+    restored.select("Archivio precedente");
+    restored.$("loadFavorite").click();
+    assert.equal(restored.$("misSolver").value, value);
+    assert.deepEqual(restored.errors, []);
+    await new Promise(resolve => restored.w.setTimeout(resolve, 0));
+    restored.dom.window.close();
+  }
   if (family === "portfolio_mv" || family === "portfolio_sr") await verifyLegacyChainStrength();
   if (family === "portfolio_mv") {
+    const qpu = launch();
+    qpu.set("maxRounds", "1");
+    qpu.set("misSolver", "ibm_cloud_qpu");
+    assert.equal(qpu.$("ibmDevice").disabled, false);
+    assert.equal(qpu.$("ibmShots").placeholder, "1024");
+    assert.equal(qpu.$("ibmSeed").disabled, true);
+    assert.match(qpu.$("ibmDevice").closest(".field").querySelector(".error").textContent, /dispositivo/);
+    qpu.set("ibmDevice", "ibm_test_device");
+    qpu.set("ibmWaitTimeout", "-1");
+    assert.match(qpu.$("ibmWaitTimeout").closest(".field").querySelector(".error").textContent, /maggiore o uguale/);
+    qpu.set("ibmWaitTimeout", "0");
+    qpu.set("ibmShots", "23");
+    const preview = qpu.$("cliPreview");
+    assert.match(preview.textContent, /--mis-solver-id\s+ibm_cloud_qpu/);
+    assert.match(preview.textContent, /--ibm-device\s+ibm_test_device/);
+    assert.match(preview.textContent, /--ibm-wait-timeout-seconds\s+0/);
+    assert.match(preview.textContent, /--ibm-shots\s+23/);
+    assert.doesNotMatch(preview.textContent, /--ibm-seed/);
+    qpu.set("misSolver", "ibm_local_simulator");
+    assert.equal(qpu.$("ibmDevice").disabled, true);
+    assert.doesNotMatch(preview.textContent, /--ibm-(device|wait-timeout-seconds)/);
+    qpu.set("misSolver", "ibm_cloud_qpu");
+    qpu.set("maxRounds", "0");
+    assert.equal(qpu.$("ibmWaitTimeout").disabled, true);
+    assert.doesNotMatch(preview.textContent, /--ibm-|ibm_cloud_qpu/);
+    assert.deepEqual(qpu.errors, []);
+    await new Promise(resolve => qpu.w.setTimeout(resolve, 0));
+    qpu.dom.window.close();
+
     const preset = launch();
     for (const name of ["portfolio_500_classic", "portfolio_500_dwave"]) {
       const presetPath = path.join(root, "favorites", name + ".json");

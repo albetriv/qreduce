@@ -3,7 +3,7 @@
 import logging
 import os
 import shutil
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
@@ -37,6 +37,12 @@ class ExperimentRun:
     result: PipelineRunResult
 
 
+def ibm_qpu_journal_path(output_root: str | Path, run_id: str) -> Path:
+    """Return the durable journal location shared by submit and recover."""
+    _require_identifier(run_id, "run_id")
+    return Path(output_root) / ".ibm-qpu-jobs" / f"{run_id}.sqlite3"
+
+
 def run_experiment(
     experiment_id: str,
     problem: object,
@@ -45,6 +51,7 @@ def run_experiment(
     *,
     mis_solver_registry: MISSolverRegistry | None = None,
     classical_solver_registry: ClassicalSolverRegistry | None = None,
+    ibm_client_factory: Callable[[], object] | None = None,
     output_root: str | Path = "outputs",
     experiment_metadata: Mapping[str, object] | None = None,
     command_line: str | None = None,
@@ -86,6 +93,17 @@ def run_experiment(
             if any(journal.glob("pasqal_cloud_job_*.json")):
                 raise FileExistsError(f"Pasqal references already exist for this run: {journal}")
             mis_solver_registry = MISSolverRegistry(job_reference_directory=journal)
+
+        if (
+            config.mis_solver_id == BuiltinMISSolverId.IBM_CLOUD_QPU
+            and config.reduction.max_reduction_rounds > 0
+            and mis_solver_registry is None
+        ):
+            # Keep submission state outside staging even if publishing artifacts fails.
+            mis_solver_registry = MISSolverRegistry(
+                ibm_journal_path=ibm_qpu_journal_path(output_root, run_id),
+                ibm_client_factory=ibm_client_factory,
+            )
 
         destination.parent.mkdir(parents=True, exist_ok=True)
         temporary_root = Path(mkdtemp(prefix=f".{run_id}.", dir=destination.parent))
@@ -289,5 +307,5 @@ def _producer_version() -> str:
 
 
 def _require_identifier(value: str, field: str) -> None:
-    if not isinstance(value, str) or not value.strip() or Path(value).name != value:
+    if not isinstance(value, str) or not value.strip() or value == ".." or Path(value).name != value:
         raise ValueError(f"{field} must be a non-blank path component.")

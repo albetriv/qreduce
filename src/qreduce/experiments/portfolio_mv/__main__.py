@@ -17,6 +17,7 @@ from pathlib import Path
 
 from qreduce.config import validate_chain_strength, validate_timeout_value
 from qreduce.experiments._cli_logging import log_run_command
+from qreduce.experiments.ibm_options import IBM_QPU_DEFAULT_WAIT_SECONDS, validate_ibm_options
 from qreduce.experiments.portfolio_mv.execution import (
     DEFAULT_PORTFOLIO_OUTPUT_ROOT,
     run_portfolio_experiment,
@@ -26,6 +27,7 @@ from qreduce.experiments.portfolio_mv.inputs import (
     default_graph_policy,
     default_reduction_policy,
 )
+from qreduce.experiments.runner import ibm_qpu_journal_path
 from qreduce.logging_config import (
     LoggingConfigError,
     configure_logging,
@@ -70,6 +72,9 @@ Examples:
   # Exact cardinality (select exactly 8 assets)
   python -m qreduce.experiments.portfolio_mv --run-id exact001 \\
       --min-selected-assets 8 --max-selected-assets 8
+
+  # Read the result of a previously submitted IBM QPU job (no submission)
+  python -m qreduce.experiments.portfolio_mv recover-ibm --run-id ibm001
 """,
     )
 
@@ -189,7 +194,10 @@ Examples:
     solver_group = parser.add_argument_group("Solver options")
     solver_group.add_argument(
         "--mis-solver-id",
-        choices=("local_greedy", "dwave_simulated_annealing", "pasqal_local", "pasqal_cloud_emulator"),
+        choices=(
+            "local_greedy", "dwave_simulated_annealing", "pasqal_local", "pasqal_cloud_emulator",
+            "ibm_local_simulator", "ibm_cloud_qpu",
+        ),
         default="local_greedy",
         help="MIS solver ID. Default: local_greedy.",
     )
@@ -205,6 +213,14 @@ Examples:
         help="Maximum time per classical solve invocation in seconds. "
         "A value of 0 means no per-solve limit (solver runs until completion "
         "or end-to-end budget exhaustion). Default: 60.0.",
+    )
+    solver_group.add_argument("--ibm-shots", type=int, help="IBM shots (default: Aer 100, QPU 1024).")
+    solver_group.add_argument("--ibm-seed", type=int, help="IBM Aer simulator seed (default: 17).")
+    solver_group.add_argument("--ibm-device", help="Explicit IBM Runtime device (required for ibm_cloud_qpu).")
+    solver_group.add_argument(
+        "--ibm-wait-timeout-seconds", type=float,
+        help=f"Local IBM QPU execution budget; 0 disables this limit but not the overall budget. "
+             f"Default: {IBM_QPU_DEFAULT_WAIT_SECONDS:g}s. Timeout does not cancel a remote job.",
     )
     solver_group.add_argument("--pasqal-shots", type=int, help="Pasqal local/cloud shots (default: 100).")
     solver_group.add_argument(
@@ -308,6 +324,15 @@ Examples:
 
 def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """Validate argument combinations."""
+    try:
+        validate_ibm_options(
+            args.mis_solver_id, args.ibm_shots, args.ibm_seed,
+            device=args.ibm_device, wait_timeout_seconds=args.ibm_wait_timeout_seconds,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.mis_solver_id == "ibm_cloud_qpu" and args.max_reduction_rounds == 0:
+        parser.error("ibm_cloud_qpu requires reduction to be enabled (--max-reduction-rounds > 0)")
     # Pasqal local validation
     if args.pasqal_shots is not None and args.mis_solver_id not in ("pasqal_local", "pasqal_cloud_emulator"):
         parser.error("--pasqal-shots requires pasqal_local or pasqal_cloud_emulator")
@@ -507,10 +532,67 @@ def _recover_pasqal_main(argv: list[str]) -> int:
     return 0 if recovery.is_success else (1 if recovery.is_terminal or recovery.error_message else 2)
 
 
+def _recover_ibm_main(argv: list[str]) -> int:
+    """Recover or reconcile a journaled round without submitting remote work."""
+    from qreduce.solving.mwis.ibm_cloud_qpu_backend import IBMCloudQPUMISBackend
+    from qreduce.solving.mwis.ibm_qpu_journal import JournalError
+
+    parser = argparse.ArgumentParser(
+        prog=f"{__package__} recover-ibm", description="Recover an existing IBM QPU result without submitting a job.",
+    )
+    parser.add_argument("--run-id", required=True)
+    parser.add_argument("--round-index", type=int, default=0, help="Zero-based round index (default: 0).")
+    paths = parser.add_mutually_exclusive_group()
+    paths.add_argument("--output-root", default=DEFAULT_PORTFOLIO_OUTPUT_ROOT)
+    paths.add_argument("--journal", type=Path, help="Explicit SQLite journal path instead of looking under --output-root.")
+    parser.add_argument(
+        "--reconcile-job-id", metavar="JOB_ID",
+        help="Verify and record a candidate job ID for an uncertain send, without waiting for results.",
+    )
+    parser.add_argument(
+        "--ibm-wait-timeout-seconds", type=float, default=IBM_QPU_DEFAULT_WAIT_SECONDS,
+        help="Local recovery wait in seconds (default: 60; 0 means unlimited).",
+    )
+    args = parser.parse_args(argv)
+    if args.round_index < 0:
+        parser.error("--round-index must be nonnegative")
+    if args.reconcile_job_id is not None and (
+        not args.reconcile_job_id or args.reconcile_job_id != args.reconcile_job_id.strip()
+    ):
+        parser.error("--reconcile-job-id must be a nonblank job ID without surrounding whitespace")
+    timeout = args.ibm_wait_timeout_seconds
+    error = validate_timeout_value(timeout, "--ibm-wait-timeout-seconds")
+    if error:
+        parser.error(error)
+    try:
+        journal = ibm_qpu_journal_path(args.output_root, args.run_id)
+    except ValueError as exc:
+        parser.error(str(exc))
+    try:
+        backend = IBMCloudQPUMISBackend(journal_path=args.journal or journal)
+        if args.reconcile_job_id is None:
+            result = backend.recover(args.run_id, args.round_index, timeout=timeout or None)
+        else:
+            result = backend.reconcile(
+                args.run_id, args.round_index, args.reconcile_job_id, timeout=timeout or None,
+            )
+    except (JournalError, TimeoutError) as exc:
+        details = {key: value for key in ("job_id", "correlation_id") if (value := getattr(exc, key, None))}
+        print(json.dumps({"error": str(exc), **details}), file=sys.stderr)
+        return 1
+    except Exception:  # Do not echo provider diagnostics that can contain credentials.
+        print("Error: IBM recovery failed. No job was submitted or cancelled.", file=sys.stderr)
+        return 1
+    print(json.dumps(result))
+    return 0
+
+
 def main() -> int:
     """CLI entry point."""
     if sys.argv[1:2] == ["recover-pasqal"]:
         return _recover_pasqal_main(sys.argv[2:])
+    if sys.argv[1:2] == ["recover-ibm"]:
+        return _recover_ibm_main(sys.argv[2:])
     parser = _build_parser()
     if sys.argv[1:2] in (["preflight"], ["submit-preflight"]):
         parser.error(
@@ -572,6 +654,10 @@ def main() -> int:
         classical_time_limit_seconds=args.classical_time_limit_seconds,
         mis_num_reads=args.mis_num_reads,
         pasqal_shots=args.pasqal_shots,
+        ibm_shots=args.ibm_shots,
+        ibm_seed=args.ibm_seed,
+        ibm_device=args.ibm_device,
+        ibm_wait_timeout_seconds=args.ibm_wait_timeout_seconds,
         pasqal_emulator_service=args.pasqal_emulator_service,
         mis_num_sweeps=args.mis_num_sweeps,
         mis_embedding_profile=args.mis_embedding_profile,

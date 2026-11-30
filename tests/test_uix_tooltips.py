@@ -49,6 +49,10 @@ PORTFOLIO_PARAMS = [
     "chainStrengthMode",
     "misChainStrength",
     "pasqalShots",
+    "ibmShots",
+    "ibmSeed",
+    "ibmDevice",
+    "ibmWaitTimeout",
     "modelExport",
     "modelExportPath",
 ]
@@ -68,6 +72,8 @@ FACILITY_LOCATION_PARAMS = [
     "protectAll",
     "solver",
     "misSolver",
+    "ibmShots",
+    "ibmSeed",
     "modelExport",
     "alpha",
     "epsilon",
@@ -309,8 +315,8 @@ class TestTooltipJSExecution:
         """Run tooltip test via Node.js.
 
         Args:
-            configurator: "portfolio" or "facility_location"
-            test_type: "init", "click", "escape", or "exclusive"
+            configurator: "portfolio", "portfolio_sr", or "facility_location"
+            test_type: Tooltip or solver-catalog check to run.
 
         Returns dict with test results.
         """
@@ -510,6 +516,19 @@ class TestTooltipJSExecution:
         assert result.get("allControlsHaveTooltips", False), \
             f"Form controls without tooltips: {result.get('controlsWithoutTooltips', [])}"
 
+    def test_portfolio_sr_all_form_controls_have_tooltips(self) -> None:
+        """Test tooltip coverage for the Portfolio SR form, including IBM Aer."""
+        result = self.run_tooltip_test("portfolio_sr", "form_controls")
+        assert {"ibmShots", "ibmSeed"} <= set(result["fieldsWithTooltips"])
+        assert result["allControlsHaveTooltips"], result["controlsWithoutTooltips"]
+
+    def test_portfolio_pasqal_solver_catalog(self) -> None:
+        """Only the supported Pasqal backends are available in the rendered catalog."""
+        result = self.run_tooltip_test("portfolio", "solver_catalog")
+        assert {value for value in result["solverIds"] if value.startswith("pasqal_")} == {
+            "pasqal_local", "pasqal_cloud_emulator",
+        }
+
     # Button outside label tests
     def test_portfolio_button_outside_label(self) -> None:
         """Test that info buttons are siblings of labels, not children."""
@@ -545,5 +564,3 @@ def test_portfolio_qpu_controls_and_solver_info_removed():
     for field in ("pasqalQpuParams", "pasqalQpuDevice", "pasqalQpuShots", "pasqalQpuConsent"):
         assert f'id="{field}"' not in html
     assert "pasqal_qpu:" not in info
-    assert 'value="pasqal_local"' in html
-    assert 'value="pasqal_cloud_emulator"' in html

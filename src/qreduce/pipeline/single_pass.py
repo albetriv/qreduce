@@ -49,6 +49,7 @@ from qreduce.solving.mwis.completion import (
     CompletionPolicyId,
     complete_candidate,
 )
+from qreduce.solving.mwis.contracts import DeduplicationResult
 from qreduce.solving.residual import (
     ClassicalSolveRequest,
     ClassicalSolveResult,
@@ -436,6 +437,20 @@ def _execute_reduction_round(
                 mis_execution_result=execution,
             ),
         )
+    if execution.completion_status is MISCompletionStatus.TIME_LIMITED and not execution.samples:
+        return _failed(
+            config,
+            PipelineStage.MIS,
+            execution.terminal_reason or TerminalReason.MIS_EXECUTION_TIME_BUDGET_EXHAUSTED,
+            execution.diagnostic_message,
+            mis_compilation_result=compilation,
+            mis_execution_result=execution,
+            metrics=_run_metrics(
+                started_at,
+                mis_compilation_result=compilation,
+                mis_execution_result=execution,
+            ),
+        )
     normalized = normalize_backend_result(canonical_problem, execution)
     if normalized.terminal_reason is not None:
         return _failed(
@@ -451,8 +466,18 @@ def _execute_reduction_round(
                 mis_execution_result=execution,
             ),
         )
-    deduplicated = deduplicate_raw_mis_samples(
-        normalized.samples, config.mis_execution.max_distinct_samples
+    # Deduplicate before applying the processing limit. Lexicographic bit-vector
+    # order can otherwise discard the best feasible sample (notably for Aer).
+    all_distinct = deduplicate_raw_mis_samples(
+        normalized.samples, max(1, len(normalized.samples))
+    )
+    ranked_distinct = tuple(sorted(
+        all_distinct.samples,
+        key=lambda sample: (not sample.is_independent_set, _candidate_rank_key(sample)),
+    ))
+    limit = config.mis_execution.max_distinct_samples
+    deduplicated = DeduplicationResult(
+        samples=ranked_distinct[:limit], discarded_samples=ranked_distinct[limit:]
     )
     valid_samples = _valid_or_repaired_samples(
         canonical_problem, deduplicated.samples, config

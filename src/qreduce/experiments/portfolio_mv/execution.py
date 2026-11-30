@@ -12,6 +12,7 @@ When no `reduction_policy` is provided, the default from `build_synthetic_portfo
 is used (single-pass with `max_reduction_rounds=1`).
 """
 
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -48,6 +49,11 @@ def run_portfolio_experiment(
     classical_time_limit_seconds: float | None = None,
     mis_num_reads: int | None = None,
     pasqal_shots: int | None = None,
+    ibm_shots: int | None = None,
+    ibm_seed: int | None = None,
+    ibm_device: str | None = None,
+    ibm_wait_timeout_seconds: float | None = None,
+    ibm_client_factory: Callable[[], object] | None = None,
     pasqal_emulator_service: str | None = None,
     mis_num_sweeps: int | None = None,
     mis_embedding_profile: str | None = None,
@@ -76,6 +82,11 @@ def run_portfolio_experiment(
     Args:
         run_id: Unique identifier for the run.
         command_line: Optional invocation to persist alongside the run artifacts.
+        ibm_shots: IBM local or cloud shot count. Defaults to 100 for Aer and 1024 for QPU.
+        ibm_seed: Optional Aer simulator seed, incompatible with the IBM QPU.
+        ibm_device: Explicit IBM Runtime device, required for QPU runs.
+        ibm_wait_timeout_seconds: Local IBM QPU budget, clamped to the overall budget.
+        ibm_client_factory: Optional zero-argument IBM Runtime client factory.
         output_root: Root directory for experiment artifacts.
         asset_count: Number of assets in the synthetic portfolio. Must be >= 6.
         risk_aversion: Risk aversion coefficient for the mean-variance objective.
@@ -135,6 +146,10 @@ def run_portfolio_experiment(
         classical_time_limit_seconds=classical_time_limit_seconds,
         mis_num_reads=mis_num_reads,
         pasqal_shots=pasqal_shots,
+        ibm_shots=ibm_shots,
+        ibm_seed=ibm_seed,
+        ibm_device=ibm_device,
+        ibm_wait_timeout_seconds=ibm_wait_timeout_seconds,
         pasqal_emulator_service=pasqal_emulator_service,
         mis_num_sweeps=mis_num_sweeps,
         mis_embedding_profile=mis_embedding_profile,
@@ -151,6 +166,8 @@ def run_portfolio_experiment(
         config = replace(config, reduction=reduction_policy)
     if mis_chain_strength is not None and config.reduction.max_reduction_rounds <= 0:
         raise ValueError("mis_chain_strength requires active reduction.")
+    if mis_solver_id == "ibm_cloud_qpu" and config.reduction.max_reduction_rounds <= 0:
+        raise ValueError("ibm_cloud_qpu requires active reduction.")
 
     # Apply model export options
     if model_export_enabled or model_export_path is not None:
@@ -185,6 +202,7 @@ def run_portfolio_experiment(
         inputs.adapter,
         config,
         output_root=output_root,
+        ibm_client_factory=ibm_client_factory,
         experiment_metadata=experiment_metadata,
         command_line=command_line,
     )

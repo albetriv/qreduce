@@ -9,6 +9,11 @@ from qreduce.config import (
     validate_chain_strength,
     validate_timeout_value,
 )
+from qreduce.experiments.ibm_options import (
+    IBM_QPU_DEFAULT_SHOTS,
+    IBM_QPU_DEFAULT_WAIT_SECONDS,
+    validate_ibm_options,
+)
 from qreduce.experiments.portfolio_mv.adapter import MeanVariancePortfolioAdapter
 from qreduce.experiments.portfolio_mv.models import (
     PortfolioGraphPolicy,
@@ -133,6 +138,10 @@ def build_synthetic_portfolio_inputs(
     classical_time_limit_seconds: float | None = None,
     mis_num_reads: int | None = None,
     pasqal_shots: int | None = None,
+    ibm_shots: int | None = None,
+    ibm_seed: int | None = None,
+    ibm_device: str | None = None,
+    ibm_wait_timeout_seconds: float | None = None,
     pasqal_emulator_service: str | None = None,
     mis_num_sweeps: int | None = None,
     mis_embedding_profile: str | None = None,
@@ -193,6 +202,10 @@ def build_synthetic_portfolio_inputs(
 
     # Validate risk_aversion - raises TypeError for invalid types, ValueError for invalid values
     validate_risk_aversion(risk_aversion)
+    validate_ibm_options(
+        mis_solver_id, ibm_shots, ibm_seed,
+        device=ibm_device, wait_timeout_seconds=ibm_wait_timeout_seconds,
+    )
 
     # Validate and resolve classical time limit - reject booleans, NaN, infinity
     if classical_time_limit_seconds is None:
@@ -267,6 +280,27 @@ def build_synthetic_portfolio_inputs(
         _require_positive_int(shots, "pasqal_shots")
         config = replace(config, mis_execution=replace(
             config.mis_execution, max_distinct_samples=shots, provider_parameters={"shots": shots}
+        ))
+
+    if mis_solver_id == "ibm_local_simulator":
+        shots = 100 if ibm_shots is None else ibm_shots
+        config = replace(config, mis_execution=replace(
+            config.mis_execution, random_seed=17 if ibm_seed is None else ibm_seed,
+            max_distinct_samples=shots, provider_parameters={"shots": shots}
+        ))
+    elif mis_solver_id == "ibm_cloud_qpu":
+        assert ibm_device is not None  # Validated above.
+        shots = IBM_QPU_DEFAULT_SHOTS if ibm_shots is None else ibm_shots
+        config = replace(config, mis_execution=replace(
+            config.mis_execution,
+            random_seed=None,
+            requested_device_id=ibm_device.strip(),
+            execution_time_limit_seconds=(
+                IBM_QPU_DEFAULT_WAIT_SECONDS
+                if ibm_wait_timeout_seconds is None else ibm_wait_timeout_seconds
+            ),
+            max_distinct_samples=shots,
+            provider_parameters={"shots": shots},
         ))
 
     # Handle Pasqal Cloud emulator

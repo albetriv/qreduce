@@ -26,6 +26,7 @@ from qreduce.config import (
     validate_chain_strength,
     validate_timeout_value,
 )
+from qreduce.experiments.ibm_options import validate_ibm_options
 from qreduce.experiments.portfolio_sr.inputs import (
     DEFAULT_OUTPUT_ROOT,
     DEFAULT_SP500_CSV,
@@ -61,6 +62,8 @@ def _build_mis_execution_options(
     *,
     mis_num_reads: int | None = None,
     pasqal_shots: int | None = None,
+    ibm_shots: int | None = None,
+    ibm_seed: int | None = None,
     mis_num_sweeps: int | None = None,
     mis_embedding_profile: str | None = None,
     mis_chain_strength: float | None = None,
@@ -127,9 +130,16 @@ def _build_mis_execution_options(
         provider_parameters["shots"] = shots
         max_distinct_samples = shots
 
+    validate_ibm_options(mis_solver_id, ibm_shots, ibm_seed)
+    if mis_solver_id == "ibm_local_simulator":
+        shots = 100 if ibm_shots is None else ibm_shots
+        provider_parameters["shots"] = shots
+        max_distinct_samples = shots
+
     return MISExecutionOptions(
         requested_solution_count=1,
-        random_seed=None if mis_solver_id == "pasqal_local" else 17,
+        random_seed=(None if mis_solver_id == "pasqal_local" else
+                     ibm_seed if mis_solver_id == "ibm_local_simulator" and ibm_seed is not None else 17),
         max_distinct_samples=max_distinct_samples,
         repair_enabled=False,
         repair_max_iterations=0,
@@ -237,6 +247,8 @@ def run_sharpe_portfolio_experiment(
     classical_time_limit_seconds: float | None = None,
     mis_num_reads: int | None = None,
     pasqal_shots: int | None = None,
+    ibm_shots: int | None = None,
+    ibm_seed: int | None = None,
     mis_num_sweeps: int | None = None,
     mis_embedding_profile: str | None = None,
     mis_chain_strength: float | None = None,
@@ -340,6 +352,8 @@ def run_sharpe_portfolio_experiment(
     mis_execution = _build_mis_execution_options(
         mis_num_reads=mis_num_reads,
         pasqal_shots=pasqal_shots,
+        ibm_shots=ibm_shots,
+        ibm_seed=ibm_seed,
         mis_num_sweeps=mis_num_sweeps,
         mis_embedding_profile=mis_embedding_profile,
         mis_chain_strength=mis_chain_strength,
@@ -421,6 +435,8 @@ def run_sharpe_portfolio_from_inputs(
     classical_time_limit_seconds: float | None = None,
     mis_num_reads: int | None = None,
     pasqal_shots: int | None = None,
+    ibm_shots: int | None = None,
+    ibm_seed: int | None = None,
     mis_num_sweeps: int | None = None,
     mis_embedding_profile: str | None = None,
     mis_chain_strength: float | None = None,
@@ -467,6 +483,8 @@ def run_sharpe_portfolio_from_inputs(
     mis_execution = _build_mis_execution_options(
         mis_num_reads=mis_num_reads,
         pasqal_shots=pasqal_shots,
+        ibm_shots=ibm_shots,
+        ibm_seed=ibm_seed,
         mis_num_sweeps=mis_num_sweeps,
         mis_embedding_profile=mis_embedding_profile,
         mis_chain_strength=mis_chain_strength,

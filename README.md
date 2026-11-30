@@ -49,6 +49,43 @@ dettagliate sono in [`docs/specifications.md`](./docs/specifications.md).
 Per orientarsi tra mapping, campionamento e hardware, vedi le guide visuali
 [D-Wave](docs/dwave-guida-visuale.md) e [Pasqal](docs/pasqal-guida-visuale.md).
 
+### IBM Aer e IBM Runtime su QPU
+
+Il solver MIS `ibm_local_simulator` campiona localmente la QUBO MWIS con
+Qiskit Aer, senza credenziali o rete. È una euristica QAOA a un livello con
+parametri fissi non ottimizzati: non garantisce campioni ottimi né un vantaggio
+quantistico. Accetta da 1 a 20 variabili; la simulazione può essere onerosa.
+Non supporta limiti di tempo di compilazione o esecuzione, cancellazione o
+esecuzione asincrona.
+
+Portfolio MV espone anche `ibm_cloud_qpu`: richiede il gruppo `experiments`,
+riduzione attiva e un dispositivo IBM Runtime esplicito. Il job esegue lavoro
+remoto reale: verifica disponibilità, quota e costi del tuo piano. La scadenza
+locale non annulla il job; per recuperarlo senza un nuovo invio, consulta la
+[guida Portfolio MV](docs/experiments/portfolio-mv.md#ibm-runtime-su-qpu).
+Il percorso è stato verificato con un client simulato, non su hardware reale.
+
+Il resolver del backend cloud IBM usa credenziali
+esplicite, oppure le variabili `IBM_QUANTUM_TOKEN` e `IBM_QUANTUM_INSTANCE`,
+oppure il profilo INI `default` nel file privato `~/.ibm/credentials`:
+
+```ini
+[default]
+token =
+instance =
+```
+
+Inserire entrambi i valori nel file, in chiaro, e proteggerlo con permessi
+`600`; non condividerlo né inserirlo nel repository. Se anche una sola delle
+due variabili d'ambiente è definita, entrambe devono essere valorizzate: non
+vengono combinate con il file. I profili nominati sono supportati dal resolver
+Python, non ancora da CLI o UI. Questo formato è di QReduce, non è dichiarato
+compatibile con i file account dell'SDK IBM. Aer non usa queste credenziali.
+
+Installare le dipendenze del gruppo con `poetry install --with experiments`.
+Per opzioni e limiti dei tre esperimenti disponibili, vedere la
+[documentazione esperimenti](docs/experiments/README.md#ibm-aer-negli-esperimenti).
+
 ### Pasqal: stato attuale
 
 I backend `pasqal_local` e `pasqal_cloud_emulator` implementano la
@@ -57,8 +94,8 @@ minimi fisici prima del campionamento. La verifica è limitata alle istanze
 enumerabili e non garantisce campioni ottimi. Non è previsto un fallback non
 pesato; il percorso hardware Pasqal è stato rimosso. Il cloud usa solo `EMU_FREE`.
 
-Le prove su due istanze nel [piano di migrazione](PIANO-MIGRAZIONE-PASQAL-MWIS.md)
-non costituiscono una prova remota end-to-end del backend QReduce. Per dettagli
+Le prove di migrazione su due istanze non costituiscono una prova remota
+end-to-end del backend QReduce. Per dettagli
 si veda la [guida Pasqal](docs/pasqal-guida-visuale.md).
 
 Le tre modalita` di esecuzione sono determinate da `max_reduction_rounds`:

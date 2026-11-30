@@ -36,16 +36,39 @@ for (const match of html.matchAll(/<(input|select|textarea)\b([^>]*)>/g)) {
 for (const [id, value] of Object.entries({runId:'ui-test', returnConvention:'log',
   selectionMode:'count', selectionOrder:'alphabetical', edgeMode:'near_duplicate', recoveryInfeasible:'fail', recoveryDomainTooSmall:'fail',
   misSolver:'local_greedy', classicalSolver:'scip'})) elements[id] = {value};
-for (const [id, value] of Object.entries(JSON.parse(process.argv[3]))) {
-  elements[id] = typeof value === 'boolean' ? {checked:value} : {value:String(value)};
-}
+// Model the catalog select and its optgroups, including the browser's default
+// selection, instead of bypassing catalog initialization.
+const catalogSelect = elements.misSolver;
+catalogSelect.groups = [];
+catalogSelect.getAttribute = name => name === 'data-mis-family' ? 'portfolio_sr' : null;
+catalogSelect.replaceChildren = () => { catalogSelect.groups = []; catalogSelect.value = ''; };
+catalogSelect.appendChild = group => {
+  catalogSelect.groups.push(group);
+  if (!catalogSelect.value && group.options.length) catalogSelect.value = group.options[0].value;
+};
 const context = {document: {
   getElementById(id) { return elements[id] || {value:'', checked:false}; },
-  addEventListener() {}, querySelector() { return null; }
+  addEventListener() {}, querySelector() { return null; },
+  querySelectorAll(selector) { return selector === 'select[data-mis-family]' ? [catalogSelect] : []; },
+  createElement(tag) {
+    if (tag === 'optgroup') return {options: [], appendChild(option) { this.options.push(option); }};
+    if (tag === 'option') return {};
+    throw new Error('Unexpected element: ' + tag);
+  }
 }};
 context.window = context;
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), context);
+for (const [id, value] of Object.entries(JSON.parse(process.argv[3]))) {
+  if (id === 'misSolver') {
+    if (!catalogSelect.groups.some(group => group.options.some(option => option.value === value))) {
+      throw new Error('Backend missing from UI catalog: ' + value);
+    }
+    catalogSelect.value = value;
+  } else {
+    elements[id] = typeof value === 'boolean' ? {checked:value} : {value:String(value)};
+  }
+}
 for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)) {
   if (match[1].trim()) vm.runInContext(match[1], context);
 }

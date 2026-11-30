@@ -245,10 +245,7 @@
               <!-- PARAM_DESC: Backend per risolvere il problema MWIS (Maximum Weight Independent Set). local_greedy: algoritmo greedy locale, veloce ma approssimato. dwave_simulated_annealing: simulated annealing D-Wave, più lento ma potenzialmente migliore. Usato solo con riduzione (rounds > 0). -->
               <div class="field">
                 <label for="misSolver">Backend MIS <span class="param">--mis-solver</span></label>
-                <select id="misSolver">
-                  <option value="local_greedy">local_greedy (default)</option>
-                  <option value="dwave_simulated_annealing">dwave_simulated_annealing</option>
-                </select>
+                <select id="misSolver" data-mis-family="facility_location"></select>
               </div>
             </div>
 
@@ -265,6 +262,21 @@
               </div>
 
               <!-- Greedy has no configurable parameters -->
+              <div id="ibmParams" hidden>
+                <p>Parametri per il simulatore IBM Aer locale.</p>
+                <!-- PARAM_DESC: Numero di misure per il simulatore IBM Aer. Intero da 1 a 100000; default 100. Disponibile solo con riduzione attiva. -->
+                <div class="field">
+                  <label for="ibmShots">Shot <span class="param">--ibm-shots</span></label>
+                  <input id="ibmShots" data-favorite-default="" type="number" min="1" max="100000" step="1" placeholder="100">
+                  <div class="error" role="status"></div>
+                </div>
+                <!-- PARAM_DESC: Seed del simulatore IBM Aer per riprodurre il campionamento. Intero da 0 a 4294967295. Se omesso, usa il seed dell'esperimento (default 7). -->
+                <div class="field">
+                  <label for="ibmSeed">Seed <span class="param">--ibm-seed</span></label>
+                  <input id="ibmSeed" data-favorite-default="" type="number" min="0" max="4294967295" step="1" placeholder="7">
+                  <div class="error" role="status"></div>
+                </div>
+              </div>
               <div id="greedyParams" style="display: none;">
                 <p class="muted" style="font-size: 0.8rem;">
                   <code>local_greedy</code> non ha parametri configurabili.

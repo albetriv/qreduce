@@ -26,6 +26,9 @@ from qreduce.models import (
     RunIdentity,
 )
 from qreduce.pipeline import run_pipeline
+from qreduce.solving.mwis import MISCompletionStatus, MISSolverRegistry
+from qreduce.solving.mwis.local_backend import LocalGreedyMISBackend
+from qreduce.status import PipelineStage, TerminalReason
 from qreduce.solving.residual import (
     ClassicalSolveRequest,
     ClassicalSolveResult,
@@ -110,6 +113,71 @@ class RecordingBackend:
             runtime_seconds=0.01,
             variable_values=variable_values,
         )
+
+
+@pytest.mark.parametrize("reason", [None, TerminalReason.MIS_EXECUTION_FAILED])
+def test_single_pass_timeout_without_samples_preserves_cause_and_metadata(
+    portfolio_problem: PortfolioProblem, reason: TerminalReason | None,
+) -> None:
+    class TimedOutBackend(LocalGreedyMISBackend):
+        def solve(self, compiled_job, request):
+            result = super().solve(compiled_job, request)
+            return replace(
+                result, samples=(), completion_status=MISCompletionStatus.TIME_LIMITED,
+                terminal_reason=reason, diagnostic_message="provider deadline",
+                runtime_seconds=1.25, effective_execution_parameters={"job_id": "job-123"},
+            )
+
+    registry = MISSolverRegistry(include_builtins=False)
+    registry.register("local_greedy", TimedOutBackend)
+    classical = RecordingBackend()
+    classical_registry = ClassicalSolverRegistry(include_builtins=False)
+    classical_registry.register("test_backend", lambda: classical)
+    result = run_pipeline(
+        portfolio_problem, make_adapter(), make_config(),
+        mis_solver_registry=registry, classical_solver_registry=classical_registry,
+    )
+
+    expected = reason or TerminalReason.MIS_EXECUTION_TIME_BUDGET_EXHAUSTED
+    assert result.run_result.terminal_reason == expected
+    assert result.run_result.stage == PipelineStage.MIS
+    assert result.run_result.diagnostic_message == "provider deadline"
+    assert not classical.requests
+    execution = result.round_results[0].mis_execution_result
+    assert execution is not None
+    assert execution.runtime_seconds == 1.25
+    assert execution.effective_execution_parameters["job_id"] == "job-123"
+    assert result.round_results[0].mis_compilation_result is not None
+    serialized = result.to_dict()["round_results"][0]["mis_execution_result"]
+    assert serialized["effective_execution_parameters"]["job_id"] == "job-123"
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_single_pass_timeout_with_samples_and_completed_empty_keep_existing_behavior(
+    portfolio_problem: PortfolioProblem, empty: bool,
+) -> None:
+    class Backend(LocalGreedyMISBackend):
+        def solve(self, compiled_job, request):
+            result = super().solve(compiled_job, request)
+            if empty:
+                return replace(result, samples=())
+            return replace(result, completion_status=MISCompletionStatus.TIME_LIMITED)
+
+    registry = MISSolverRegistry(include_builtins=False)
+    registry.register("local_greedy", Backend)
+    classical = RecordingBackend()
+    classical_registry = ClassicalSolverRegistry(include_builtins=False)
+    classical_registry.register("test_backend", lambda: classical)
+    result = run_pipeline(
+        portfolio_problem, make_adapter(), make_config(),
+        mis_solver_registry=registry, classical_solver_registry=classical_registry,
+    )
+    if empty:
+        assert result.run_result.terminal_reason == TerminalReason.NO_VALID_MIS_CANDIDATE
+        assert not classical.requests
+    else:
+        assert classical.requests
+        assert result.round_results[0].mis_execution_result.samples
 
 
 def test_single_pass_timeout_clamped_to_remaining_budget(portfolio_problem: PortfolioProblem) -> None:

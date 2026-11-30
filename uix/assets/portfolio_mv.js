@@ -125,6 +125,7 @@
     }
 
     var reductionActive = isReductionActive();
+    if (!C.validateIbmOptions(reductionActive, C.setError)) valid = false;
     require("misChainStrength", C.chainStrengthState(reductionActive, isDwaveSolver()).valid,
       "Inserisci un numero finito maggiore di zero.");
 
@@ -583,6 +584,7 @@
       }
 
       // MIS Solver (only matters if reduction is active)
+      C.appendIbmOptions(args, true);
       var misSolver = C.value("misSolver");
       if (misSolver !== "local_greedy") {
         args.push({ flag: "--mis-solver-id", value: misSolver });
@@ -643,6 +645,7 @@
    */
   function updateEnabled() {
     var reductionActive = isReductionActive();
+    C.updateIbmControls(reductionActive);
     var dwaveSolver = isDwaveSolver();
     var pasqalSolver = isPasqalSolver();
     var pasqalCloudSolver = isPasqalCloudSolver();

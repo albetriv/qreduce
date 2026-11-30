@@ -90,16 +90,46 @@ implementazione.
 | Backend MIS locale `dwave_simulated_annealing` | obbligatorio: integrazione lazy con Ocean `dimod` + `dwave-samplers`, QUBO e simulated annealing locale senza credenziali, QPU o embedding |
 | Backend classici `cplex` e `scip` | obbligatorio: integrazioni lazy con failure esplicita se binding, runtime o licenza non sono disponibili |
 | Adapter annealing/BQM D-Wave Ocean remoto | opzionale; Leap Hybrid o QPU restano adapter distinti con capability, credenziali, device ed embedding dichiarati |
-| Adapter gate-based, ad esempio IBM Qiskit o AWS Braket | opzionale; contratto predisposto |
+| Backend MIS locale `ibm_local_simulator` | Implementato: QUBO canonica, campionamento QAOA a parametri fissi con Qiskit Aer locale opzionale. |
+| Backend MIS `ibm_cloud_qpu` | IBM Runtime opzionale per Portfolio MV, con device esplicito, journal obbligatorio e recupero separato; percorso verificato offline, non su hardware. |
+| Altri adapter gate-based, ad esempio AWS Braket | opzionali; contratto predisposto, non integrati nel catalogo built-in |
 | Adapter neutral-atom, ad esempio Pasqal/Pulser | opzionale; contratto predisposto |
 | Backend MIS locale `pasqal_local` | Implementato: compilazione pesata DMM della QUBO canonica e simulazione locale. |
 | Backend MIS `pasqal_cloud_emulator` | Implementato: compilazione pesata DMM e solo servizio `EMU_FREE`, senza fallback non pesato. |
 | QPU remota, embedding o mapping fisico | non richiesti dal kernel; richiesti soltanto dagli adapter che li dichiarano necessari |
 
+Il backend `ibm_local_simulator` usa `qiskit` e `qiskit-aer` del gruppo `experiments`,
+senza credenziali o rete. Compila QUBO non vuote fino a 20 variabili e
+campiona con `AerSimulator`, QAOA a un livello e parametri fissi non
+ottimizzati. Gli shot sono interi da 1 a 100000 inclusi; se omessi a livello backend,
+usano il numero di soluzioni richiesto. Il seed è supportato; i campioni
+sono riportati nell'ordine canonico e non garantiscono l'ottimo. Non sono
+supportati limiti di tempo di compilazione o esecuzione, cancellazione o
+esecuzione asincrona. Dipendenze mancanti e richieste incompatibili producono
+failure esplicite.
+
+Il backend `ibm_cloud_qpu` usa `qiskit-ibm-runtime` del gruppo `experiments` e invia un solo circuito
+misurato per round. Prima dell'invio registra nel journal SQLite la QUBO
+canonica con l'ordine dei nodi, il circuito transpilato in QPY e la mappa
+delle misure. Il recupero verifica le impronte, legge il job senza
+ricompilare e restituisce i campioni in ordine canonico. Il journal e il
+file di lock devono rimanere sullo stesso filesystem locale, in un percorso
+stabile e indipendente dalla pubblicazione degli artefatti dell'esperimento.
+Il budget locale include l'attesa del journal e non cancella il job remoto;
+le chiamate SDK possono superarlo. Un invio incerto blocca nuovi invii per
+lo stesso run e round. La riconciliazione può associare un ID soltanto dopo
+aver verificato il job remoto con il tag di correlazione e il device.
+
+Il resolver IBM predisposto per il cloud accetta credenziali esplicite, quindi
+la coppia di variabili d'ambiente `IBM_QUANTUM_TOKEN` e
+`IBM_QUANTUM_INSTANCE`, oppure un profilo INI isolato nel file privato
+`~/.ibm/credentials`, con chiavi `token` e `instance`. Una fonte incompleta
+fallisce senza combinarsi con altre fonti. Il formato è proprio di QReduce;
+la disponibilità del resolver non surroga i requisiti del backend cloud.
+
 La migrazione dei backend Pasqal è implementata nel codice; il percorso
-hardware è stato rimosso. Le prove su due istanze riportate nel
-[piano](../PIANO-MIGRAZIONE-PASQAL-MWIS.md) non costituiscono una prova
-remota end-to-end del backend QReduce.
+hardware è stato rimosso. Le prove storiche su due istanze non costituiscono
+una prova remota end-to-end del backend QReduce.
 
 La scelta del solver cambia la ricerca, non l'obiettivo MWIS:
 la QUBO canonica del round e` la fonte di verita`. La compilazione Pasqal deve
@@ -1183,10 +1213,24 @@ richiesta. Ogni risultato di round conserva la dichiarazione delle protezioni
 quando disponibile, la durata del round inclusi i tentativi di recovery e la
 ratio di riduzione del dominio di quel round. Il budget end-to-end rimane globale.
 
-Nel single-pass `unique_sample_count` conta i vettori distinti prima del limite
-`max_distinct_samples`; `processed_unique_sample_count` conta quelli effettivamente
-elaborati dopo il limite. `repaired_candidate_count` conta i record riparati con
-successo tra quelli elaborati, anche se successivamente non selezionati. Le ratio
+Nel single-pass i campioni normalizzati vengono prima deduplicati per vettore
+binario, sommando le occorrenze. Prima di applicare `max_distinct_samples`, la
+pipeline ordina i vettori distinti dando precedenza agli insiemi indipendenti.
+All'interno di ciascun gruppo usa, nell'ordine, il peso di selezione decrescente,
+il numero di nodi selezionati decrescente, l'energia QUBO canonica crescente
+(se assente, dopo quelle disponibili) e `raw_sample_id` crescente. Il numero
+di occorrenze non influisce sul ranking.
+
+Solo i campioni entro il limite passano alle fasi successive: eventuale repair,
+eventuale completamento e selezione delle candidate. I campioni oltre il limite
+rimangono nei `candidate_records` con motivo `max_distinct_samples_limit` e
+non vengono riparati. `unique_sample_count` conta tutti i vettori distinti;
+`processed_unique_sample_count` conta quelli entro il limite, anche se poi non
+diventano candidate valide. `repaired_candidate_count` conta i record riparati
+con successo tra quelli elaborati, anche se successivamente non selezionati.
+Negli esperimenti con `ibm_local_simulator`, il limite e` pari agli shot
+effettivi: il numero di vettori distinti non puo` superarlo, ma il numero di
+candidate selezionate resta soggetto alla policy di selezione. Le ratio
 del round e cumulativa coincidono per un singolo round e misurano gli item del
 grafo dopo protezioni e cap, non il numero di variabili logiche. Sono assenti
 prima della costruzione del dominio. Il tempo end-to-end nel risultato comprende

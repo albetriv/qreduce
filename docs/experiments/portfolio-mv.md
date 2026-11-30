@@ -79,13 +79,20 @@ In entrambe le modalità la correlazione assoluta deve raggiungere la soglia. In
 
 ### 4.4 Solver
 
-**Stato Pasqal:** `pasqal_local` e `pasqal_cloud_emulator` implementano la compilazione pesata DMM e la verifica di fedeltà alla QUBO canonica prima del campionamento; il cloud usa solo `EMU_FREE`, senza fallback non pesato. La verifica è limitata alle istanze enumerabili e non garantisce campioni ottimi. Il percorso hardware è stato rimosso. Le prove nel [piano](../../PIANO-MIGRAZIONE-PASQAL-MWIS.md) non dimostrano un'esecuzione remota end-to-end del backend QReduce.
+**IBM Aer:** per installazione, `--ibm-shots`, `--ibm-seed` e limiti del
+simulatore locale, vedere [IBM Aer negli esperimenti](README.md#ibm-aer-negli-esperimenti).
+
+**Stato Pasqal:** `pasqal_local` e `pasqal_cloud_emulator` implementano la compilazione pesata DMM e la verifica di fedeltà alla QUBO canonica prima del campionamento; il cloud usa solo `EMU_FREE`, senza fallback non pesato. La verifica è limitata alle istanze enumerabili e non garantisce campioni ottimi. Il percorso hardware è stato rimosso. Le prove di migrazione non dimostrano un'esecuzione remota end-to-end del backend QReduce. Vedere i [dettagli di integrazione](../implementation/pasqal-integration.md).
 
 | Opzione | Significato, valori e default |
 |---|---|
-| `--mis-solver-id` | Solver MIS: `local_greedy` (default), `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`. |
+| `--mis-solver-id` | Solver MIS: `local_greedy` (default), `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`, `ibm_local_simulator`, `ibm_cloud_qpu`. |
 | `--classical-solver-id` | Solver classico: `scip` (default) o `cplex`. |
 | `--classical-time-limit-seconds` | Limite per singola risoluzione classica, reale finito non negativo; default 60.0 secondi, 0 senza limite per singola risoluzione. Resta applicabile il budget complessivo. |
+| `--ibm-shots` | Numero intero da `1` a `100000` inclusi; default `100` per Aer, `1024` per QPU. Il dispositivo può imporre limiti inferiori. |
+| `--ibm-seed` | Seed IBM Aer, intero tra `0` e `4294967295`; default `17`. Ammesso solo con `ibm_local_simulator`. |
+| `--ibm-device` | Nome esplicito del dispositivo IBM Runtime; obbligatorio e ammesso solo con `ibm_cloud_qpu`. |
+| `--ibm-wait-timeout-seconds` | Budget locale IBM QPU finito e non negativo; default `60`. `0` rimuove il limite MIS, ma non un eventuale budget end-to-end. |
 | `--pasqal-shots` | Numero intero positivo di shot, solo per solver Pasqal; default 100 per locale ed emulatore cloud. |
 | `--pasqal-emulator-service` | Servizio cloud: `emu_free`; obbligatorio esplicitamente e ammesso solo con `pasqal_cloud_emulator`, che richiede riduzione attiva. |
 | `--mis-num-reads` | Numero intero positivo di letture, opzionale e solo per `dwave_simulated_annealing`; se omesso si usa il default del backend. |
@@ -96,6 +103,30 @@ In entrambe le modalità la correlazione assoluta deve raggiungere la soglia. In
 Esempio: a una run embedded su Pegasus o Zephyr aggiungere `--mis-chain-strength 0.75` per fissare la forza. L'opzione modifica solo gli accoppiamenti delle catene, non il repair. Per riprodurre una run storica, usare il suo `_chain_strength` registrato: le nuove run senza override usano `balanced_v1`, non la precedente politica `uniform_torque_compensation`. È un'euristica per il simulatore locale, non un default per QPU.
 
 Con `pasqal_local` e riduzione attiva occorre impostare esplicitamente `--max-end-to-end-runtime-seconds` a 0. Il cloud emulator richiede almeno un round.
+
+### IBM Runtime su QPU
+
+Per prerequisiti ed esempi di invio, recupero e riconciliazione, vedere la
+[guida IBM Runtime su QPU](README.md#ibm-runtime-su-qpu).
+
+Alla scadenza del budget locale, il job remoto non viene annullato. Il journal
+`<output-root>/.ibm-qpu-jobs/<run-id>.sqlite3` è separato dagli artefatti del run
+e può sopravvivere anche se la loro pubblicazione fallisce. Conserva il file e
+il relativo file `.lock`. Con la stessa istanza IBM, `recover-ibm` legge il
+risultato senza inviare un altro job o riavviare la pipeline.
+
+Il comando stampa i campioni MIS normalizzati in JSON, non la soluzione del
+portafoglio. Gli indici di round partono da zero. Usa lo stesso `--output-root`
+del run oppure indica il journal con `--journal`.
+
+Se l'esito dell'invio è incerto, non inviare di nuovo il job. Cerca nell'istanza
+IBM il tag di correlazione (`correlation_id`) riportato da `recover-ibm`. Se hai
+trovato un ID candidato, aggiungi `--reconcile-job-id ID_CANDIDATO` al comando di
+recupero per verificarlo e registrarlo senza aspettare i risultati. Poi esegui
+il recupero senza quell'opzione. Se non trovi un ID, non riprovare l'invio.
+
+I campioni QPU sono euristici; non certificano l'ottimalità. Il flusso è stato
+verificato con un client simulato, non su hardware reale.
 
 ### 4.5 Politica di riduzione
 

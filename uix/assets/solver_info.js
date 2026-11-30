@@ -72,6 +72,17 @@
       }
     },
 
+    ibm_cloud_qpu: {
+      title: "QPU IBM Runtime: requisiti e limitazioni",
+      type: "warning",
+      items: [
+        "L'esecuzione invia un job a una QPU reale; verifica quota e costi del tuo piano IBM.",
+        "Richiede un dispositivo esplicito, credenziali IBM nel processo CLI e <code>poetry install --with experiments</code>.",
+        "La scadenza locale non annulla il job. Usa <code>recover-ibm</code> per recuperarlo senza un nuovo invio.",
+        "I campioni sono candidati euristici e non certificano ottimalità."
+      ]
+    },
+
     pasqal_local: {
       title: "Pasqal locale: requisiti e limitazioni",
       type: "warning",

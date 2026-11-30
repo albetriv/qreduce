@@ -69,8 +69,10 @@ poetry run python -m qreduce.experiments.facility_location.run --help
 | --- | --- |
 | `--rounds` | Intero non negativo, massimo numero di round di riduzione; predefinito `0`, ossia baseline senza riduzione. |
 | `--solver` | Identificativo del solver classico: `scip` (predefinito) o `cplex`. |
-| `--mis-solver` | Solver del grafo di riduzione; predefinito `local_greedy`. Identificativi inclusi: `local_greedy`, `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`. Usato nei round di riduzione. |
+| `--mis-solver` | Solver del grafo di riduzione; predefinito `local_greedy`. Identificativi inclusi: `local_greedy`, `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`, `ibm_local_simulator`. Usato nei round di riduzione. |
 | `--seed` | Intero, predefinito `7`; seed passato alle opzioni MIS e al solver classico. |
+| `--ibm-shots` | Numero intero di shot IBM Aer da `1` a `100000` inclusi; default `100`. Ammesso solo con `ibm_local_simulator`. |
+| `--ibm-seed` | Seed IBM Aer, intero tra `0` e `4294967295`; default il valore di `--seed`. Ammesso solo con `ibm_local_simulator`. |
 | `--budget` | Secondi, numero finito non negativo; predefinito effettivo `60.0`. Budget complessivo condiviso tra round e recovery; `0` elimina il limite globale. |
 | `--classical-time-limit-seconds` | Secondi, numero finito non negativo; predefinito effettivo `60.0`. Limite per ciascuna invocazione del solver classico; `0` elimina il limite per solve, ma resta applicabile il budget globale. |
 | `--cap` | Intero, massimo numero di sedi nel dominio candidato; se omesso è il numero di sedi dell'istanza. Deve essere almeno `1`; un valore inferiore al numero di sedi protette può impedire la riduzione. |
@@ -92,7 +94,10 @@ nei round di riduzione; i profili sono costruiti sull'istanza originale.
 | `--overlap-threshold` | Sovrapposizione minima dei profili, pesata per domanda, per creare un arco; in `[0, 1]`, predefinita `0.5`. |
 | `--capacity-difference` | Differenza relativa massima tra capacità per creare un arco, in `[0, 1]`; predefinita `0.25`. Anche la soglia di sovrapposizione deve essere soddisfatta. |
 
-**Stato Pasqal:** `pasqal_local` e `pasqal_cloud_emulator` implementano la compilazione pesata DMM e la verifica di fedeltà alla QUBO canonica prima del campionamento; il cloud usa solo `EMU_FREE`, senza fallback non pesato. La verifica è limitata alle istanze enumerabili e non garantisce campioni ottimi. Il percorso hardware è stato rimosso. Le prove nel [piano](../../PIANO-MIGRAZIONE-PASQAL-MWIS.md) non dimostrano un'esecuzione remota end-to-end del backend QReduce.
+**IBM Aer:** per installazione, `--ibm-shots`, `--ibm-seed` e limiti del
+simulatore locale, vedere [IBM Aer negli esperimenti](README.md#ibm-aer-negli-esperimenti).
+
+**Stato Pasqal:** `pasqal_local` e `pasqal_cloud_emulator` implementano la compilazione pesata DMM e la verifica di fedeltà alla QUBO canonica prima del campionamento; il cloud usa solo `EMU_FREE`, senza fallback non pesato. La verifica è limitata alle istanze enumerabili e non garantisce campioni ottimi. Il percorso hardware è stato rimosso.
 
 Con `--rounds` maggiore di zero, i backend Pasqal indicati non sono utilizzabili
 tramite questa CLI: il runner passa sempre un seed MIS intero, non supportato

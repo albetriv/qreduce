@@ -79,6 +79,7 @@
     }
 
     var reductionActive = isReductionActive();
+    if (!C.validateIbmOptions(reductionActive, C.setError)) valid = false;
 
     // Instance path is required (positional argument)
     require("instancePath", C.value("instancePath") !== "", "Il percorso dell'istanza è obbligatorio.");
@@ -262,6 +263,8 @@
       args.push({ flag: "--solver", value: solver });
     }
 
+    C.appendIbmOptions(args, isReductionActive());
+
     // MIS solver if different from default
     var misSolver = C.value("misSolver");
     if (misSolver !== "local_greedy") {
@@ -350,6 +353,7 @@
    */
   function updateEnabled() {
     var reductionActive = isReductionActive();
+    C.updateIbmControls(reductionActive);
     var dwaveSolver = C.value("misSolver") === "dwave_simulated_annealing";
     var greedySolver = C.value("misSolver") === "local_greedy";
 

@@ -17,6 +17,7 @@ from datetime import date
 
 from qreduce.config import validate_chain_strength, validate_timeout_value
 from qreduce.experiments._cli_logging import log_run_command
+from qreduce.experiments.ibm_options import validate_ibm_options
 from qreduce.experiments.portfolio_sr.execution import run_sharpe_portfolio_experiment
 from qreduce.experiments.portfolio_sr.graph_policy import default_sharpe_graph_policy
 from qreduce.experiments.portfolio_sr.inputs import (
@@ -219,7 +220,7 @@ Examples:
     solver_group = parser.add_argument_group("Solver options")
     solver_group.add_argument(
         "--mis-solver-id",
-        choices=("local_greedy", "dwave_simulated_annealing", "pasqal_local"),
+        choices=("local_greedy", "dwave_simulated_annealing", "pasqal_local", "ibm_local_simulator"),
         default="local_greedy",
         help="MIS solver ID. Default: local_greedy.",
     )
@@ -235,6 +236,8 @@ Examples:
         default=60.0,
         help="Time limit per classical solve. Default: 60.0.",
     )
+    solver_group.add_argument("--ibm-shots", type=int, help="IBM Aer shots (default: 100).")
+    solver_group.add_argument("--ibm-seed", type=int, help="IBM Aer simulator seed (default: 17).")
     solver_group.add_argument("--pasqal-shots", type=int, help="Pasqal local shots (default: 100).")
     solver_group.add_argument(
         "--mis-num-reads",
@@ -361,6 +364,10 @@ def _parse_sector_constraints(
 
 def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """Validate argument combinations."""
+    try:
+        validate_ibm_options(args.mis_solver_id, args.ibm_shots, args.ibm_seed)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.pasqal_shots is not None and (args.mis_solver_id != "pasqal_local" or args.pasqal_shots < 1):
         parser.error("--pasqal-shots requires pasqal_local and a positive integer")
     if args.model_export_path and not args.model_export:
@@ -555,6 +562,8 @@ def main() -> int:
             classical_time_limit_seconds=args.classical_time_limit_seconds,
             mis_num_reads=args.mis_num_reads,
             pasqal_shots=args.pasqal_shots,
+            ibm_shots=args.ibm_shots,
+            ibm_seed=args.ibm_seed,
             mis_num_sweeps=args.mis_num_sweeps,
             mis_embedding_profile=args.mis_embedding_profile,
             mis_chain_strength=args.mis_chain_strength,

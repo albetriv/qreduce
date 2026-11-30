@@ -11,6 +11,46 @@ var QReduceCommon = (function () {
 
   let toastTimer = null;
 
+  // Only backends accepted by each experiment's CLI belong in this catalog.
+  const misBackendCatalog = [
+    { label: "QReduce", options: [
+      { value: "local_greedy", label: "Greedy locale (predefinito)", families: ["portfolio_mv", "portfolio_sr", "facility_location"] }
+    ] },
+    { label: "D-Wave", options: [
+      { value: "dwave_simulated_annealing", label: "Simulated annealing locale", families: ["portfolio_mv", "portfolio_sr", "facility_location"] }
+    ] },
+    { label: "IBM", options: [
+      { value: "ibm_local_simulator", label: "Simulatore locale Aer", families: ["portfolio_mv", "portfolio_sr", "facility_location"] },
+      { value: "ibm_cloud_qpu", label: "QPU IBM Runtime", families: ["portfolio_mv"] }
+    ] },
+    { label: "Pasqal", options: [
+      { value: "pasqal_local", label: "Emulatore locale", families: ["portfolio_mv", "portfolio_sr"] },
+      { value: "pasqal_cloud_emulator", label: "Emulatore cloud", families: ["portfolio_mv"] }
+    ] }
+  ];
+
+  function initMisBackendCatalog() {
+    document.querySelectorAll("select[data-mis-family]").forEach(function (select) {
+      const family = select.getAttribute("data-mis-family");
+      select.replaceChildren();
+      misBackendCatalog.forEach(function (group) {
+        const options = group.options.filter(function (option) { return option.families.includes(family); });
+        if (!options.length) return;
+        const optgroup = document.createElement("optgroup");
+        optgroup.label = group.label;
+        options.forEach(function (item) {
+          const option = document.createElement("option");
+          option.value = item.value;
+          option.textContent = item.label;
+          optgroup.appendChild(option);
+        });
+        select.appendChild(optgroup);
+      });
+    });
+  }
+
+  initMisBackendCatalog();
+
   /**
    * Get element by ID.
    * @param {string} id
@@ -1098,6 +1138,64 @@ var QReduceCommon = (function () {
     };
   }
 
+  function updateIbmControls(reduction) {
+    var aer = reduction && value("misSolver") === "ibm_local_simulator";
+    var qpu = reduction && value("misSolver") === "ibm_cloud_qpu";
+    $("ibmParams").hidden = !(aer || qpu);
+    $("ibmShots").disabled = !(aer || qpu);
+    $("ibmShots").placeholder = qpu ? "1024" : "100";
+    $("ibmSeed").disabled = !aer;
+    if ($("ibmQpuFields")) {
+      $("ibmSeed").closest(".field").hidden = !aer;
+      $("ibmQpuFields").hidden = !qpu;
+      ["ibmDevice", "ibmWaitTimeout"].forEach(function (id) { $(id).disabled = !qpu; });
+    }
+  }
+
+  function validateIbmOptions(reduction, report) {
+    var solver = value("misSolver");
+    if (!reduction || !["ibm_local_simulator", "ibm_cloud_qpu"].includes(solver)) return true;
+    var valid = true;
+    var integerChecks = [["ibmShots", 1, 100000]];
+    if (solver === "ibm_local_simulator") integerChecks.push(["ibmSeed", 0, 4294967295]);
+    integerChecks.forEach(function (check) {
+      var input = $(check[0]);
+      var raw = input.value.trim();
+      var n = Number(raw);
+      if (input.validity.badInput || (raw !== "" && (!Number.isSafeInteger(n) || n < check[1] || n > check[2]))) {
+        report(check[0], "Inserisci un intero tra " + check[1] + " e " + check[2] + ".");
+        valid = false;
+      }
+    });
+    if (solver === "ibm_cloud_qpu") {
+      if (!value("ibmDevice").trim()) {
+        report("ibmDevice", "Indica un dispositivo IBM Runtime.");
+        valid = false;
+      }
+      var wait = $("ibmWaitTimeout");
+      if (wait.validity.badInput || (wait.value !== "" && (!Number.isFinite(Number(wait.value)) || Number(wait.value) < 0))) {
+        report("ibmWaitTimeout", "Inserisci un numero finito maggiore o uguale a zero.");
+        valid = false;
+      }
+    }
+    return valid;
+  }
+
+  function appendIbmOptions(args, reduction) {
+    var solver = value("misSolver");
+    if (!reduction || !["ibm_local_simulator", "ibm_cloud_qpu"].includes(solver)) return;
+    var options = [["ibmShots", "--ibm-shots"]];
+    if (solver === "ibm_cloud_qpu") {
+      args.push({ flag: "--ibm-device", value: value("ibmDevice").trim() });
+      options.push(["ibmWaitTimeout", "--ibm-wait-timeout-seconds"]);
+    } else {
+      options.push(["ibmSeed", "--ibm-seed"]);
+    }
+    options.forEach(function (item) {
+      if ($(item[0]).value !== "") args.push({ flag: item[1], value: Number($(item[0]).value) });
+    });
+  }
+
   // Public API
   return {
     $: $,
@@ -1107,6 +1205,9 @@ var QReduceCommon = (function () {
     quote: quote,
     setError: setError,
     clearErrors: clearErrors,
+    updateIbmControls: updateIbmControls,
+    validateIbmOptions: validateIbmOptions,
+    appendIbmOptions: appendIbmOptions,
     chainStrengthState: chainStrengthState,
     updateChainStrengthControls: updateChainStrengthControls,
     toast: toast,

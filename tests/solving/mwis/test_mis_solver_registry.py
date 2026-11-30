@@ -27,6 +27,8 @@ def test_builtin_registry_resolves_bundled_mis_solvers() -> None:
 
     assert registry.solver_ids == (
         "dwave_simulated_annealing",
+        "ibm_cloud_qpu",
+        "ibm_local_simulator",
         "local_greedy",
         "pasqal_cloud_emulator",
         "pasqal_local",

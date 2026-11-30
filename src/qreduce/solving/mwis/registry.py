@@ -14,9 +14,11 @@ class UnknownMISSolverError(ValueError):
 class MISSolverRegistry:
     """Resolve bundled solver IDs and allow explicit application extensions."""
 
-    def __init__(self, *, include_builtins: bool = True, job_reference_directory: Path | None = None) -> None:
+    def __init__(self, *, include_builtins: bool = True, job_reference_directory: Path | None = None,
+                 ibm_journal_path: Path | None = None, ibm_client_factory: Callable | None = None) -> None:
         self._factories: dict[str, Callable[[], MISExecutionAdapter]] = (
-            _builtin_factories(job_reference_directory) if include_builtins else {}
+            _builtin_factories(job_reference_directory, ibm_journal_path, ibm_client_factory)
+            if include_builtins else {}
         )
 
     def register(self, solver_id: str, factory: Callable[[], MISExecutionAdapter]) -> None:
@@ -43,11 +45,14 @@ def builtin_mis_solver_registry() -> MISSolverRegistry:
     return MISSolverRegistry()
 
 
-def _builtin_factories(job_reference_directory: Path | None) -> dict[str, Callable[[], MISExecutionAdapter]]:
+def _builtin_factories(job_reference_directory: Path | None, ibm_journal_path: Path | None,
+                       ibm_client_factory: Callable | None) -> dict[str, Callable[[], MISExecutionAdapter]]:
     """Import local implementations only while constructing the built-in catalog."""
     from qreduce.solving.mwis.dwave_simulated_annealing_backend import (
         DWaveSimulatedAnnealingMISBackend,
     )
+    from qreduce.solving.mwis.ibm_cloud_qpu_backend import IBMCloudQPUMISBackend
+    from qreduce.solving.mwis.ibm_local_backend import IBMLocalSimulatorMISBackend
     from qreduce.solving.mwis.local_backend import LocalGreedyMISBackend
     from qreduce.solving.mwis.pasqal_cloud_emulator_backend import (
         PasqalCloudEmulatorMISBackend,
@@ -57,6 +62,10 @@ def _builtin_factories(job_reference_directory: Path | None) -> dict[str, Callab
 
     return {
         BuiltinMISSolverId.LOCAL_GREEDY: LocalGreedyMISBackend,
+        BuiltinMISSolverId.IBM_LOCAL_SIMULATOR: IBMLocalSimulatorMISBackend,
+        BuiltinMISSolverId.IBM_CLOUD_QPU: partial(
+            IBMCloudQPUMISBackend, journal_path=ibm_journal_path, client_factory=ibm_client_factory,
+        ),
         BuiltinMISSolverId.DWAVE_SIMULATED_ANNEALING: DWaveSimulatedAnnealingMISBackend,
         BuiltinMISSolverId.PASQAL_LOCAL: PasqalLocalMISBackend,
         BuiltinMISSolverId.PASQAL_CLOUD_EMULATOR: partial(

@@ -10,6 +10,8 @@ class BuiltinMISSolverId(StrEnum):
     DWAVE_SIMULATED_ANNEALING = "dwave_simulated_annealing"
     PASQAL_LOCAL = "pasqal_local"
     PASQAL_CLOUD_EMULATOR = "pasqal_cloud_emulator"
+    IBM_LOCAL_SIMULATOR = "ibm_local_simulator"
+    IBM_CLOUD_QPU = "ibm_cloud_qpu"
 
 
 class BuiltinClassicalSolverId(StrEnum):

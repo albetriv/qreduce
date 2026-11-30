@@ -5,9 +5,9 @@
  * Usage: node tests/uix_tooltip_runner.js <configurator> [test_type]
  *
  * Where:
- *   configurator: "portfolio" or "facility_location"
+ *   configurator: "portfolio", "portfolio_sr", or "facility_location"
  *   test_type: "init", "click", "escape", "exclusive", "hover_focus_click",
- *              "focus_enter", "pinned_behavior", "form_controls"
+ *              "focus_enter", "pinned_behavior", "form_controls", "solver_catalog"
  *
  * Output: JSON object with test results
  */
@@ -515,16 +515,17 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.length < 1) {
     console.error("Usage: node uix_tooltip_runner.js <configurator> [test_type]");
-    console.error('  configurator: "portfolio" or "facility_location"');
+    console.error('  configurator: "portfolio", "portfolio_sr", or "facility_location"');
     console.error('  test_type: "init", "click", "escape", "exclusive", "hover_focus_click",');
-    console.error('             "focus_enter", "pinned_behavior", "form_controls"');
+    console.error('             "focus_enter", "pinned_behavior", "form_controls", "solver_catalog"');
     process.exit(1);
   }
 
   const configurator = args[0];
   const testType = args[1] || "init";
 
-  if (!["portfolio", "facility_location"].includes(configurator)) {
+  const families = { portfolio: "portfolio_mv", portfolio_sr: "portfolio_sr", facility_location: "facility_location" };
+  if (!Object.hasOwn(families, configurator)) {
     console.error(`Invalid configurator: ${configurator}`);
     process.exit(1);
   }
@@ -538,6 +539,7 @@ async function main() {
     "focus_enter",
     "pinned_behavior",
     "form_controls",
+    "solver_catalog",
   ];
 
   if (!validTestTypes.includes(testType)) {
@@ -547,10 +549,8 @@ async function main() {
 
   try {
     const uixDir = path.join(__dirname, "..", "uix");
-    const htmlFile =
-      configurator === "portfolio"
-        ? "experiment_portfolio_mv.html"
-        : "experiment_facility_location.html";
+    const family = families[configurator];
+    const htmlFile = `experiment_${family}.html`;
     const htmlPath = path.join(uixDir, htmlFile);
 
     if (!fs.existsSync(htmlPath)) {
@@ -584,11 +584,13 @@ async function main() {
     window.eval(commonJs);
 
     // Load specific script
-    const specificJs =
-      configurator === "portfolio"
-        ? fs.readFileSync(path.join(uixDir, "assets", "portfolio_mv.js"), "utf8")
-        : fs.readFileSync(path.join(uixDir, "assets", "facility_location.js"), "utf8");
-    window.eval(specificJs);
+    if (family === "portfolio_sr") {
+      document.querySelectorAll("script:not([src])").forEach((script) => {
+        if (script.textContent.includes("DOMContentLoaded")) window.eval(script.textContent);
+      });
+    } else {
+      window.eval(fs.readFileSync(path.join(uixDir, "assets", `${family}.js`), "utf8"));
+    }
 
     // Trigger DOMContentLoaded to initialize the scripts (including tooltips)
     const initEvent = new window.Event("DOMContentLoaded");
@@ -620,6 +622,9 @@ async function main() {
         break;
       case "form_controls":
         result = runFormControlsTest(document, window);
+        break;
+      case "solver_catalog":
+        result = { solverIds: Array.from(document.querySelectorAll("#misSolver option"), (option) => option.value) };
         break;
       case "init":
       default:

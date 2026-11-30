@@ -12,6 +12,7 @@ from qreduce.config import (
     validate_timeout_value,
 )
 from qreduce.experiments._cli_logging import log_run_command
+from qreduce.experiments.ibm_options import validate_ibm_options
 from qreduce.experiments.runner import run_experiment
 from qreduce.logging_config import (
     LoggingConfigError,
@@ -42,6 +43,8 @@ def run(
     solver="scip",
     mis_solver="local_greedy",
     seed=7,
+    ibm_shots=None,
+    ibm_seed=None,
     budget=None,
     classical_time_limit=None,
     cap=None,
@@ -77,6 +80,10 @@ def run(
     Returns:
         ExperimentRun with the run directory and result.
     """
+    validate_ibm_options(mis_solver, ibm_shots, ibm_seed)
+    if mis_solver == "ibm_local_simulator":
+        validate_ibm_options(mis_solver, None, ibm_seed if ibm_seed is not None else seed)
+    shots = 100 if ibm_shots is None else ibm_shots
     started = perf_counter()
     data = Path(instance).read_bytes()
     problem = parse_or_library(data.decode("ascii"))
@@ -105,7 +112,12 @@ def run(
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
         mis_solver_id=mis_solver,
-        mis_execution=MISExecutionOptions(1, seed, 1, False, 0, 0.0, 20),
+        mis_execution=MISExecutionOptions(
+            1, ibm_seed if mis_solver == "ibm_local_simulator" and ibm_seed is not None else seed,
+            shots if mis_solver == "ibm_local_simulator" else 1,
+            False, 0, 0.0, 20,
+            provider_parameters={"shots": shots} if mis_solver == "ibm_local_simulator" else {},
+        ),
         classical_solve=ClassicalSolveOptions(
             classical_solver_id=solver,
             time_limit_seconds=resolved_time_limit,
@@ -153,6 +165,8 @@ def main():
     parser.add_argument("--solver", default="scip")
     parser.add_argument("--mis-solver", default="local_greedy")
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--ibm-shots", type=int, help="IBM Aer shots (default: 100).")
+    parser.add_argument("--ibm-seed", type=int, help="IBM Aer simulator seed (default: --seed).")
     parser.add_argument(
         "--budget",
         type=float,
@@ -176,6 +190,14 @@ def main():
     parser.add_argument("--overlap-threshold", type=float, default=0.5)
     parser.add_argument("--capacity-difference", type=float, default=0.25)
     args = parser.parse_args()
+    try:
+        validate_ibm_options(args.mis_solver, args.ibm_shots, args.ibm_seed)
+        if args.mis_solver == "ibm_local_simulator":
+            validate_ibm_options(
+                args.mis_solver, None, args.ibm_seed if args.ibm_seed is not None else args.seed
+            )
+    except ValueError as exc:
+        parser.error(str(exc))
 
     # Validate time parameters - reject booleans, NaN, infinity
     if args.budget is not None:
@@ -224,6 +246,8 @@ def main():
         solver=args.solver,
         mis_solver=args.mis_solver,
         seed=args.seed,
+        ibm_shots=args.ibm_shots,
+        ibm_seed=args.ibm_seed,
         budget=args.budget,
         classical_time_limit=args.classical_time_limit_seconds,
         cap=args.cap,
