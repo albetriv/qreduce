@@ -4,9 +4,9 @@ Esplorazione su casi selezionati a partire dalla coppia MV da 500 asset.
 Le baseline sono esecuzioni senza riduzione; ogni confronto usa il medesimo
 problema originale, inclusi dati e vincoli. Per MV varia la soglia sulla
 correlazione assoluta, per SR quella sulla correlazione con segno: non sono
-scale direttamente confrontabili. Non è stato aggiunto un secondo asse per
-MV 500 o SR: prima di estendere l'analisi si è privilegiata la copertura dei
-casi e la verifica delle mancate promozioni in SR.
+scale direttamente confrontabili. Per MV 500, il notebook dedicato aggiunge
+uno sweep del tetto del residuo e un'appendice sui seed. Lo sweep SR resta
+esplorativo e non è esteso a un secondo asse.
 
 ## Configurazioni e criteri
 
@@ -47,8 +47,10 @@ run; il gap del residuo non certifica l'ottimalità sul problema originale.
 | SR 250 | 0.38913704936 | 0.39492435897 | (250/0/251) → (130/0/131) | 47.90% | +1.487216% | No |
 
 In MV 500 passano 0.88, 0.89 e 0.90 (riduzioni del 78.8%, 77.4% e 69.4%).
-A 0.91 la riduzione scende al 49.2%, con postcheck positivo; a 0.92 il
-watchdog di 150 secondi interrompe il run senza pubblicare un risultato.
+A 0.91 e 0.92 la riduzione scende al 49.2% e al 23.4%, con postcheck
+positivo. Il punto 0.92, inizialmente interrotto dal watchdog, è stato
+riprodotto dopo aver velocizzato la costruzione delle espressioni SCIP,
+senza modificare la formulazione.
 In MV 250 passano quattro soglie su cinque; a 0.84 la riduzione è del 72%,
 ma il peggioramento è del 18.02%. In SR nessun punto passa entrambi i criteri:
 a 0.51 e 0.52 la riduzione supera il 50%, ma il peggioramento è rispettivamente
@@ -84,8 +86,50 @@ Le ripetizioni SR sono coerenti rispetto ai criteri, ma possono differire
 nelle ultime cifre dell'obiettivo ricalcolato; non si assume riproducibilità
 bit per bit.
 
-Aprire [`005_portfolio_correlation_stability.ipynb`](../../notebooks/experiments/portfolio_mv/005_portfolio_correlation_stability.ipynb)
-per tabelle e grafici; il notebook non esegue solver. I punti mancanti,
+### Notebook MV da 250 asset
+
+Aprire [il notebook a 250 asset](../../notebooks/experiments/portfolio_mv/ptf_250_stability.ipynb).
+Dalla radice del repository, il runner permette di riprodurre tutti gli assi
+del notebook o un sottoinsieme con `--axis` ripetibile:
+
+```bash
+poetry run python -m qreduce.experiments.portfolio_mv.stability \
+  --axis corr --axis cap --axis return --axis variance --axis seed
+poetry run python -m qreduce.experiments.portfolio_mv.stability --axis cap --axis variance
+```
+
+### Notebook MV da 500 asset
+
+Aprire [`ptf_500_stability.ipynb`](../../notebooks/experiments/portfolio_mv/ptf_500_stability.ipynb)
+per tabelle e grafici. Il notebook riusa lo sweep di correlazione e aggiunge:
+
+- **Tetto del dominio residuo:** 100, 125, 150, 175 e 500 asset, con soglia 0.90
+  e stessa baseline `ptf_500_classic`. Tutti i punti superano i criteri;
+  la riduzione va dal 69.4% all'80%.
+- **Seed di generazione:** 40, 41, 42, 43 e 44, con soglia 0.90, tetto 500 e
+  baseline classica abbinata ai dati di ciascun seed. Il seed 42 riusa la
+  coppia originale. La riduzione va dal 63.2% al 71.2%; le quattro nuove
+  baseline sono riferimenti empirici con incumbent ammissibile e gap non
+  nullo, non ottimi certificati.
+
+Le tolleranze relative su rendimenti e varianze non cambiano il grafo
+`correlation_only` e non sono oggetto di sweep. Per eseguire tutti e tre gli
+assi, oppure soltanto quelli selezionati, dalla radice del repository:
+
+```bash
+poetry run python -m qreduce.experiments.portfolio_mv.stability_500
+poetry run python -m qreduce.experiments.portfolio_mv.stability_500 --axis cap --axis seed
+```
+
+Il runner riusa gli artifact pubblicati e registra i tentativi senza
+risultato. Il limite esterno è di 150 s per la correlazione e di 240 s per
+gli altri assi, modificabile con `--timeout`. Per i nuovi punti di tetto e
+seed SCIP ha un limite interno di 90 s, così da poter pubblicare un
+incumbent se presente; la coppia originale e la correlazione non cambiano.
+Lo scostamento di un incumbent misura la qualità ottenuta entro il budget,
+non necessariamente lo scostamento tra ottimi.
+
+Il notebook non esegue solver. I punti mancanti,
 falliti o senza postcheck valido non ricevono un delta numerico fittizio.
 Gli artifact sono locali e ignorati da Git. I risultati si riferiscono a
 queste istanze e non dimostrano né robustezza generale né un vantaggio

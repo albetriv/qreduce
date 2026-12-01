@@ -122,13 +122,31 @@ def _replace_option(args, flag, value):
 
 
 def _command(center, case, output, run_id, threshold):
-    args = shlex.split((center / "command_line.txt").read_text())[1:]
-    module = f"qreduce.experiments.{case.family}"
+    return _replay_command(center, case.family, output, run_id, "--correlation-threshold", threshold)
+
+
+def _replay_command(source, family, output, run_id, flag, value):
+    args = shlex.split((source / "command_line.txt").read_text())[1:]
+    module = f"qreduce.experiments.{family}"
     if args[:2] != ["-m", module]:
-        raise ValueError(f"{center}: expected a recorded {module} command.")
-    for flag, value in (("--run-id", run_id), ("--output-root", output), ("--correlation-threshold", threshold)):
-        _replace_option(args, flag, value)
+        raise ValueError(f"{source}: expected a recorded {module} command.")
+    for option, setting in (("--run-id", run_id), ("--output-root", output), (flag, value)):
+        _replace_option(args, option, setting)
     return [sys.executable, *args]
+
+
+def _run_point(output, run_id, command, timeout):
+    attempt = _attempt_path(output, run_id)
+    try:
+        completed = subprocess.run(command, timeout=timeout, check=False)
+        status, diagnostic = "no_artifact", f"CLI exit {completed.returncode}; no published artifact."
+    except subprocess.TimeoutExpired:
+        status, diagnostic = "timeout", f"External watchdog: {timeout} s; no published artifact."
+    if not (output / run_id).exists():
+        attempt.parent.mkdir(parents=True, exist_ok=True)
+        attempt.write_text(json.dumps({"status": status, "diagnostic": diagnostic}, indent=2) + "\n")
+    else:
+        attempt.unlink(missing_ok=True)
 
 
 def main() -> None:
@@ -147,18 +165,8 @@ def main() -> None:
     for threshold, run_id in case.points:
         if run_id == case.center_id or (output / run_id).exists():
             continue
-        attempt = _attempt_path(output, run_id)
         command = _command(root / case.center_id, case, output, run_id, threshold)
-        try:
-            completed = subprocess.run(command, timeout=args.timeout, check=False)
-            status, diagnostic = "no_artifact", f"CLI exit {completed.returncode}; no published artifact."
-        except subprocess.TimeoutExpired:
-            status, diagnostic = "timeout", f"External watchdog: {args.timeout} s; no published artifact."
-        if not (output / run_id).exists():
-            attempt.parent.mkdir(parents=True, exist_ok=True)
-            attempt.write_text(json.dumps({"status": status, "diagnostic": diagnostic}, indent=2) + "\n")
-        else:
-            attempt.unlink(missing_ok=True)
+        _run_point(output, run_id, command, args.timeout)
     _, rows = load_correlation_sweep(args.outputs, args.case)
     for row in rows:
         print(f"{row['threshold']:.2f} {row['run_id']}: {row['run_status']}; criteria={row['meets_criteria']}")

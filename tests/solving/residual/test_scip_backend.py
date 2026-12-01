@@ -1,6 +1,16 @@
-"""Tests for the lazy SCIP backend without requiring PySCIPOpt."""
+"""Tests for the lazy SCIP backend and its optional real integration."""
+
+import pytest
 
 from qreduce.solving.residual import ClassicalSolveRequest, ScipClassicalBackend
+from qreduce.solving.residual.model import (
+    ClassicalOptimizationModel,
+    ClassicalVariable,
+    ClassicalVariableType,
+    LinearConstraint,
+    LinearConstraintSense,
+    QuadraticObjectiveTerm,
+)
 from qreduce.status import ClassicalSolverStatus, TerminalReason
 
 
@@ -18,6 +28,30 @@ def make_request(*, remaining_time_limit: float = 10.0, configured_time_limit: f
         model_export_enabled=False,
         requested_solver_id="scip",
     )
+
+
+def test_scip_preserves_linear_and_quadratic_terms() -> None:
+    """Solve a constrained convex polynomial with diagonal and mixed terms."""
+    pytest.importorskip("pyscipopt")
+
+    class Problem:
+        def build_classical_model(self):
+            return ClassicalOptimizationModel(
+                variables=tuple(ClassicalVariable(name, ClassicalVariableType.CONTINUOUS, 0, 1)
+                                for name in ("x_a", "x_b")),
+                linear_objective={"x_a": -0.5},
+                quadratic_objective=(QuadraticObjectiveTerm("x_a", "x_a", 1),
+                                     QuadraticObjectiveTerm("x_b", "x_b", 1),
+                                     QuadraticObjectiveTerm("x_a", "x_b", 1)),
+                linear_constraints=(LinearConstraint("budget", {"x_a": 1, "x_b": 1},
+                                                     LinearConstraintSense.EQUAL, 1),),
+            )
+
+    result = ScipClassicalBackend().solve(Problem(), make_request())
+
+    assert result.classical_solver_status is ClassicalSolverStatus.OPTIMAL
+    assert result.variable_values["x_a"] == pytest.approx(0.75, abs=1e-3)
+    assert result.objective_value == pytest.approx(0.4375, abs=1e-6)
 
 
 def test_missing_pyscipopt_binding_returns_explicit_unavailable(monkeypatch) -> None:

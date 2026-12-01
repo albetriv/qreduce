@@ -50,7 +50,7 @@ def plot_stability(baseline: dict, rows: list[dict], *, xlabel: str = "Soglia di
     return figure, (size_ax, objective_ax)
 
 
-def plot_axis(name: str, rows: list[dict]):
+def plot_axis(name: str, rows: list[dict], *, axes_config=AXES):
     """Plot one sweep, separating relative and near-zero absolute comparisons."""
     import matplotlib.pyplot as plt
 
@@ -84,16 +84,17 @@ def plot_axis(name: str, rows: list[dict]):
         ax.axhline(ABS_TOL, color="0.4", linestyle="--", label="Tolleranza assoluta")
         ax.set_ylabel("Scostamento da baseline (assoluto)")
 
-    axis = AXES[name]
+    axis = axes_config[name]
     axes[-1].set_xlabel(axis.label)
     axes[-1].set_xticks([row["value"] for row in rows], [f"{row['value']:g}" for row in rows])
     for ax in axes:
         ax.axvline(axis.center, color="0.85", linewidth=1, zorder=0)
-        ax.legend(loc="upper left", bbox_to_anchor=(1, 1))
+        if ax.get_legend_handles_labels()[0]:
+            ax.legend(loc="upper left", bbox_to_anchor=(1, 1))
     return figure, axes
 
 
-def display_axis(name: str, rows: list[dict]) -> None:
+def display_axis(name: str, rows: list[dict], *, axes_config=AXES) -> None:
     """Display status, objective and counts for both sides of each comparison."""
     import matplotlib.pyplot as plt
     import pandas as pd
@@ -114,11 +115,11 @@ def display_axis(name: str, rows: list[dict]) -> None:
         {"mis_assets": "{:.0f}", "retained_assets": "{:.0f}", "reduction_pct": "{:.1f}",
          "domain_overlap_pct": "{:.1f}",
          "objective_delta": "{:+.3e}", "objective_delta_pct": "{:+.6f}"}, na_rep="—"))
-    plot_axis(name, rows)
+    plot_axis(name, rows, axes_config=axes_config)
     plt.show()
 
 
-def display_overview(sweeps: dict[str, list[dict]]) -> None:
+def display_overview(sweeps: dict[str, list[dict]], *, axes_config=AXES) -> None:
     """Show how many measurements are comparable and how many pass both criteria."""
     import pandas as pd
     from IPython.display import display
@@ -129,7 +130,7 @@ def display_overview(sweeps: dict[str, list[dict]]) -> None:
                       and point["reduction_pct"] is not None]
         passed = [point for point in comparable if point["meets_criteria"]]
         rows.append({
-            "Asse": AXES[name].label, "Punti": len(points), "Confrontabili": len(comparable),
+            "Asse": axes_config[name].label, "Punti": len(points), "Confrontabili": len(comparable),
             "Criteri superati": len(passed),
             "Valori che superano entrambi i criteri": ", ".join(f"{point['value']:g}" for point in passed) or "—",
         })

@@ -196,22 +196,14 @@ La radice predefinita è `outputs/portfolio_mv`; `--output-root` la sostituisce 
 
 ### Sweep di stabilità del caso `ptf_250`
 
-Dalla root del repository, con i gruppi Poetry `experiments` e `notebooks` per
-l'esecuzione e la visualizzazione rispettivamente:
-
-```bash
-poetry run python -m qreduce.experiments.portfolio_mv.stability
-```
-
-Il comando esegue tutti e sei gli sweep, conserva gli artefatti già pubblicati
-e genera solo i run mancanti. Per un sottoinsieme, usare `--axis` (ripetibile):
-
-```bash
-poetry run python -m qreduce.experiments.portfolio_mv.stability --axis cap --axis variance
-```
+I [comandi di riproduzione](portfolio-stability.md#notebook-mv-da-250-asset) si eseguono dalla root, con il
+gruppo Poetry `experiments` per l'esecuzione e `notebooks` per la visualizzazione.
+Gli sweep coprono quattro assi di taratura a problema fisso e una verifica
+separata sui seed. Il runner conserva gli artefatti già pubblicati e genera
+solo i run mancanti.
 
 Per rieseguire tutto, passare `--output-root` con una nuova directory. Il
-notebook `004_ptf_250_stability.ipynb` (nella cartella dei notebook Portfolio MV)
+notebook di stabilità a 250 asset, indicato nella [sezione Notebook del README](../../README.md#notebook-di-visualizzazione),
 legge gli artefatti dalla radice predefinita; per analizzare la replica si può
 modificare `output_root` nella cella di configurazione. Gli artefatti sono
 locali e ignorati da Git.
@@ -257,17 +249,16 @@ osservata non misura direttamente la sensibilità del grafo. Gli altri sweep:
 | `cap` | 75, 100, 125, 150, 175 | Correlazione 0.90; stessa baseline, il valore 125 riusa il punto 0.90 |
 | `return` | 0.10, 0.20, 0.30, 0.40, 0.50 | Correlazione 0.88, tolleranza varianza 0.30; stessa baseline |
 | `variance` | 0.10, 0.20, 0.30, 0.40, 0.50 | Correlazione 0.88, tolleranza rendimento 0.30; stessa baseline |
-| `risk` | 1.5, 2.0, 2.5, 3.0, 3.5 | Dati fissi, correlazione 0.88; baseline con lo stesso obiettivo di ogni punto |
 | `seed` | 40, 41, 42, 43, 44 | Configurazione ridotta fissa, correlazione 0.88; baseline sugli stessi dati di ogni punto |
 
 Nei run osservati il tetto di 75 asset riduce del 70% il numero di variabili
 rispetto al problema originale, con uno scostamento di circa +0.00026%.
 Le due tolleranze superano entrambi i criteri in tutti i valori provati;
 da 0.30 a 0.50 per la varianza il dominio conserva gli stessi 116 asset.
-Per l'avversione al rischio il dominio rimane invariato; a 3.5 entrambi i
-solve raggiungono il limite temporale (gap baseline 0.623%, residuo 0.560%)
-e lo scostamento di +0.164% è rispetto alla soluzione empirica. I cinque
-seed superano i criteri con riduzioni da 53.6% a 58.0%.
+In appendice, i cinque seed superano i criteri con riduzioni da 53.6% a 58.0%.
+L'avversione al rischio resta fissa a 2.5: è un parametro dell'obiettivo, non
+dell'euristica. Lo sweep storico `--axis risk` resta disponibile nel runner,
+ma non è incluso nel notebook.
 
 Il notebook mostra per ogni asse riduzione, scostamento e conteggi di asset
 prima e dopo il tetto, oltre a status e gap di entrambe le soluzioni. Su dati

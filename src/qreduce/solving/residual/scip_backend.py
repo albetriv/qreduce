@@ -117,11 +117,11 @@ def _build_scip_model(scip_module: Any, generic_model: ClassicalOptimizationMode
         )
         for variable in generic_model.variables
     }
-    linear_objective = sum(
+    linear_objective = scip_module.quicksum(
         coefficient * variables[name]
         for name, coefficient in generic_model.linear_objective.items()
     )
-    quadratic_objective = sum(
+    quadratic_objective = scip_module.quicksum(
         term.coefficient
         * variables[term.left_variable]
         * variables[term.right_variable]
@@ -136,7 +136,7 @@ def _build_scip_model(scip_module: Any, generic_model: ClassicalOptimizationMode
     else:
         model.setObjective(linear_objective, sense="minimize")
     for constraint in generic_model.linear_constraints:
-        expression = sum(coefficient * variables[name] for name, coefficient in constraint.coefficients.items())
+        expression = scip_module.quicksum(coefficient * variables[name] for name, coefficient in constraint.coefficients.items())
         if constraint.sense is LinearConstraintSense.EQUAL:
             model.addCons(expression == constraint.right_hand_side, name=constraint.name)
         elif constraint.sense is LinearConstraintSense.LESS_EQUAL:
