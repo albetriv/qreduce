@@ -36,3 +36,23 @@ test('all experiment configurators link back to the catalog section', () => {
     assert.equal(experiment.querySelector('a.back-link').href, `${indexUrl.href}#configuratore`);
   }
 });
+
+test('home introduces the project with bullet points above the workflow', () => {
+  const index = readPage(indexUrl);
+  const home = index.querySelector('#home');
+  const title = index.getElementById(home.getAttribute('aria-labelledby'));
+  const principles = home.querySelector('ul.home-principles');
+  const workflow = home.querySelector('figure.workflow-figure');
+  const following = index.defaultView.Node.DOCUMENT_POSITION_FOLLOWING;
+
+  assert.ok(home.contains(title));
+  assert.ok(title.textContent.trim());
+  const items = principles.querySelectorAll(':scope > li');
+  assert.equal(items.length, 4);
+  for (const item of items) {
+    assert.ok(item.querySelector(':scope > strong')?.textContent.trim());
+    assert.ok(item.querySelector(':scope > strong + p')?.textContent.trim());
+  }
+  assert.ok(title.compareDocumentPosition(principles) & following);
+  assert.ok(principles.compareDocumentPosition(workflow) & following);
+});

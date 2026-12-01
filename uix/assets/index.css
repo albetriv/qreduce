@@ -34,9 +34,47 @@
   scroll-margin-block-start: 10rem;
 }
 
+.home-intro,
 .workflow-figure {
   max-width: 1280px;
   margin: 0 auto;
+}
+
+.home-intro {
+  margin-bottom: 20px;
+  padding: clamp(18px, 3vw, 36px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.home-intro h2 {
+  margin-bottom: 16px;
+  font-size: clamp(1.45rem, 3vw, 2.3rem);
+  line-height: 1.15;
+}
+
+.home-principles {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  color: var(--muted);
+}
+
+.home-principles li + li {
+  margin-block-start: 12px;
+}
+
+.home-principles li::marker {
+  color: var(--accent);
+}
+
+.home-principles strong {
+  color: var(--text);
+}
+
+.home-principles p {
+  margin: 0.2rem 0 0;
+  margin-inline-start: 0.75rem;
 }
 
 .workflow-figure img {

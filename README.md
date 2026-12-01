@@ -238,6 +238,15 @@ esperimenti utilizzando la logica dei moduli Python del progetto.
 poetry install --with notebooks
 ```
 
+Per il caso a 250 asset di Portfolio MV, la guida allo
+[sweep di stabilità](./docs/experiments/portfolio-mv.md#sweep-di-stabilità-del-caso-ptf_250)
+descrive come produrre gli artefatti per sei assi a un fattore alla volta e
+leggerli nel notebook dedicato, con baseline abbinata quando varia il problema.
+
+L'[analisi della soglia di correlazione per MV e SR](./docs/experiments/portfolio-stability.md)
+documenta gli sweep sui casi selezionati, incluso il caso MV da 500 asset,
+e indica come riprodurli e visualizzarli senza rieseguire solver dal notebook.
+
 ## Documentazione
 
 Le fonti autorevoli sono:

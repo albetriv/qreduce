@@ -194,6 +194,90 @@ Il recovery richiede riduzione attiva. Il numero di round è un massimo, non una
 
 La radice predefinita è `outputs/portfolio_mv`; `--output-root` la sostituisce interamente.
 
+### Sweep di stabilità del caso `ptf_250`
+
+Dalla root del repository, con i gruppi Poetry `experiments` e `notebooks` per
+l'esecuzione e la visualizzazione rispettivamente:
+
+```bash
+poetry run python -m qreduce.experiments.portfolio_mv.stability
+```
+
+Il comando esegue tutti e sei gli sweep, conserva gli artefatti già pubblicati
+e genera solo i run mancanti. Per un sottoinsieme, usare `--axis` (ripetibile):
+
+```bash
+poetry run python -m qreduce.experiments.portfolio_mv.stability --axis cap --axis variance
+```
+
+Per rieseguire tutto, passare `--output-root` con una nuova directory. Il
+notebook `004_ptf_250_stability.ipynb` (nella cartella dei notebook Portfolio MV)
+legge gli artefatti dalla radice predefinita; per analizzare la replica si può
+modificare `output_root` nella cella di configurazione. Gli artefatti sono
+locali e ignorati da Git.
+
+- Baseline `ptf_250_classic`; centro `ptf_250_reduce`. In comune: 250 asset,
+  2500 osservazioni, seed di generazione 42, avversione al rischio 2.5, pesi
+  condizionati all'inclusione 0.02–0.20, cardinalità 10–20, SCIP (seed 7,
+  un thread), limite di pipeline 120 s. Baseline senza limite separato per il
+  solve, run ridotti con limite di 60 s per il solve.
+- Configurazione ridotta: `local_greedy` (seed configurato 17), un round,
+  `near_duplicate` con tolleranze relative 0.30 per rendimento e varianza,
+  cap di 125 asset, riduzione minima configurata 0.50, nessun recovery.
+  Quattro nuovi run `004_ptf_250_corr_*` più il centro; si varia solo la soglia
+  di correlazione assoluta.
+- Si confrontano i problemi originali salvati, non solo il seed. Il loader
+  verifica che cambi soltanto il fattore dichiarato (e, per il seed, i dati
+  generati). Se cambiano dati, obiettivo o vincoli non si riusa la baseline.
+  Si misurano i conteggi logici originali e residui e gli obiettivi ricalcolati
+  dal postcheck. Soltanto gli esiti ammissibili sul problema originale entrano
+  nel confronto dell'obiettivo.
+
+Nel caso osservato tutti e cinque i postcheck sono passati. La baseline ha
+obiettivo `-0.05921403889`, status SCIP `optimal` e gap 0, ma nessuna claim
+di certificazione originale nell'artefatto. Il conteggio originale è 500
+(250 binarie e 250 continue, nessuna intera libera).
+
+| Soglia | Variabili residue | Riduzione | Scostamento da baseline | Criteri superati |
+| ---: | ---: | ---: | ---: | :---: |
+| 0.84 | 140 | 72.0% | +18.020128% | No |
+| 0.86 | 182 | 63.6% | +0.567167% | Sì |
+| 0.88 | 232 | 53.6% | -0.000153% | Sì |
+| 0.90 | 250 | 50.0% | +0.000211% | Sì |
+| 0.92 | 250 | 50.0% | +0.000162% | Sì |
+
+I criteri richiedono almeno il 50% di riduzione, con peggioramento al massimo
+dell'1% più una tolleranza assoluta di `1e-8`; vicino a zero si applica la sola
+tolleranza assoluta. Le differenze dell'ordine di `1e-7` sull'obiettivo non
+provano un miglioramento. A 0.90 e 0.92 il cap è raggiunto; la riduzione
+osservata non misura direttamente la sensibilità del grafo. Gli altri sweep:
+
+| `--axis` | Valori | Condizioni fisse e baseline |
+| --- | --- | --- |
+| `cap` | 75, 100, 125, 150, 175 | Correlazione 0.90; stessa baseline, il valore 125 riusa il punto 0.90 |
+| `return` | 0.10, 0.20, 0.30, 0.40, 0.50 | Correlazione 0.88, tolleranza varianza 0.30; stessa baseline |
+| `variance` | 0.10, 0.20, 0.30, 0.40, 0.50 | Correlazione 0.88, tolleranza rendimento 0.30; stessa baseline |
+| `risk` | 1.5, 2.0, 2.5, 3.0, 3.5 | Dati fissi, correlazione 0.88; baseline con lo stesso obiettivo di ogni punto |
+| `seed` | 40, 41, 42, 43, 44 | Configurazione ridotta fissa, correlazione 0.88; baseline sugli stessi dati di ogni punto |
+
+Nei run osservati il tetto di 75 asset riduce del 70% il numero di variabili
+rispetto al problema originale, con uno scostamento di circa +0.00026%.
+Le due tolleranze superano entrambi i criteri in tutti i valori provati;
+da 0.30 a 0.50 per la varianza il dominio conserva gli stessi 116 asset.
+Per l'avversione al rischio il dominio rimane invariato; a 3.5 entrambi i
+solve raggiungono il limite temporale (gap baseline 0.623%, residuo 0.560%)
+e lo scostamento di +0.164% è rispetto alla soluzione empirica. I cinque
+seed superano i criteri con riduzioni da 53.6% a 58.0%.
+
+Il notebook mostra per ogni asse riduzione, scostamento e conteggi di asset
+prima e dopo il tetto, oltre a status e gap di entrambe le soluzioni. Su dati
+fissi mostra anche la percentuale di asset comuni sull'unione dei domini
+residui rispetto al punto centrale dell'asse. Se una baseline abbinata non
+è confrontabile non viene sostituita da quella del centro. I punti sotto
+il 50% restano visibili. Non si misurano interazioni tra
+assi, robustezza statistica, vantaggio temporale o quantistico; non si
+generalizza a Portfolio SR.
+
 ## 6. Note specifiche
 
 Il grafo è ausiliario: correlazione o quasi duplicazione sono criteri euristici di ridondanza, non vincoli di incompatibilità del portafoglio originario. La riduzione non garantisce la conservazione dell'ottimo. La covarianza campionaria generata è semidefinita positiva per costruzione; l'interpretazione dell'avversione al rischio dipende dalla scala temporale e numerica dei dati.

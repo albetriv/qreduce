@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Schema operativo di QReduce e catalogo dei configuratori degli esperimenti.">
-  <title>QReduce | Schema operativo e configuratore</title>
+  <meta name="description" content="Fondamenti e schema operativo di QReduce, con il catalogo dei configuratori degli esperimenti.">
+  <title>QReduce | Presentazione e configuratore</title>
   <link rel="stylesheet" href="assets/common.css">
   <link rel="stylesheet" href="assets/index.css">
 </head>
@@ -23,7 +23,43 @@
       </nav>
     </header>
 
-    <section id="home" aria-label="Schema operativo" tabindex="-1">
+    <section id="home" aria-labelledby="home-title" tabindex="-1">
+      <div class="home-intro">
+        <p class="eyebrow">I fondamenti di QReduce</p>
+        <h2 id="home-title">Ridurre lo spazio di ricerca senza cambiare obiettivo né vincoli</h2>
+        <ul class="home-principles">
+          <li>
+            <strong>Riduzione del dominio</strong>
+            <p>
+              Nei problemi di ottimizzazione mista, QReduce mantiene libere solo alcune decisioni binarie
+              e fissa esplicitamente le altre.
+            </p>
+          </li>
+          <li>
+            <strong>MWIS per scegliere cosa tenere</strong>
+            <p>
+              Da un grafo di conflitti e ridondanze, la ricerca di un insieme indipendente di peso massimo (MWIS)
+              propone quali decisioni lasciare libere. La QUBO è una formulazione di questo problema ausiliario,
+              non dell’intero modello.
+            </p>
+          </li>
+          <li>
+            <strong>Backend intercambiabili</strong>
+            <p>
+              La riduzione può usare un solver classico, un simulatore o una QPU, senza legare il modello originale
+              a uno specifico fornitore.
+            </p>
+          </li>
+          <li>
+            <strong>Soluzione classica e verifica finale</strong>
+            <p>
+              Nella pipeline attuale, un solver classico ottimizza il problema ridotto con obiettivo e vincoli originali.
+              QReduce verifica la soluzione rispetto ai vincoli e alle decisioni fissate.
+              La riduzione euristica non garantisce l’ottimo globale.
+            </p>
+          </li>
+        </ul>
+      </div>
       <figure class="workflow-figure">
         <img src="workflow.svg" width="1600" height="1160"
              alt="Schema operativo: dal problema originale si passa alla riduzione iterativa del dominio, collegata tramite MWIS e QUBO ai provider IBM, D-Wave, Pasqal e AWS Braket. Il problema ridotto viene risolto con un solver classico o una QPU.">
