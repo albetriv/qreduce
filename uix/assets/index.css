@@ -1,0 +1,60 @@
+.index-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.index-nav a {
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.index-nav a:hover {
+  background: var(--surface-2);
+}
+
+.shell:not(:has(#configuratore:target)) .index-nav a[href="#home"],
+.shell:has(#configuratore:target) .index-nav a[href="#configuratore"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #05231e;
+}
+
+#configuratore:not(:target),
+.shell:has(#configuratore:target) #home {
+  display: none;
+}
+
+#home,
+#configuratore {
+  scroll-margin-block-start: 10rem;
+}
+
+.workflow-figure {
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.workflow-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.index-nav a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (max-width: 560px) {
+  .topbar {
+    flex-direction: column;
+    gap: 14px;
+  }
+}

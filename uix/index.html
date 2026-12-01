@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Catalogo dei configuratori e delle anteprime degli esperimenti QReduce.">
-  <title>QReduce | Catalogo esperimenti</title>
+  <meta name="description" content="Schema operativo di QReduce e catalogo dei configuratori degli esperimenti.">
+  <title>QReduce | Schema operativo e configuratore</title>
   <link rel="stylesheet" href="assets/common.css">
+  <link rel="stylesheet" href="assets/index.css">
 </head>
 <body>
   <main class="shell">
@@ -13,14 +14,26 @@
       <div class="brand">
         <div class="logo">QR</div>
         <div>
-          <p class="eyebrow">Experiment configurators</p>
           <h1>QReduce</h1>
-          <p class="muted" style="margin:0">Apri un configuratore per generare il comando CLI o esplora le anteprime.</p>
         </div>
       </div>
+      <nav class="index-nav" aria-label="Sezioni QReduce">
+        <a href="#home">Home</a>
+        <a href="#configuratore">Configuratore</a>
+      </nav>
     </header>
 
-    <div class="catalog-grid">
+    <section id="home" aria-label="Schema operativo" tabindex="-1">
+      <figure class="workflow-figure">
+        <img src="../docs/schema_operativo_visuale.svg" width="1600" height="1000"
+             alt="Schema operativo: dal problema originale si passa alla riduzione iterativa del dominio, collegata tramite MWIS e QUBO ai provider IBM, D-Wave, Pasqal e AWS Braket. Il problema ridotto viene risolto con un solver classico o una QPU.">
+      </figure>
+    </section>
+
+    <section id="configuratore" aria-labelledby="configuratore-title" tabindex="-1">
+      <h2 id="configuratore-title">Catalogo esperimenti</h2>
+      <p class="muted">Apri un configuratore per generare il comando CLI o esplora le anteprime.</p>
+      <div class="catalog-grid">
       <article class="catalog-card">
         <p class="eyebrow">Famiglia principale</p>
         <h2><a class="catalog-card-link" href="experiment_portfolio_mv.html">Portfolio Media-Varianza</a></h2>
@@ -118,7 +131,7 @@
           <a href="../docs/experiments/pianificazione-audit-interni.md">Documentazione</a>
         </div>
       </article>
-    </div>
+      </div>
 
     <section class="catalog-resources" style="margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line);">
       <h2 style="color: var(--muted); font-size: 0.85rem; margin-bottom: 12px;">Risorse comuni</h2>
@@ -126,6 +139,7 @@
         <li><a href="../docs/experiments/README.md" style="color: var(--blue); text-decoration: none; font-size: 0.85rem;">Guida esperimenti</a></li>
         <li><a href="../README.md" style="color: var(--blue); text-decoration: none; font-size: 0.85rem;">README progetto</a></li>
       </ul>
+    </section>
     </section>
   </main>
 </body>

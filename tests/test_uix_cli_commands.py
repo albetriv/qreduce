@@ -743,7 +743,7 @@ class TestUIXFileStructure:
         assert uix_dir.exists(), "uix directory should exist"
 
     def test_index_html_exists(self) -> None:
-        """Test that index.html catalog exists."""
+        """Test that the UIX home page exists."""
         index_file = Path(__file__).parent.parent / "uix" / "index.html"
         assert index_file.exists(), "uix/index.html should exist"
 
@@ -861,10 +861,17 @@ class TestUIXHtmlContent:
             ["../docs/experiments/README.md", "Guida esperimenti"],
             ["../README.md", "README progetto"],
         ]
-        assert len(parser.links) == 12
+        assert parser.links[:2] == [
+            ["#home", "Home"],
+            ["#configuratore", "Configuratore"],
+        ]
+        assert len(parser.links) == 14
         assert not parser.nested_links
         for href, _ in parser.links:
-            assert href and (index_file.parent / href).is_file(), href
+            if href.startswith("#"):
+                assert f'id="{href[1:]}"' in content, href
+            else:
+                assert href and (index_file.parent / href).is_file(), href
         for href in parser.assets:
             assert (index_file.parent / href).is_file(), href
         assert "Risorse comuni" in content

@@ -229,8 +229,9 @@ da filesystem senza server.
 | [experiment_portfolio_sr.html](../../uix/experiment_portfolio_sr.html) | portfolio_sr |
 | [experiment_facility_location.html](../../uix/experiment_facility_location.html) | facility_location |
 
-Il catalogo [`uix/index.html`](../../uix/index.html) elenca i configuratori
-disponibili e le anteprime con la rispettiva documentazione.
+La home [`uix/index.html`](../../uix/index.html) mostra lo schema operativo di
+QReduce. La scheda [Configuratore](../../uix/index.html#configuratore) raccoglie
+i configuratori disponibili e le anteprime con la rispettiva documentazione.
 I collegamenti alla documentazione aprono i file Markdown: a seconda del browser
 e dell'ambiente possono mostrare il testo sorgente o scaricare il file, anziché
 renderizzarlo. La vista Markdown di GitHub renderizza le formule; in locale usare

@@ -200,8 +200,9 @@ delle famiglie in [`docs/experiments/`](./docs/experiments/).
 
 La directory [`uix/`](./uix/) contiene configuratori HTML per generare comandi
 CLI. Le pagine sono statiche, apribili direttamente da filesystem senza server.
-Il catalogo [`uix/index.html`](./uix/index.html) elenca i configuratori
-disponibili.
+La home [`uix/index.html`](./uix/index.html) mostra lo schema operativo di
+QReduce. La scheda [Configuratore](./uix/index.html#configuratore) elenca i
+configuratori disponibili.
 
 I configuratori offrono informazioni sui parametri e
 comandi preferiti salvati nel browser, con import/export JSON. Non verificano
