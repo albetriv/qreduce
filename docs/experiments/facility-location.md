@@ -73,13 +73,17 @@ poetry run python -m qreduce.experiments.facility_location.run --help
 | `--seed` | Intero, predefinito `7`; seed passato alle opzioni MIS e al solver classico. |
 | `--ibm-shots` | Numero intero di shot IBM Aer da `1` a `100000` inclusi; default `100`. Ammesso solo con `ibm_local_simulator`. |
 | `--ibm-seed` | Seed IBM Aer, intero tra `0` e `4294967295`; default il valore di `--seed`. Ammesso solo con `ibm_local_simulator`. |
-| `--budget` | Secondi, numero finito non negativo; predefinito effettivo `60.0`. Budget complessivo condiviso tra round e recovery; `0` elimina il limite globale. |
-| `--classical-time-limit-seconds` | Secondi, numero finito non negativo; predefinito effettivo `60.0`. Limite per ciascuna invocazione del solver classico; `0` elimina il limite per solve, ma resta applicabile il budget globale. |
+| `--max-end-to-end-runtime-seconds` | Secondi, numero finito non negativo; predefinito effettivo `60.0`. Limite temporale complessivo condiviso tra round e recovery; `0` elimina il limite globale. |
+| `--classical-time-limit-seconds` | Secondi, numero finito non negativo; predefinito effettivo `60.0`. Limite per ciascuna invocazione del solver classico; `0` elimina il limite per solve, ma resta applicabile il limite temporale globale. |
 | `--cap` | Intero, massimo numero di sedi nel dominio candidato; se omesso è il numero di sedi dell'istanza. Deve essere almeno `1`; un valore inferiore al numero di sedi protette può impedire la riduzione. |
 | `--protect-all` | Flag, disattivato per default: protegge tutte le sedi dall'esclusione, senza imporne l'apertura. |
 | `--recovery-attempts` | Intero non negativo, predefinito `0`: massimo numero di tentativi con dominio più ampio quando il dominio è troppo piccolo o il residuo è inammissibile. Un valore positivo richiede `--rounds` almeno `1`. |
 | `--min-reduction-ratio` | Numero finito in `[0, 1]`, predefinito `0.1`: soglia minima della frazione di riduzione. |
 | `--model-export` | Flag, disattivato per default: richiede l'esportazione del modello classico residuo. |
+
+CLI, API Python e report del benchmark usano esclusivamente
+`max_end_to_end_runtime_seconds` (con prefisso `--` e trattini nella CLI).
+I nomi precedenti non sono supportati; i dati storici non vengono modificati.
 
 ### 4.3 Policy del grafo
 
@@ -102,7 +106,7 @@ simulatore locale, vedere [IBM Aer negli esperimenti](README.md#ibm-aer-negli-es
 Con `--rounds` maggiore di zero, i backend Pasqal indicati non sono utilizzabili
 tramite questa CLI: il runner passa sempre un seed MIS intero, non supportato
 per il loro campionamento. Impostare `--seed 0` non lo rimuove.
-Inoltre `pasqal_local` non supporta un budget globale positivo; `--budget 0`
+Inoltre `pasqal_local` non supporta un limite temporale globale positivo; `--max-end-to-end-runtime-seconds 0`
 risolve solo questa limitazione, non quella del seed.
 Con `--rounds 0` il solver MIS non viene usato.
 

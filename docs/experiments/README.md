@@ -28,7 +28,7 @@ esperimenti end-to-end.
 simulatore locale, non IBM cloud o QPU. È una euristica QAOA variazionale con
 COBYLA, limitata a grafi da 1 a 20 variabili, senza garanzia di ottimalità.
 Non supporta deadline di compilazione o esecuzione: un limite MIS positivo
-è incompatibile e un budget globale non interrompe il simulatore. La baseline
+è incompatibile e un limite temporale globale non interrompe il simulatore. La baseline
 senza round non usa il solver MIS.
 
 In Aer, `--ibm-shots` accetta interi da 1 a 100000 inclusi (default 100).
@@ -51,7 +51,7 @@ IBM. Questo comando può inviare lavoro a hardware reale: verifica quota e costi
 È un esempio operativo, non un'istruzione a eseguire ora una prova hardware;
 il nuovo percorso variazionale è implementato e validato offline con test
 mirati IBM e documentazione. La prova hardware resta pendente e richiede un
-budget esplicito; non si dichiara superata l'intera suite.
+limiti espliciti per job, shot e tempo; non si dichiara superata l'intera suite.
 
 ```bash
 poetry run python -m qreduce.experiments.portfolio_mv \
@@ -176,7 +176,7 @@ vengono sovrascritte.
 
 Il notebook `notebooks/experiments/portfolio_mv/003_mwis_qpu.ipynb` visualizza
 la run salvata `ptf_12_reduce_qpu` senza contattare IBM o inviare job.
-Mostra budget e stato dell'ottimizzatore, tabella dei job, andamento del costo
+Mostra limite di valutazioni e stato dell'ottimizzatore, tabella dei job, andamento del costo
 QUBO con campionamento finale separato, grafo, campioni e allocazioni.
 Il confronto con una baseline è opzionale (`BASELINE_RUN_ID = None` di default)
 e richiede lo stesso problema originale. La diagnostica exact è classica e
@@ -272,6 +272,14 @@ formato inline/multilinea e comando. Carica ripristina la configurazione e
 rigenera il comando con validazione, riepilogo e formule correnti: non esegue
 comandi. Nessun preferito e caricato automaticamente; Ripristina default non
 cancella l'archivio.
+
+Il campo JSON `command` è uno snapshot storico, informativo e non autorevole:
+importazione ed esportazione lo conservano anche se differisce dai campi o usa
+opzioni obsolete. Carica non lo esegue né lo usa per ricostruire i campi: genera
+invece l'anteprima dalle impostazioni salvate con le regole correnti. Per
+aggiornare lo snapshot occorre salvare nuovamente il preferito. La validazione
+dell'archivio controlla che `command` sia una stringa, non la sua equivalenza
+con i campi; non considerarlo un comando verificato o sicuro da eseguire.
 
 Il nome segue le modifiche all'ID del run finché non è personalizzato.
 Svuotandolo, la proposta automatica riprende alla successiva modifica dell'ID.

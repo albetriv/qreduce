@@ -185,15 +185,15 @@
             </div>
 
             <div class="card" style="margin-top:20px">
-              <h3>Budget e configurazione</h3>
+              <h3>Limiti di esecuzione e configurazione</h3>
               <div class="form-grid three">
-                <!-- PARAM_DESC: Budget end-to-end in secondi per l'intera esecuzione, inclusi tutti i round di riduzione e il solve classico. Se superato, l'esecuzione termina con timeout. Un valore di 0 significa nessun limite globale. Default: 60 secondi. -->
+                <!-- PARAM_DESC: Tempo massimo pipeline in secondi per l'intera esecuzione, inclusi tutti i round di riduzione e il solve classico. Se superato, l'esecuzione termina con timeout. Un valore di 0 significa nessun limite globale. Default: 60 secondi. -->
                 <div class="field">
-                  <label for="budget">Budget end-to-end (s) <span class="param">--budget</span></label>
-                  <input id="budget" type="number" min="0" step="1" placeholder="Default: 60 (0 = illimitato)">
+                  <label for="maxEndToEndRuntime">Tempo massimo pipeline (s) <span class="param">--max-end-to-end-runtime-seconds</span></label>
+                  <input id="maxEndToEndRuntime" type="number" min="0" step="1" placeholder="Default: 60 (0 = illimitato)">
                   <p class="help">0 = nessun limite globale</p>
                 </div>
-                <!-- PARAM_DESC: Timeout massimo per ogni invocazione del solver classico. Il limite si riavvia ad ogni solve; non è cumulativo tra round o recovery. Un valore di 0 significa nessun limite per solve (il solver gira fino a completamento o esaurimento del budget end-to-end). Default: 60 secondi. -->
+                <!-- PARAM_DESC: Timeout massimo per ogni invocazione del solver classico. Il limite si riavvia ad ogni solve; non è cumulativo tra round o recovery. Un valore di 0 significa nessun limite per solve (il solver gira fino a completamento o esaurimento del limite temporale globale). Default: 60 secondi. -->
                 <div class="field">
                   <label for="classicalTimeLimit">Timeout classico (s) <span class="param">--classical-time-limit-seconds</span></label>
                   <input id="classicalTimeLimit" type="number" min="0" step="1" placeholder="Default: 60 (0 = illimitato)">
@@ -330,7 +330,7 @@
           <li><span>Istanza</span><strong id="summaryInstance">cap41.txt</strong></li>
           <li><span>Riduzione</span><strong id="summaryReduction">0 rounds</strong></li>
           <li><span>Backend classico</span><strong id="summarySolver">scip</strong></li>
-          <li><span>Budget</span><strong id="summaryBudget">60 s</strong></li>
+          <li><span>Tempo massimo pipeline</span><strong id="summaryRuntime">60 s</strong></li>
         </ul>
 
         <div class="format-selector">

@@ -91,7 +91,7 @@ def test_execution_request_serialization_redacts_sensitive_provider_parameters()
         node_order=("a",),
         random_seed=7,
         requested_solution_count=1,
-        residual_time_budget_seconds=1.0,
+        remaining_time_seconds=1.0,
         execution_parameters={"api_token": "secret"},
     )
 
@@ -119,10 +119,10 @@ def test_capability_serialization_retains_the_required_credentials_flag() -> Non
     assert capabilities.to_dict()["required_credentials"] is True
 
 
-# Tests for unlimited budget support (budget=0 semantics)
+# Tests for unlimited time_limit support (time_limit=0 semantics)
 
-def test_mis_backend_request_accepts_zero_budget() -> None:
-    """MISBackendRequest accepts 0 as unlimited budget."""
+def test_mis_backend_request_accepts_zero_time_limit() -> None:
+    """MISBackendRequest accepts 0 as unlimited time_limit."""
     request = MISBackendRequest(
         run_id="run-001",
         round_index=0,
@@ -130,14 +130,14 @@ def test_mis_backend_request_accepts_zero_budget() -> None:
         node_order=("a",),
         random_seed=7,
         requested_solution_count=1,
-        residual_time_budget_seconds=0.0,  # 0 = unlimited
+        remaining_time_seconds=0.0,  # 0 = unlimited
     )
 
-    assert request.residual_time_budget_seconds == 0.0
+    assert request.remaining_time_seconds == 0.0
 
 
-def test_mis_backend_request_rejects_negative_budget() -> None:
-    """MISBackendRequest rejects negative budget values."""
+def test_mis_backend_request_rejects_negative_time_limit() -> None:
+    """MISBackendRequest rejects negative time_limit values."""
     from qreduce.mwis.validation import MWISValidationError
 
     with pytest.raises(MWISValidationError, match="Timeout must be"):
@@ -148,12 +148,12 @@ def test_mis_backend_request_rejects_negative_budget() -> None:
             node_order=("a",),
             random_seed=7,
             requested_solution_count=1,
-            residual_time_budget_seconds=-1.0,
+            remaining_time_seconds=-1.0,
         )
 
 
-def test_mis_backend_request_rejects_nan_budget() -> None:
-    """MISBackendRequest rejects NaN budget values."""
+def test_mis_backend_request_rejects_nan_time_limit() -> None:
+    """MISBackendRequest rejects NaN time_limit values."""
     from qreduce.mwis.validation import MWISValidationError
 
     with pytest.raises(MWISValidationError, match="Timeout must be"):
@@ -164,12 +164,12 @@ def test_mis_backend_request_rejects_nan_budget() -> None:
             node_order=("a",),
             random_seed=7,
             requested_solution_count=1,
-            residual_time_budget_seconds=float("nan"),
+            remaining_time_seconds=float("nan"),
         )
 
 
-def test_mis_backend_request_rejects_infinity_budget() -> None:
-    """MISBackendRequest rejects infinite budget values."""
+def test_mis_backend_request_rejects_infinity_time_limit() -> None:
+    """MISBackendRequest rejects infinite time_limit values."""
     from qreduce.mwis.validation import MWISValidationError
 
     with pytest.raises(MWISValidationError, match="Timeout must be"):
@@ -180,5 +180,5 @@ def test_mis_backend_request_rejects_infinity_budget() -> None:
             node_order=("a",),
             random_seed=7,
             requested_solution_count=1,
-            residual_time_budget_seconds=float("inf"),
+            remaining_time_seconds=float("inf"),
         )

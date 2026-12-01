@@ -43,8 +43,8 @@ test('real portfolio fixtures and inversion', {skip: !localOutputs}, async () =>
   const a = await load('ptf_100_classic'), b = await load('ptf_100_dwave');
   const report = compareRuns(a, b);
   assert.equal(report.sameInstance, true);
-  assert.deepEqual(report.dashboard.thermometer.budgets, {
-    solver: {baseline: {state: 'numeric', seconds: a.timings.budget}, comparison: {state: 'unlimited', seconds: null}},
+  assert.deepEqual(report.dashboard.thermometer.timeLimits, {
+    solver: {baseline: {state: 'numeric', seconds: a.timings.timeLimit}, comparison: {state: 'unlimited', seconds: null}},
     pipeline: {baseline: {state: 'numeric', seconds: 60}, comparison: {state: 'unlimited', seconds: null}}
   });
   assert.equal(a.reduction.state, 'not_applicable');
@@ -230,21 +230,21 @@ test('dashboard round denominators distinguish recorded reasons and missing evid
   assert.equal(round.excluded, 0); assert.deepEqual(round.reasons, []);
 });
 
-test('dashboard budget states preserve source semantics and inversion', async () => {
+test('dashboard timeLimit states preserve source semantics and inversion', async () => {
   const a = adaptPortfolio(await importRun(synthetic(true)));
   const b = adaptPortfolio(await importRun(synthetic()));
-  a.timings.budget = 0;
-  b.timings.budget = 'unlimited';
+  a.timings.timeLimit = 0;
+  b.timings.timeLimit = 'unlimited';
   a.config.reduction = {max_end_to_end_runtime_seconds: 0};
   b.config.reduction = {max_end_to_end_runtime_seconds: 12};
-  const budgets = compareRuns(a, b).dashboard.thermometer.budgets;
-  assert.deepEqual(budgets.solver, {baseline: {state: 'numeric', seconds: 0}, comparison: {state: 'unlimited', seconds: null}});
-  assert.deepEqual(budgets.pipeline, {baseline: {state: 'unlimited', seconds: null}, comparison: {state: 'numeric', seconds: 12}});
-  assert.deepEqual(compareRuns(b, a).dashboard.thermometer.budgets.solver.baseline, budgets.solver.comparison);
-  a.timings.budget = null; b.timings.budget = -1;
+  const timeLimits = compareRuns(a, b).dashboard.thermometer.timeLimits;
+  assert.deepEqual(timeLimits.solver, {baseline: {state: 'numeric', seconds: 0}, comparison: {state: 'unlimited', seconds: null}});
+  assert.deepEqual(timeLimits.pipeline, {baseline: {state: 'unlimited', seconds: null}, comparison: {state: 'numeric', seconds: 12}});
+  assert.deepEqual(compareRuns(b, a).dashboard.thermometer.timeLimits.solver.baseline, timeLimits.solver.comparison);
+  a.timings.timeLimit = null; b.timings.timeLimit = -1;
   delete a.config.reduction.max_end_to_end_runtime_seconds;
   b.config.reduction.max_end_to_end_runtime_seconds = '60';
-  const missing = compareRuns(a, b).dashboard.thermometer.budgets;
+  const missing = compareRuns(a, b).dashboard.thermometer.timeLimits;
   for (const pair of Object.values(missing)) for (const item of Object.values(pair)) {
     assert.deepEqual(item, {state: 'unrecorded', seconds: null});
   }

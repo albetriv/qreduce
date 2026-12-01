@@ -75,17 +75,17 @@ class CompileMustNotRunBackend:
 
 
 class RecordingTimeoutBackend(LocalGreedyMISBackend):
-    """Use the concrete local backend while retaining phase budgets for assertions."""
+    """Use the concrete local backend while retaining phase time limits for assertions."""
 
-    compile_budget_seconds: float | None = None
-    execution_budget_seconds: float | None = None
+    compile_remaining_time_seconds: float | None = None
+    execution_remaining_time_seconds: float | None = None
 
     def compile(self, problem: object, request: object) -> object:
-        type(self).compile_budget_seconds = request.residual_time_budget_seconds
+        type(self).compile_remaining_time_seconds = request.remaining_time_seconds
         return super().compile(problem, request)
 
     def solve(self, compiled_job: object, request: object) -> object:
-        type(self).execution_budget_seconds = request.residual_time_budget_seconds
+        type(self).execution_remaining_time_seconds = request.remaining_time_seconds
         return super().solve(compiled_job, request)
 
 
@@ -136,9 +136,9 @@ def test_capability_mismatch_stops_pipeline_before_backend_compilation() -> None
 
 
 def test_pipeline_clamps_each_mis_phase_to_its_configured_timeout() -> None:
-    """Compilation and execution receive their phase limit, never the larger run budget."""
-    RecordingTimeoutBackend.compile_budget_seconds = None
-    RecordingTimeoutBackend.execution_budget_seconds = None
+    """Compilation and execution receive their phase limit, never the larger run time_limit."""
+    RecordingTimeoutBackend.compile_remaining_time_seconds = None
+    RecordingTimeoutBackend.execution_remaining_time_seconds = None
     registry = MISSolverRegistry(include_builtins=False)
     registry.register("recording_timeout", RecordingTimeoutBackend)
     config = ResolvedRunConfig(
@@ -176,8 +176,8 @@ def test_pipeline_clamps_each_mis_phase_to_its_configured_timeout() -> None:
 
     run_pipeline(object(), GraphOnlyAdapter(), config, mis_solver_registry=registry)
 
-    assert RecordingTimeoutBackend.compile_budget_seconds == 0.5
-    assert RecordingTimeoutBackend.execution_budget_seconds == 0.25
+    assert RecordingTimeoutBackend.compile_remaining_time_seconds == 0.5
+    assert RecordingTimeoutBackend.execution_remaining_time_seconds == 0.25
 
 
 def test_capability_gate_accepts_zero_timeout_on_backend_without_timeout_support() -> None:
@@ -197,7 +197,7 @@ def test_capability_gate_accepts_zero_timeout_on_backend_without_timeout_support
     # Test with 0 (unlimited) - should pass capability gate
     config_zero = ResolvedRunConfig(
         schema_version="1.0",
-        reduction=ReductionPolicy(1, 0, 1, 1, 0.0, 0, 0.0),  # budget=0 (unlimited)
+        reduction=ReductionPolicy(1, 0, 1, 1, 0.0, 0, 0.0),  # time_limit=0 (unlimited)
         lambda_edge=2.0,
         lambda_edge_policy=LambdaEdgePolicy("test", "1", 2.0),
         allow_noncertifying_penalty=False,

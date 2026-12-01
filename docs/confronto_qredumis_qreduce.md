@@ -26,7 +26,7 @@ Questi risultati riguardano il MIS sulle istanze studiate. Non misurano la quali
 
 **Domanda:** se il solver gestisce al massimo 100 titoli, si possono escludere 99.900 candidati (il 99,9% dell'universo) conservando un portafoglio ottimo, o almeno uno sufficientemente buono?
 
-Il paper non esclude che una riduzione così forte sia possibile su certe istanze, ma non garantisce di raggiungere una dimensione residua prefissata. Le riduzioni esatte si applicano quando la struttura del grafo lo permette, non in funzione del budget del solver. Sul Nikkei si passa da 225 titoli a un primo kernel di 78 nodi (Tabella I); sui grafi 3-regolari considerati in un altro esperimento la prima riduzione non elimina alcun nodo. I 78 nodi del Nikkei sono quindi un risultato osservato, non un obiettivo garantito.
+Il paper non esclude che una riduzione così forte sia possibile su certe istanze, ma non garantisce di raggiungere una dimensione residua prefissata. Le riduzioni esatte si applicano quando la struttura del grafo lo permette, non in funzione del limite temporale del solver. Sul Nikkei si passa da 225 titoli a un primo kernel di 78 nodi (Tabella I); sui grafi 3-regolari considerati in un altro esperimento la prima riduzione non elimina alcun nodo. I 78 nodi del Nikkei sono quindi un risultato osservato, non un obiettivo garantito.
 
 ### Due significati di «restano 100»
 
@@ -41,7 +41,7 @@ Per QReduce la domanda sperimentale è quindi: **dato un limite di 100 candidati
 
 ## Ipotesi da verificare in QReduce
 
-Usare la frequenza di inclusione di un titolo nei campioni come segnale per **mantenerlo selezionabile**, non per imporne l'acquisto. Per verificare se il segnale è utile, confrontare questa politica con quella attuale sulle stesse istanze, a parità di budget e di riduzione effettiva delle variabili libere. Per entrambe, registrare gli eventuali casi non ammissibili e confrontare l'obiettivo delle soluzioni ammissibili con la stessa baseline senza riduzione. Si tratta di una proposta sperimentale, non di un beneficio dimostrato.
+Usare la frequenza di inclusione di un titolo nei campioni come segnale per **mantenerlo selezionabile**, non per imporne l'acquisto. Per verificare se il segnale è utile, confrontare questa politica con quella attuale sulle stesse istanze, a parità di limiti di esecuzione e di riduzione effettiva delle variabili libere. Per entrambe, registrare gli eventuali casi non ammissibili e confrontare l'obiettivo delle soluzioni ammissibili con la stessa baseline senza riduzione. Si tratta di una proposta sperimentale, non di un beneficio dimostrato.
 
 ## Fonti
 

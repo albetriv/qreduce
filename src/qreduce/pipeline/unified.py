@@ -402,19 +402,19 @@ def _run_classical_only(
             final_retained_item_ids=original_item_ids,
         )
 
-    # Check time budget
+    # Check time limit
     reduction = config.reduction
-    configured_budget = reduction.max_end_to_end_runtime_seconds
-    remaining = configured_budget - (perf_counter() - started_at) if configured_budget > 0 else 0.0
+    configured_time_limit = reduction.max_end_to_end_runtime_seconds
+    remaining = configured_time_limit - (perf_counter() - started_at) if configured_time_limit > 0 else 0.0
     timeout = effective_timeout(
         config.classical_solve.time_limit_seconds,
         remaining,
-        configured_budget,
+        configured_time_limit,
     )
     if not timeout.validation.is_valid:
         return _failed_pipeline(
-            config, PipelineStage.CLASSICAL, TerminalReason.END_TO_END_TIME_BUDGET_EXHAUSTED,
-            "Time budget exhausted before classical solve", started_at, input_hash=input_hash,
+            config, PipelineStage.CLASSICAL, TerminalReason.END_TO_END_TIME_LIMIT_EXHAUSTED,
+            "Time limit exhausted before classical solve", started_at, input_hash=input_hash,
             original_variable_counts=original_counts,
             residual_variable_counts=residual_counts,
             cumulative_fixing_manifest=cumulative_manifest,
@@ -447,7 +447,7 @@ def _run_classical_only(
                         _model_export_write_path or config.classical_solve.model_export_path
                     ),
                     requested_solver_id=config.classical_solve.classical_solver_id,
-                    configured_end_to_end_budget_seconds=configured_budget,
+                    configured_end_to_end_runtime_seconds=configured_time_limit,
                 ),
                 staging_path=_model_export_write_path,
                 logical_path=config.classical_solve.model_export_path,

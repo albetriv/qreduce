@@ -64,7 +64,7 @@ poetry run python -m qreduce.experiments.portfolio_mv --help
 | `--min-selected-assets` | Minimo di selezioni, intero tra 0 e il numero di asset; default assente. |
 | `--max-selected-assets` | Massimo di selezioni, intero tra 1 e il numero di asset; default assente e non inferiore al minimo, se presente. |
 
-I limiti e la cardinalità devono anche permettere di soddisfare il budget. Il numero di asset nel dominio candidato non coincide necessariamente con la cardinalità finale.
+I limiti e la cardinalità devono anche permettere di soddisfare il budget di investimento. Il numero di asset nel dominio candidato non coincide necessariamente con la cardinalità finale.
 
 ### 4.3 Grafo di riduzione
 
@@ -88,13 +88,13 @@ simulatore locale, vedere [IBM Aer negli esperimenti](README.md#ibm-aer-negli-es
 |---|---|
 | `--mis-solver-id` | Solver MIS: `local_greedy` (default), `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`, `ibm_local_simulator`, `ibm_cloud_qpu`. |
 | `--classical-solver-id` | Solver classico: `scip` (default) o `cplex`. |
-| `--classical-time-limit-seconds` | Limite per singola risoluzione classica, reale finito non negativo; default 60.0 secondi, 0 senza limite per singola risoluzione. Resta applicabile il budget complessivo. |
+| `--classical-time-limit-seconds` | Limite per singola risoluzione classica, reale finito non negativo; default 60.0 secondi, 0 senza limite per singola risoluzione. Resta applicabile il limite temporale complessivo. |
 | `--ibm-shots` | Numero intero da `1` a `100000` inclusi; default `100` per Aer, `1024` per QPU. Shot per ogni valutazione e, separatamente, per il campionamento finale. Il dispositivo può imporre limiti inferiori. |
 | `--ibm-seed` | Seed IBM Aer, intero tra `0` e `4294967295`; default `17`. Ammesso solo con `ibm_local_simulator`. |
 | `--ibm-qaoa-reps` | Numero intero positivo di livelli QAOA; default `2`. Per `ibm_local_simulator` e `ibm_cloud_qpu`. |
 | `--ibm-qaoa-maxiter` | Limite intero positivo di valutazioni COBYLA. Default `100` per Aer; obbligatorio esplicitamente per `ibm_cloud_qpu`, senza default QPU. |
 | `--ibm-device` | Nome esplicito del dispositivo IBM Runtime; obbligatorio e ammesso solo con `ibm_cloud_qpu`. |
-| `--ibm-wait-timeout-seconds` | Budget locale IBM QPU finito e non negativo; default `60`. `0` rimuove il limite MIS, ma non un eventuale budget end-to-end. |
+| `--ibm-wait-timeout-seconds` | Timeout locale IBM QPU finito e non negativo; default `60`. `0` rimuove il limite MIS, ma non un eventuale limite temporale end-to-end. |
 | `--pasqal-shots` | Numero intero positivo di shot, solo per solver Pasqal; default 100 per locale ed emulatore cloud. |
 | `--pasqal-emulator-service` | Servizio cloud: `emu_free`; obbligatorio esplicitamente e ammesso solo con `pasqal_cloud_emulator`, che richiede riduzione attiva. |
 | `--mis-num-reads` | Numero intero positivo di letture, opzionale e solo per `dwave_simulated_annealing`; se omesso si usa il default del backend. |
@@ -134,9 +134,9 @@ total_shots_per_round <= shots * (maxiter + 1)
 Sono limiti superiori, non un numero garantito di invii. Il nuovo ciclo
 variazionale è implementato e validato offline con test mirati IBM e
 documentazione. La prova hardware variazionale resta da eseguire, previa
-approvazione di un budget esplicito; non si dichiara superata l'intera suite.
+approvazione di limiti espliciti per job, shot e tempo; non si dichiara superata l'intera suite.
 
-Alla scadenza del budget locale, il job remoto non viene annullato. Il journal
+Alla scadenza del timeout locale, il job remoto non viene annullato. Il journal
 `<output-root>/.ibm-qpu-jobs/<run-id>.sqlite3` è separato dagli artefatti del run
 e può sopravvivere anche se la loro pubblicazione fallisce. Conserva il file e
 il relativo file `.lock`. Con la stessa istanza IBM, `recover-ibm` legge il
@@ -183,7 +183,7 @@ vedere il [README](../../README.md#ibm-aer-e-ibm-runtime-su-qpu).
 | `--num-source-mis-candidates` | Numero di candidati MIS sorgente, intero almeno 1; default 1. |
 | `--min-reduction-ratio` | Rapporto minimo di riduzione, reale finito tra 0 e 1; default 0.1. |
 | `--target-binary-variables` | Obiettivo sul numero di variabili binarie, intero non negativo; default 3. |
-| `--max-end-to-end-runtime-seconds` | Budget complessivo condiviso, reale finito non negativo; default 60.0 secondi, 0 senza limite complessivo. |
+| `--max-end-to-end-runtime-seconds` | Limite temporale complessivo condiviso, reale finito non negativo; default 60.0 secondi, 0 senza limite complessivo. |
 | `--recovery-policy-on-domain-too-small` | Politica per dominio troppo piccolo: `fail` (default) o `retry_with_larger_domain`. |
 | `--recovery-policy-on-infeasible` | Politica per problema non fattibile: `fail` (default) o `retry_with_larger_domain`. |
 | `--max-recovery-attempts` | Numero massimo di tentativi, intero non negativo; default 0. Se positivo richiede almeno una politica diversa da `fail`. |

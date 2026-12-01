@@ -90,7 +90,7 @@ La fase 1 a parametri fissi è già riuscita su hardware reale: run
 portafoglio sono rispettivamente `-0.12650455010750242` e
 `-0.11897876290435219`. Il nuovo ciclo variazionale è implementato e validato
 offline con test mirati IBM e documentazione; non è ancora stato eseguito su
-hardware e richiede un budget esplicito prima della prova. Questo non implica
+hardware e richiede limiti espliciti per job, shot e tempo prima della prova. Questo non implica
 che l'intera suite sia verde: ulteriori test sono in corso e cinque failure
 di baseline sono confermate anche su HEAD.
 

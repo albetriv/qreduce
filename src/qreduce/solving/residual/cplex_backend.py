@@ -37,11 +37,11 @@ class CplexClassicalBackend:
                 TerminalReason.UNSUPPORTED_PROBLEM_STRUCTURE,
                 f"CplexClassicalBackend cannot execute requested solver '{request.requested_solver_id}'.",
             )
-        # Check if budget is exhausted (but not if running unlimited)
-        if request.is_budget_exhausted:
+        # Check if time limit is exhausted (but not if running unlimited)
+        if request.is_time_limit_exhausted:
             return ClassicalSolveResult(
                 classical_solver_status=ClassicalSolverStatus.NOT_RUN,
-                terminal_reason=TerminalReason.END_TO_END_TIME_BUDGET_EXHAUSTED,
+                terminal_reason=TerminalReason.END_TO_END_TIME_LIMIT_EXHAUSTED,
                 solver_claimed_feasible=False,
                 objective_value=None,
                 best_bound=None,
@@ -49,8 +49,8 @@ class CplexClassicalBackend:
                 is_optimal=False,
                 is_time_limited=False,
                 runtime_seconds=0.0,
-                remaining_time_budget_at_start_seconds=request.remaining_end_to_end_seconds,
-                diagnostic_message="The end-to-end time budget has been exhausted.",
+                remaining_time_at_start_seconds=request.remaining_end_to_end_seconds,
+                diagnostic_message="The end-to-end time limit has been exhausted.",
                 requested_solver_id=request.requested_solver_id,
             )
         if not isinstance(reduced_problem, ClassicalModelProvider):
@@ -64,7 +64,7 @@ class CplexClassicalBackend:
                 is_optimal=False,
                 is_time_limited=False,
                 runtime_seconds=0.0,
-                remaining_time_budget_at_start_seconds=request.remaining_end_to_end_seconds,
+                remaining_time_at_start_seconds=request.remaining_end_to_end_seconds,
                 diagnostic_message="CplexClassicalBackend requires a ClassicalModelProvider residual problem.",
                 requested_solver_id=request.requested_solver_id,
             )
@@ -81,7 +81,7 @@ class CplexClassicalBackend:
                 is_optimal=False,
                 is_time_limited=False,
                 runtime_seconds=0.0,
-                remaining_time_budget_at_start_seconds=request.remaining_end_to_end_seconds,
+                remaining_time_at_start_seconds=request.remaining_end_to_end_seconds,
                 diagnostic_message="The optional CPLEX Python binding is not importable.",
                 requested_solver_id=request.requested_solver_id,
             )
@@ -117,7 +117,7 @@ class CplexClassicalBackend:
                 is_optimal=False,
                 is_time_limited=False,
                 runtime_seconds=perf_counter() - started_at,
-                remaining_time_budget_at_start_seconds=request.remaining_end_to_end_seconds,
+                remaining_time_at_start_seconds=request.remaining_end_to_end_seconds,
                 diagnostic_message=f"CPLEX solve failed: {type(error).__name__}: {error}",
                 requested_solver_id=request.requested_solver_id,
             )
@@ -196,7 +196,7 @@ def _result_from_model(
         constraint_count=model.linear_constraints.get_num(),
         effective_solver_parameters=effective_parameters,
         model_export_path=request.model_export_path if request.model_export_enabled else None,
-        remaining_time_budget_at_start_seconds=request.remaining_end_to_end_seconds,
+        remaining_time_at_start_seconds=request.remaining_end_to_end_seconds,
         diagnostic_message=None if normalized_status is not ClassicalSolverStatus.FAILED else f"CPLEX status: {status_text}",
         requested_solver_id=request.requested_solver_id,
         effective_solver_id="cplex",
@@ -219,7 +219,7 @@ def _failure_result(
         is_optimal=False,
         is_time_limited=False,
         runtime_seconds=0.0,
-        remaining_time_budget_at_start_seconds=request.remaining_end_to_end_seconds,
+        remaining_time_at_start_seconds=request.remaining_end_to_end_seconds,
         diagnostic_message=diagnostic_message,
         requested_solver_id=request.requested_solver_id,
     )

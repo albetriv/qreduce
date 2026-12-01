@@ -211,7 +211,7 @@ class QPUJournal:
             os.close(fd)
         timeout = self.timeout
         if deadline is not None:
-            # SQLite truncates this to milliseconds. Round the deadline budget
+            # SQLite truncates this to milliseconds. Round the remaining time until the deadline
             # up so a deadline-limited lock timeout is not reported early.
             remaining = max(0.0, deadline - monotonic())
             if remaining < timeout:

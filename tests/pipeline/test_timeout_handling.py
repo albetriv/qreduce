@@ -1,10 +1,10 @@
-"""Tests for timeout and budget handling in the pipeline.
+"""Tests for timeout and time_limit handling in the pipeline.
 
 These tests verify:
-1. Single-pass with timeout > budget residual: backend receives the minimum
-2. Single-pass with timeout=0 and finite budget: backend receives remaining budget
-3. Single-pass and multi-round with budget=0: execution proceeds without limit
-4. Budget shared between rounds without restart
+1. Single-pass with timeout > time_limit residual: backend receives the minimum
+2. Single-pass with timeout=0 and finite time_limit: backend receives remaining time_limit
+3. Single-pass and multi-round with time_limit=0: execution proceeds without limit
+4. Time limit shared between rounds without restart
 5. Backend SCIP/CPLEX unlimited: time limit not set
 """
 
@@ -138,7 +138,7 @@ def test_single_pass_timeout_without_samples_preserves_cause_and_metadata(
         mis_solver_registry=registry, classical_solver_registry=classical_registry,
     )
 
-    expected = reason or TerminalReason.MIS_EXECUTION_TIME_BUDGET_EXHAUSTED
+    expected = reason or TerminalReason.MIS_EXECUTION_TIME_LIMIT_EXHAUSTED
     assert result.run_result.terminal_reason == expected
     assert result.run_result.stage == PipelineStage.MIS
     assert result.run_result.diagnostic_message == "provider deadline"
@@ -180,13 +180,13 @@ def test_single_pass_timeout_with_samples_and_completed_empty_keep_existing_beha
         assert result.round_results[0].mis_execution_result.samples
 
 
-def test_single_pass_timeout_clamped_to_remaining_budget(portfolio_problem: PortfolioProblem) -> None:
-    """When timeout > remaining budget, the backend receives the remaining budget."""
+def test_single_pass_timeout_clamped_to_remaining_time_limit(portfolio_problem: PortfolioProblem) -> None:
+    """When timeout > remaining time_limit, the backend receives the remaining time_limit."""
     backend = RecordingBackend()
     registry = ClassicalSolverRegistry(include_builtins=False)
     registry.register("test_backend", lambda: backend)
 
-    # Timeout is 60s, but budget is only 5s
+    # Timeout is 60s, but time_limit is only 5s
     config = make_config(time_limit_seconds=60.0, max_end_to_end_runtime_seconds=5.0)
 
     run_pipeline(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
@@ -195,20 +195,20 @@ def test_single_pass_timeout_clamped_to_remaining_budget(portfolio_problem: Port
     assert len(backend.requests) >= 1, "Backend should have been invoked"
     request = backend.requests[0]
 
-    # The effective limit should be clamped to the budget (approximately, accounting for elapsed time)
+    # The effective limit should be clamped to the time_limit (approximately, accounting for elapsed time)
     effective = request.effective_time_limit_seconds
     assert effective is not None, "effective_time_limit_seconds should not be None"
-    assert effective <= 5.0, f"Effective timeout {effective} should be <= budget 5.0"
-    assert request.configured_end_to_end_budget_seconds == 5.0
+    assert effective <= 5.0, f"Effective timeout {effective} should be <= time_limit 5.0"
+    assert request.configured_end_to_end_runtime_seconds == 5.0
 
 
-def test_single_pass_unlimited_timeout_uses_remaining_budget(portfolio_problem: PortfolioProblem) -> None:
-    """When timeout=0 (unlimited) and budget is finite, backend receives remaining budget."""
+def test_single_pass_unlimited_timeout_uses_remaining_time_limit(portfolio_problem: PortfolioProblem) -> None:
+    """When timeout=0 (unlimited) and time_limit is finite, backend receives remaining time_limit."""
     backend = RecordingBackend()
     registry = ClassicalSolverRegistry(include_builtins=False)
     registry.register("test_backend", lambda: backend)
 
-    # Timeout is unlimited (0), budget is 30s
+    # Timeout is unlimited (0), time_limit is 30s
     config = make_config(time_limit_seconds=0.0, max_end_to_end_runtime_seconds=30.0)
 
     run_pipeline(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
@@ -216,17 +216,17 @@ def test_single_pass_unlimited_timeout_uses_remaining_budget(portfolio_problem: 
     assert len(backend.requests) >= 1, "Backend should have been invoked"
     request = backend.requests[0]
 
-    # With unlimited timeout, the effective limit comes from the remaining budget
+    # With unlimited timeout, the effective limit comes from the remaining time_limit
     effective = request.effective_time_limit_seconds
-    assert effective is not None, "Should have effective limit from budget"
-    assert effective > 0, "Has a positive limit from budget"
-    assert effective <= 30.0, "At most the configured budget"
+    assert effective is not None, "Should have effective limit from time_limit"
+    assert effective > 0, "Has a positive limit from time_limit"
+    assert effective <= 30.0, "At most the configured time_limit"
     assert request.time_limit_seconds == 0.0, "Original request was unlimited"
-    assert request.configured_end_to_end_budget_seconds == 30.0
+    assert request.configured_end_to_end_runtime_seconds == 30.0
 
 
-def test_single_pass_unlimited_budget_completes_without_limit(portfolio_problem: PortfolioProblem) -> None:
-    """When budget=0 (unlimited) and timeout=0, execution proceeds without time limit."""
+def test_single_pass_unlimited_time_limit_completes_without_limit(portfolio_problem: PortfolioProblem) -> None:
+    """When time_limit=0 (unlimited) and timeout=0, execution proceeds without time limit."""
     backend = RecordingBackend()
     registry = ClassicalSolverRegistry(include_builtins=False)
     registry.register("test_backend", lambda: backend)
@@ -242,16 +242,16 @@ def test_single_pass_unlimited_budget_completes_without_limit(portfolio_problem:
     # Both unlimited means is_unlimited=True
     assert request.is_unlimited is True
     assert request.effective_time_limit_seconds is None
-    assert request.is_budget_exhausted is False
+    assert request.is_time_limit_exhausted is False
 
 
-def test_single_pass_finite_timeout_with_unlimited_budget(portfolio_problem: PortfolioProblem) -> None:
-    """When timeout is finite and budget=0 (unlimited), backend uses the timeout."""
+def test_single_pass_finite_timeout_with_unlimited_time_limit(portfolio_problem: PortfolioProblem) -> None:
+    """When timeout is finite and time_limit=0 (unlimited), backend uses the timeout."""
     backend = RecordingBackend()
     registry = ClassicalSolverRegistry(include_builtins=False)
     registry.register("test_backend", lambda: backend)
 
-    # Timeout is 10s, budget is unlimited
+    # Timeout is 10s, time_limit is unlimited
     config = make_config(time_limit_seconds=10.0, max_end_to_end_runtime_seconds=0.0)
 
     run_pipeline(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
@@ -259,25 +259,25 @@ def test_single_pass_finite_timeout_with_unlimited_budget(portfolio_problem: Por
     assert len(backend.requests) >= 1, "Backend should have been invoked"
     request = backend.requests[0]
 
-    # With unlimited budget, the effective limit is the timeout
+    # With unlimited time_limit, the effective limit is the timeout
     assert request.effective_time_limit_seconds == 10.0
     assert request.is_unlimited is False
-    assert request.configured_end_to_end_budget_seconds == 0.0
+    assert request.configured_end_to_end_runtime_seconds == 0.0
 
 
-def test_multi_round_budget_shared_between_rounds_deterministic(portfolio_problem: PortfolioProblem) -> None:
-    """Budget is shared between rounds and does not restart.
+def test_multi_round_time_limit_shared_between_rounds_deterministic(portfolio_problem: PortfolioProblem) -> None:
+    """Time limit is shared between rounds and does not restart.
 
     Verifies that:
-    1. The configured budget is propagated to the classical solver request
-    2. The remaining budget is computed from the configured budget minus elapsed time
-    3. The remaining budget is never greater than configured budget
+    1. The configured time_limit is propagated to the classical solver request
+    2. The remaining time_limit is computed from the configured time_limit minus elapsed time
+    3. The remaining time_limit is never greater than configured time_limit
     """
     backend = RecordingBackend()
     registry = ClassicalSolverRegistry(include_builtins=False)
     registry.register("test_backend", lambda: backend)
 
-    # Multi-round with finite budget
+    # Multi-round with finite time_limit
     config = make_config(
         time_limit_seconds=60.0,
         max_end_to_end_runtime_seconds=100.0,
@@ -291,27 +291,27 @@ def test_multi_round_budget_shared_between_rounds_deterministic(portfolio_proble
 
     first_request = backend.requests[0]
 
-    # Configured budget is always propagated correctly
-    assert first_request.configured_end_to_end_budget_seconds == 100.0
+    # Configured time_limit is always propagated correctly
+    assert first_request.configured_end_to_end_runtime_seconds == 100.0
 
-    # Remaining budget should be <= configured (time has elapsed)
+    # Remaining time_limit should be <= configured (time has elapsed)
     assert first_request.remaining_end_to_end_seconds <= 100.0, \
-        "Remaining budget should not exceed configured budget"
+        "Remaining time_limit should not exceed configured time_limit"
 
     # The effective time limit should be the minimum of timeout and remaining
     effective = first_request.effective_time_limit_seconds
     assert effective is not None
     assert effective <= 60.0  # Cannot exceed the per-solve timeout
-    assert effective <= first_request.remaining_end_to_end_seconds  # Cannot exceed remaining budget
+    assert effective <= first_request.remaining_end_to_end_seconds  # Cannot exceed remaining time_limit
 
 
-def test_multi_round_with_unlimited_budget(portfolio_problem: PortfolioProblem) -> None:
-    """Multi-round execution works correctly with unlimited budget."""
+def test_multi_round_with_unlimited_time_limit(portfolio_problem: PortfolioProblem) -> None:
+    """Multi-round execution works correctly with unlimited time_limit."""
     backend = RecordingBackend()
     registry = ClassicalSolverRegistry(include_builtins=False)
     registry.register("test_backend", lambda: backend)
 
-    # Multi-round with unlimited budget
+    # Multi-round with unlimited time_limit
     config = make_config(
         time_limit_seconds=0.0,
         max_end_to_end_runtime_seconds=0.0,
@@ -324,12 +324,12 @@ def test_multi_round_with_unlimited_budget(portfolio_problem: PortfolioProblem) 
     # All requests should be unlimited
     for request in backend.requests:
         assert request.is_unlimited is True
-        assert request.is_budget_exhausted is False
+        assert request.is_time_limit_exhausted is False
 
 
 
-def test_pipeline_completes_successfully_with_unlimited_budget_scip(portfolio_problem: PortfolioProblem) -> None:
-    """Pipeline completes with SUCCESS status when budget is unlimited and SCIP is available."""
+def test_pipeline_completes_successfully_with_unlimited_time_limit_scip(portfolio_problem: PortfolioProblem) -> None:
+    """Pipeline completes with SUCCESS status when time_limit is unlimited and SCIP is available."""
     import importlib.util
 
     # Skip if SCIP is not available
@@ -338,7 +338,7 @@ def test_pipeline_completes_successfully_with_unlimited_budget_scip(portfolio_pr
 
     from qreduce.status import RunStatus
 
-    # Use real SCIP with unlimited budget
+    # Use real SCIP with unlimited time_limit
     base_config = make_config(
         time_limit_seconds=0.0,  # Unlimited per-solve
         max_end_to_end_runtime_seconds=0.0,  # Unlimited global

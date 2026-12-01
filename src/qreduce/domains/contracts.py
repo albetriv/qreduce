@@ -451,8 +451,8 @@ class ReducibleProblemAdapter(Protocol):
             If invalid (is_valid=False) or the retained count is below
             minimum_required_items, the kernel produces CANDIDATE_DOMAIN_TOO_SMALL.
             Recovery may then be attempted depending on the configured
-            recovery_policy_on_domain_too_small and the remaining recovery
-            budget, regardless of whether minimum_required_items was provided.
+            recovery_policy_on_domain_too_small and the number of recovery
+            attempts remaining, regardless of whether minimum_required_items was provided.
         """
         ...
 

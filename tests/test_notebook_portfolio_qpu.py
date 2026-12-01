@@ -26,7 +26,7 @@ def make_view(params=None, compilation=None):
     })
 
 
-def test_summary_preserves_budget_stop_without_claiming_execution_failed():
+def test_summary_preserves_evaluation_limit_stop_without_claiming_execution_failed():
     view = make_view({
         "qaoa_optimizer_success": False, "qaoa_optimizer_message": "MAXFUN",
         "qaoa_maxiter": 2, "qaoa_evaluations": 2, "shots": 100,

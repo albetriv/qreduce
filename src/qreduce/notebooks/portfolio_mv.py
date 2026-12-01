@@ -113,7 +113,7 @@ def ibm_execution_summary(view: PortfolioRunView) -> dict:
 
 
 def ibm_qpu_summary(view: PortfolioRunView) -> dict:
-    """Present saved hardware budgets and optimizer status without contacting IBM."""
+    """Present saved hardware execution limits and optimizer status without contacting IBM."""
     execution = view.round_result.get("mis_execution_result") or {}
     params = execution.get("effective_execution_parameters") or {}
     job = (view.round_result.get("mis_compilation_result") or {}).get("compiled_job") or {}

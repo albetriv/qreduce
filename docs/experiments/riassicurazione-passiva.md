@@ -5,7 +5,7 @@
 La proposta, non ancora eseguibile, seleziona offerte indivisibili di
 riassicurazione in eccesso di sinistro, usando premi, perdite e indennizzi per
 scenario. L'obiettivo è ridurre la perdita trattenuta negli scenari gravi,
-rimanendo nel budget e impedendo doppi recuperi.
+rimanendo nel budget dei premi e impedendo doppi recuperi.
 
 ## 2. Formulazione matematica
 

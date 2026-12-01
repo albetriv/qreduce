@@ -94,34 +94,34 @@ def _run_reduction_rounds(
 
     for round_index in range(max_rounds):
         with logging_context(round_index=round_index, stage="reduction_round"):
-            # Check time budget (only if a finite budget is configured)
-            configured_budget = reduction.max_end_to_end_runtime_seconds
+            # Check time limit (only if a finite time limit is configured)
+            configured_time_limit = reduction.max_end_to_end_runtime_seconds
             elapsed = perf_counter() - started_at
 
-            # Budget of 0 means unlimited - never exhausted
-            if configured_budget > 0:
-                remaining_budget = configured_budget - elapsed
-                if remaining_budget <= 0:
+            # Time limit of 0 means unlimited - never exhausted
+            if configured_time_limit > 0:
+                remaining_time_limit = configured_time_limit - elapsed
+                if remaining_time_limit <= 0:
                     logger.warning(
-                        "Time budget exhausted at round %d after %.2fs",
+                        "Time limit exhausted at round %d after %.2fs",
                         round_index, elapsed,
                     )
                     return _build_pipeline_result(
                         config, round_results, round_manifests, all_recovery_attempts,
-                        original_item_ids, TerminalReason.END_TO_END_TIME_BUDGET_EXHAUSTED,
+                        original_item_ids, TerminalReason.END_TO_END_TIME_LIMIT_EXHAUSTED,
                         started_at, input_hash, original_problem, adapter,
                     )
             else:
-                remaining_budget = 0.0  # Unlimited
+                remaining_time_limit = 0.0  # Unlimited
 
             logger.info(
                 "Starting reduction round %d/%d %s",
                 round_index + 1, max_rounds,
-                f"remaining_budget={remaining_budget:.1f}s" if configured_budget > 0 else "budget=unlimited",
+                f"remaining_time_limit={remaining_time_limit:.1f}s" if configured_time_limit > 0 else "time_limit=unlimited",
             )
 
             # The local timer includes all recovery attempts; the global timer is
-            # still passed to every backend for end-to-end budget enforcement.
+            # still passed to every backend for end-to-end time limit enforcement.
             round_started_at = perf_counter()
             round_result, manifest, recovery_attempts = _run_round_with_recovery(
                 current_problem, original_problem, adapter, config, round_index,
@@ -538,19 +538,19 @@ def _run_classical_and_postcheck(
             fixing_manifest=fixing_manifest,
         )
 
-    # Check time budget
-    configured_budget = reduction.max_end_to_end_runtime_seconds
-    remaining = configured_budget - (perf_counter() - started_at) if configured_budget > 0 else 0.0
+    # Check time limit
+    configured_time_limit = reduction.max_end_to_end_runtime_seconds
+    remaining = configured_time_limit - (perf_counter() - started_at) if configured_time_limit > 0 else 0.0
     timeout = effective_timeout(
         config.classical_solve.time_limit_seconds,
         remaining,
-        configured_budget,
+        configured_time_limit,
     )
     if not timeout.validation.is_valid:
         return _failed_round(
             config, PipelineStage.CLASSICAL,
-            TerminalReason.END_TO_END_TIME_BUDGET_EXHAUSTED,
-            "Time budget exhausted before classical solve",
+            TerminalReason.END_TO_END_TIME_LIMIT_EXHAUSTED,
+            "Time limit exhausted before classical solve",
             round_index, started_at,
             retained_item_ids=retained_item_ids,
             fixing_manifest=fixing_manifest,
@@ -580,7 +580,7 @@ def _run_classical_and_postcheck(
                     _model_export_write_path or config.classical_solve.model_export_path
                 ),
                 requested_solver_id=config.classical_solve.classical_solver_id,
-                configured_end_to_end_budget_seconds=configured_budget,
+                configured_end_to_end_runtime_seconds=configured_time_limit,
             ),
             staging_path=_model_export_write_path,
             logical_path=config.classical_solve.model_export_path,

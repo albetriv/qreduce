@@ -44,7 +44,7 @@ def test_cloud_defaults_and_overrides():
 
 
 @pytest.mark.parametrize("maxiter", [None, 0, -1, True, 1.5, "2"])
-def test_cloud_requires_positive_explicit_budget(maxiter):
+def test_cloud_requires_positive_explicit_maxiter(maxiter):
     with pytest.raises(ValueError, match="ibm_qaoa_maxiter"):
         build_synthetic_portfolio_inputs(
             "cloud", mis_solver_id="ibm_cloud_qpu", ibm_device="device",
@@ -62,7 +62,7 @@ def test_cloud_rejects_invalid_depth(reps):
 
 
 @pytest.mark.parametrize("options", [[], ["--ibm-qaoa-maxiter", "0"], ["--ibm-qaoa-maxiter", "-1"]])
-def test_cloud_cli_requires_positive_budget(options):
+def test_cloud_cli_requires_positive_maxiter(options):
     parser = _build_parser()
     args = parser.parse_args([
         "--run-id", "cloud", "--mis-solver-id", "ibm_cloud_qpu", "--ibm-device", "device", *options,

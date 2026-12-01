@@ -103,7 +103,7 @@ def test_restart_recovers_permuted_qpu_circuit_without_resubmit(tmp_path):
             requested_backend_id="cloud_qpu",
             requested_device_id="qpu",
             required_problem_form=ProblemForm.QUBO,
-            residual_time_budget_seconds=10,
+            remaining_time_seconds=10,
             requested_backend_family=BackendFamily.GATE_BASED,
             requested_execution_mode=ExecutionMode.REMOTE,
         ),
@@ -119,7 +119,7 @@ def test_restart_recovers_permuted_qpu_circuit_without_resubmit(tmp_path):
     )
     assert execution.completion_status == MISCompletionStatus.TIME_LIMITED
     assert (
-        execution.terminal_reason == TerminalReason.MIS_EXECUTION_TIME_BUDGET_EXHAUSTED
+        execution.terminal_reason == TerminalReason.MIS_EXECUTION_TIME_LIMIT_EXHAUSTED
     )
     assert execution.effective_execution_parameters["job_id"] == "remote-1"
     stored = QPUJournal(journal).recover_submission("run", "0/qaoa/eval:0")

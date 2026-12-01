@@ -41,7 +41,7 @@ class MISCompilationRequest:
     run_id: str
     round_index: int
     node_order: tuple[str, ...]
-    residual_time_budget_seconds: float
+    remaining_time_seconds: float
     requested_provider_id: str
     requested_backend_id: str
     requested_backend_family: BackendFamily
@@ -54,7 +54,7 @@ class MISCompilationRequest:
         _require_nonempty(self.run_id, "run_id")
         _require_nonnegative_int(self.round_index, "round_index")
         _require_node_order(self.node_order, "node_order")
-        _require_nonnegative_finite_timeout(self.residual_time_budget_seconds, "residual_time_budget_seconds")
+        _require_nonnegative_finite_timeout(self.remaining_time_seconds, "remaining_time_seconds")
         _require_nonempty(self.requested_provider_id, "requested_provider_id")
         _require_nonempty(self.requested_backend_id, "requested_backend_id")
         object.__setattr__(self, "node_order", tuple(self.node_order))
@@ -166,7 +166,7 @@ class MISBackendRequest:
     node_order: tuple[str, ...]
     random_seed: int | None
     requested_solution_count: int
-    residual_time_budget_seconds: float
+    remaining_time_seconds: float
     execution_parameters: Mapping[str, object] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -175,7 +175,7 @@ class MISBackendRequest:
         _require_nonnegative_int(self.round_index, "round_index")
         _require_node_order(self.node_order, "node_order")
         _require_positive_int(self.requested_solution_count, "requested_solution_count")
-        _require_nonnegative_finite_timeout(self.residual_time_budget_seconds, "residual_time_budget_seconds")
+        _require_nonnegative_finite_timeout(self.remaining_time_seconds, "remaining_time_seconds")
         object.__setattr__(self, "node_order", tuple(self.node_order))
         object.__setattr__(self, "execution_parameters", MappingProxyType(dict(self.execution_parameters)))
 

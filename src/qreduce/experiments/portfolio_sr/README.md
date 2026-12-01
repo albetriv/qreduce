@@ -53,7 +53,7 @@ Dove:
 - `H_r`: contributo del rendimento
 - `H_σ`: contributo della varianza
 - `H_d`: penalità di diversificazione settoriale
-- La penalità di normalizzazione incorpora il vincolo di budget
+- La penalità di normalizzazione incorpora il vincolo di budget di investimento
 
 **portfolioSR adotta un approccio diverso:**
 
@@ -74,7 +74,7 @@ Dove:
 
 ### Perché la distinzione è importante
 
-- La **penalità di normalizzazione** nel paper incorpora un vincolo (budget = 1)
+- La **penalità di normalizzazione** nel paper incorpora un vincolo (budget di investimento = 1)
   mentre la **componente settoriale** esprime una preferenza finanziaria aggiuntiva.
   Non confondere le due finalità.
 
@@ -155,7 +155,7 @@ minimo non può superare il massimo.
 
 `lower_bound` è il minimo uniforme (default `0.0`, opzione CLI `--lower-bound`).
 CLI e configuratore UIX accettano un `--upper-bound` uniforme, finito e
-positivo (default `1.0`). Un valore superiore a `1` è ridondante con budget
+positivo (default `1.0`). Un valore superiore a `1` è ridondante con budget di investimento
 unitario e pesi non negativi, ma viene passato al modello senza modificarlo.
 In Python si può fornire `lower_bounds`, una mappa da ticker a minimo: i ticker
 omessi hanno minimo zero, quelli sconosciuti sono rifiutati. Ogni minimo deve
@@ -165,7 +165,7 @@ la capacità complessiva sia sufficiente. Un `lower_bound` positivo non può
 essere combinato con una mappa esplicita, neppure vuota. Una mappa vuota o
 composta soltanto da zeri equivale all'omissione del parametro.
 
-I controlli preliminari su budget e conflitti settoriali evidenti valgono anche
+I controlli preliminari su budget di investimento e conflitti settoriali evidenti valgono anche
 per il dominio ridotto, ma non sostituiscono il solver. La riduzione fissa
 pesi e binarie degli esclusi a zero; gli altri titoli rimangono candidati. Il
 modello rifiuta un manifest che non separa tutti i ticker in trattenuti ed
@@ -173,7 +173,7 @@ esclusi o che non fissa esattamente a zero il peso scalato e la binaria di ogni
 escluso. Questo controllo riguarda la compilazione di nuovi modelli, non la
 lettura degli artefatti storici. Un
 dominio candidato deve contenere almeno `min_selected_assets` titoli, ma questo
-non garantisce che il solver possa soddisfare budget, limiti individuali e
+non garantisce che il solver possa soddisfare budget di investimento, limiti individuali e
 vincoli settoriali. Un tetto esplicito inferiore al minimo è rifiutato con
 riduzione attiva; nella baseline non limita le selezioni. Il postcheck controlla i pesi ricostruiti e distingue
 integrità delle binarie e violazioni dei vincoli.

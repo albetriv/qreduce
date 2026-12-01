@@ -392,7 +392,7 @@ class TestSolveValidations:
             "run", 0, job.compiled_job_id, p.graph.node_ids,
             random_seed=42,
             requested_solution_count=10,
-            residual_time_budget_seconds=0
+            remaining_time_seconds=0
         )
         result = backend.solve(job, bad_request)
 

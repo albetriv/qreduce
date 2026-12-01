@@ -593,8 +593,8 @@ class PasqalCloudEmulatorMISBackend:
 
         profile = payload.get("pasqal_profile", "default")
         batch_id: str | None = None  # Will be set after submission
-        budget = request.residual_time_budget_seconds
-        deadline = start + budget if budget > 0 else None
+        remaining_time = request.remaining_time_seconds
+        deadline = start + remaining_time if remaining_time > 0 else None
         phase = "prepare"
 
         tls = ExitStack()
@@ -747,7 +747,7 @@ class PasqalCloudEmulatorMISBackend:
                           effective_params={"shots": shots, "status": "submission_rejected", "http_status": error.status_code})
         except TimeoutError:
             return result(
-                [], TerminalReason.MIS_EXECUTION_TIME_BUDGET_EXHAUSTED,
+                [], TerminalReason.MIS_EXECUTION_TIME_LIMIT_EXHAUSTED,
                 (f"Local deadline expired. Batch ID: {batch_id}; no cancellation was requested."
                  if batch_id else "Local deadline expired before batch creation."),
                 effective_params={"shots": shots, "batch_id": batch_id, "timeout": True},

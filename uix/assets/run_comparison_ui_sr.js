@@ -114,12 +114,12 @@
     axis('Dimensione del dominio', null, [
       ['Ticker iniziali', fmt(t.domain.initial)], ['Ticker finali', fmt(t.domain.final)], ['Riduzione', percent(t.domain.reductionPercent)]
     ]);
-    const budgetText = b => b?.state === 'unlimited' ? 'illimitato' : b?.state === 'numeric' ? seconds(b.seconds) : missing;
-    for (const [label, pair] of [['solver', t.budgets.solver], ['pipeline end-to-end', t.budgets.pipeline]]) {
-      el(thermometer, 'h4', 'Budget ' + label);
-      facts(thermometer, [['Baseline', budgetText(pair?.baseline)], ['Confronto', budgetText(pair?.comparison)]]);
+    const timeLimitText = b => b?.state === 'unlimited' ? 'illimitato' : b?.state === 'numeric' ? seconds(b.seconds) : missing;
+    for (const [label, pair] of [['solver', t.timeLimits.solver], ['pipeline end-to-end', t.timeLimits.pipeline]]) {
+      el(thermometer, 'h4', 'Limite temporale ' + label);
+      facts(thermometer, [['Baseline', timeLimitText(pair?.baseline)], ['Confronto', timeLimitText(pair?.comparison)]]);
     }
-    note(thermometer, 'Durate e budget arrotondati al secondo; i calcoli usano i valori originali.');
+    note(thermometer, 'Durate e limiti temporali arrotondati al secondo; i calcoli usano i valori originali.');
   }
 
   function render(r) {
@@ -300,10 +300,10 @@
     if (r.composition.length) table(['Ticker', 'Peso baseline', 'Peso confronto', 'Stato'], r.composition.map(c => [c.id, c.baselineWeight, c.comparisonWeight, labels[c.status] || c.status]));
     else paragraph('Composizione confrontabile non disponibile.');
     heading('Dettagli sui tempi');
-    note(section, 'Durate, budget e differenze sono arrotondati al secondo dopo il calcolo.');
-    details('Tempi e budget effettivo (secondi)', parent => table(['Indicatore', 'Baseline', 'Confronto', 'Differenza'], [
+    note(section, 'Durate, limiti temporali e differenze sono arrotondati al secondo dopo il calcolo.');
+    details('Tempi e timeout effettivo (secondi)', parent => table(['Indicatore', 'Baseline', 'Confronto', 'Differenza'], [
       timeRow('End-to-end', a.timings.endToEnd, b.timings.endToEnd), timeRow('Solver classico', a.timings.classical, b.timings.classical),
-      timeRow('MIS', a.timings.mis, b.timings.mis), timeRow('Budget solver', a.timings.budget, b.timings.budget)
+      timeRow('MIS', a.timings.mis, b.timings.mis), timeRow('Timeout solver', a.timings.timeLimit, b.timings.timeLimit)
     ], parent));
   }
   function update() {

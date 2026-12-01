@@ -111,7 +111,7 @@ def test_compiled_model_obeys_feasible_weights_and_selections(weights, selection
     }}
     request = ClassicalSolveRequest(
         run_id="alignment", round_index=0, time_limit_seconds=10,
-        remaining_end_to_end_seconds=10, configured_end_to_end_budget_seconds=10,
+        remaining_end_to_end_seconds=10, configured_end_to_end_runtime_seconds=10,
         mip_gap_tolerance=None, random_seed=0, threads=1, model_export_enabled=False,
         requested_solver_id="scip",
     )

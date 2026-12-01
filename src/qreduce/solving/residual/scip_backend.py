@@ -63,8 +63,8 @@ class ScipClassicalBackend:
                 TerminalReason.UNSUPPORTED_PROBLEM_STRUCTURE,
                 f"ScipClassicalBackend cannot execute requested solver '{request.requested_solver_id}'.",
             )
-        # Check if budget is exhausted (but not if running unlimited)
-        if request.is_budget_exhausted:
+        # Check if time limit is exhausted (but not if running unlimited)
+        if request.is_time_limit_exhausted:
             return _not_run_result(request)
         if not isinstance(reduced_problem, ClassicalModelProvider):
             return _failure_result(
@@ -178,7 +178,7 @@ def _configure_model(model: Any, request: ClassicalSolveRequest) -> dict[str, ob
     elif request.is_unlimited:
         effective_parameters["time_limit_seconds"] = "unlimited"
     else:
-        # This shouldn't happen if is_budget_exhausted is checked earlier
+        # This shouldn't happen if is_time_limit_exhausted is checked earlier
         effective_parameters["time_limit_seconds"] = effective_limit
     if request.mip_gap_tolerance is not None:
         model.setParam("limits/gap", request.mip_gap_tolerance)
@@ -241,7 +241,7 @@ def _result_from_model(model: Any, variables: dict[str, Any], request: Classical
         constraint_count=model.getNConss(),
         effective_solver_parameters=effective_parameters,
         model_export_path=request.model_export_path if request.model_export_enabled else None,
-        remaining_time_budget_at_start_seconds=request.remaining_end_to_end_seconds,
+        remaining_time_at_start_seconds=request.remaining_end_to_end_seconds,
         diagnostic_message=None if status is not ClassicalSolverStatus.FAILED else f"SCIP status: {status_text}",
         requested_solver_id=request.requested_solver_id,
         effective_solver_id="scip",
@@ -251,7 +251,7 @@ def _result_from_model(model: Any, variables: dict[str, Any], request: Classical
 def _not_run_result(request: ClassicalSolveRequest) -> ClassicalSolveResult:
     return ClassicalSolveResult(
         ClassicalSolverStatus.NOT_RUN,
-        TerminalReason.END_TO_END_TIME_BUDGET_EXHAUSTED,
+        TerminalReason.END_TO_END_TIME_LIMIT_EXHAUSTED,
         False,
         None,
         None,
@@ -259,8 +259,8 @@ def _not_run_result(request: ClassicalSolveRequest) -> ClassicalSolveResult:
         False,
         False,
         0.0,
-        remaining_time_budget_at_start_seconds=request.remaining_end_to_end_seconds,
-        diagnostic_message="The end-to-end time budget has been exhausted.",
+        remaining_time_at_start_seconds=request.remaining_end_to_end_seconds,
+        diagnostic_message="The end-to-end time limit has been exhausted.",
         requested_solver_id=request.requested_solver_id,
     )
 
@@ -283,7 +283,7 @@ def _failure_result(
         False,
         False,
         runtime_seconds,
-        remaining_time_budget_at_start_seconds=request.remaining_end_to_end_seconds,
+        remaining_time_at_start_seconds=request.remaining_end_to_end_seconds,
         diagnostic_message=diagnostic_message,
         requested_solver_id=request.requested_solver_id,
     )

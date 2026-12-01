@@ -182,14 +182,14 @@ class TestPortfolioCLICommands:
         args = parser.parse_args(shlex.split(cmd))
         assert args.classical_time_limit_seconds == 0.0
 
-    def test_unlimited_budget_zero(self, parser: argparse.ArgumentParser) -> None:
-        """Test that budget=0 (unlimited) is accepted."""
+    def test_unlimited_runtime_zero(self, parser: argparse.ArgumentParser) -> None:
+        """Test that runtime=0 (unlimited) is accepted."""
         cmd = "--run-id unlimited002 --max-end-to-end-runtime-seconds 0"
         args = parser.parse_args(shlex.split(cmd))
         assert args.max_end_to_end_runtime_seconds == 0.0
 
     def test_both_unlimited_zero(self, parser: argparse.ArgumentParser) -> None:
-        """Test that both timeout=0 and budget=0 are accepted together."""
+        """Test that both timeout=0 and runtime=0 are accepted together."""
         cmd = (
             "--run-id unlimited003 "
             "--classical-time-limit-seconds 0 "
@@ -243,7 +243,7 @@ class TestPortfolioCLICommands:
         cmd = "--run-id pasqal001 --mis-solver-id pasqal_local --max-end-to-end-runtime-seconds 0"
         args = parser.parse_args(shlex.split(cmd))
         assert args.mis_solver_id == "pasqal_local"
-        # Pasqal requires unlimited budget (0) with reduction active
+        # Pasqal requires unlimited runtime (0) with reduction active
         assert args.max_end_to_end_runtime_seconds == 0.0
 
     def test_pasqal_with_shots(self, parser: argparse.ArgumentParser) -> None:
@@ -288,7 +288,7 @@ class TestPortfolioCLICommands:
     def test_pasqal_shots_minimum_value(self, parser: argparse.ArgumentParser) -> None:
         """Test that shots can be set to minimum value 1.
 
-        Note: Pasqal with reduction active requires explicit budget=0.
+        Note: Pasqal with reduction active requires explicit runtime=0.
         """
         cmd = "--run-id pasqal005 --mis-solver-id pasqal_local --pasqal-shots 1 --max-end-to-end-runtime-seconds 0"
         args = parser.parse_args(shlex.split(cmd))
@@ -576,7 +576,7 @@ class TestFacilityLocationCLICommands:
         parser.add_argument("--solver", default="scip")
         parser.add_argument("--mis-solver", default="local_greedy")
         parser.add_argument("--seed", type=int, default=7)
-        parser.add_argument("--budget", type=float, default=60)
+        parser.add_argument("--max-end-to-end-runtime-seconds", type=float, default=60)
         parser.add_argument("--cap", type=int)
         parser.add_argument("--protect-all", action="store_true")
         parser.add_argument("--recovery-attempts", type=int, default=0)
@@ -606,7 +606,7 @@ class TestFacilityLocationCLICommands:
         assert args.solver == "scip"
         assert args.mis_solver == "local_greedy"
         assert args.seed == 7
-        assert args.budget == 60
+        assert args.max_end_to_end_runtime_seconds == 60
         assert args.cap is None
         assert args.protect_all is False
         assert args.recovery_attempts == 0
@@ -673,11 +673,11 @@ class TestFacilityLocationCLICommands:
         assert args.overlap_threshold == 0.4
         assert args.capacity_difference == 0.3
 
-    def test_budget_and_cap(self, parser: argparse.ArgumentParser) -> None:
-        """Test budget and cap parameters."""
-        cmd = "data/cap41.txt --run-id test001 --budget 120 --cap 25"
+    def test_runtime_and_cap(self, parser: argparse.ArgumentParser) -> None:
+        """Test runtime and cap parameters."""
+        cmd = "data/cap41.txt --run-id test001 --max-end-to-end-runtime-seconds 120 --cap 25"
         args = parser.parse_args(shlex.split(cmd))
-        assert args.budget == 120
+        assert args.max_end_to_end_runtime_seconds == 120
         assert args.cap == 25
 
     def test_model_export(self, parser: argparse.ArgumentParser) -> None:
@@ -696,7 +696,7 @@ class TestFacilityLocationCLICommands:
             "--solver cplex "
             "--mis-solver dwave_simulated_annealing "
             "--seed 42 "
-            "--budget 180 "
+            "--max-end-to-end-runtime-seconds 180 "
             "--cap 30 "
             "--recovery-attempts 10 "
             "--min-reduction-ratio 0.2 "
@@ -715,7 +715,7 @@ class TestFacilityLocationCLICommands:
         assert args.solver == "cplex"
         assert args.mis_solver == "dwave_simulated_annealing"
         assert args.seed == 42
-        assert args.budget == 180
+        assert args.max_end_to_end_runtime_seconds == 180
         assert args.cap == 30
         assert args.recovery_attempts == 10
         assert args.min_reduction_ratio == 0.2

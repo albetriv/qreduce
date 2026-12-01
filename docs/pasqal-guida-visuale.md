@@ -51,7 +51,7 @@ Due atomi vicini interagiscono fortemente quando sono entrambi eccitati allo sta
 V_ij = C6 / r_ij^6
 ```
 
-QReduce controlla sia gli archi sia i non-archi. Nel mapping locale usa una soglia geometrica di 10 µm con margine di 1 µm: archi a non più di 9 µm, non-archi ad almeno 11 µm. **Questa è una regola di mapping, non un raggio di blocco fisico fisso:** contano anche l'ampiezza e il detuning dell'impulso. Non tutti i grafi si possono rappresentare così in 2D; se la ricerca non trova un registro entro il budget, non ha dimostrato che non ne esista uno.
+QReduce controlla sia gli archi sia i non-archi. Nel mapping locale usa una soglia geometrica di 10 µm con margine di 1 µm: archi a non più di 9 µm, non-archi ad almeno 11 µm. **Questa è una regola di mapping, non un raggio di blocco fisico fisso:** contano anche l'ampiezza e il detuning dell'impulso. Non tutti i grafi si possono rappresentare così in 2D; se la ricerca non trova un registro entro i limiti della ricerca, non ha dimostrato che non ne esista uno.
 
 **D-Wave vs Pasqal.** Nel [minor embedding di D-Wave](dwave-guida-visuale.md), un titolo può occupare una catena di qubit su una topologia fissa. Qui ogni nodo mappato occupa un solo atomo e sono le distanze a determinare le interazioni. Non ci sono catene da ricomporre né un `chain_strength` da regolare.
 

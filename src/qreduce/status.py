@@ -44,7 +44,7 @@ class TerminalReason(StrEnum):
     MIS_REMOTE_SUBMISSION_FAILED = "mis_remote_submission_failed"
     MIS_EXECUTION_FAILED = "mis_execution_failed"
     MIS_RESULT_NORMALIZATION_FAILED = "mis_result_normalization_failed"
-    MIS_EXECUTION_TIME_BUDGET_EXHAUSTED = "mis_execution_time_budget_exhausted"
+    MIS_EXECUTION_TIME_LIMIT_EXHAUSTED = "mis_execution_time_limit_exhausted"
     NO_VALID_MIS_CANDIDATE = "no_valid_mis_candidate"
     CANDIDATE_DOMAIN_TOO_SMALL = "candidate_domain_too_small"
     CANDIDATE_DOMAIN_NO_MEANINGFUL_REDUCTION = (
@@ -54,7 +54,7 @@ class TerminalReason(StrEnum):
         "protected_items_exceed_candidate_domain_cap"
     )
     REDUCTION_ROUND_LIMIT_REACHED = "reduction_round_limit_reached"
-    END_TO_END_TIME_BUDGET_EXHAUSTED = "end_to_end_time_budget_exhausted"
+    END_TO_END_TIME_LIMIT_EXHAUSTED = "end_to_end_time_limit_exhausted"
     CLASSICAL_BACKEND_UNAVAILABLE = "classical_backend_unavailable"
     CLASSICAL_SOLVER_FAILED = "classical_solver_failed"
     CLASSICAL_SOLVER_INFEASIBLE = "classical_solver_infeasible"

@@ -348,6 +348,16 @@ async function main() {
   await reopened.importData(archive);
   assert.deepEqual(Array.from(reopened.$("favoritesList").options, option => option.value), ["Alfa", "Alfa (2)", "Zeta"]);
   const before = app.store.get(key);
+  if (family !== "portfolio_sr") {
+    const obsolete = JSON.parse(JSON.stringify(archive));
+    const fields = obsolete.entries[0].fields;
+    fields[family === "facility_location" ? "budget" : "endToEndBudget"] = fields.maxEndToEndRuntime;
+    delete fields.maxEndToEndRuntime;
+    const stored = reopened.store.get(key);
+    await reopened.importData(obsolete);
+    assert.match(reopened.$("favoritesMessage").textContent, /rifiutata/);
+    assert.equal(reopened.store.get(key), stored);
+  }
   for (const invalid of ["{", { ...archive, family: "other" }, { ...archive, version: 99 },
     { ...archive, entries: [{ ...archive.entries[0], name: "x".repeat(161) }] },
     { ...archive, entries: [archive.entries[0], archive.entries[0]] },
@@ -378,6 +388,28 @@ async function main() {
   const otherBrowser = launch();
   await otherBrowser.importData(content);
   assert.equal(JSON.parse(otherBrowser.store.get(key)).entries.length, 3);
+  // The command is an opaque historical snapshot, not the source for loading.
+  const snapshotArchive = JSON.parse(JSON.stringify(content));
+  snapshotArchive.entries = [snapshotArchive.entries[0]];
+  snapshotArchive.entries[0].command = "comando storico non corrispondente";
+  const snapshot = launch();
+  await snapshot.importData(snapshotArchive);
+  snapshot.select(snapshotArchive.entries[0].name);
+  snapshot.$("loadFavorite").click();
+  assert.notEqual(snapshot.$("cliPreview").textContent, snapshotArchive.entries[0].command);
+  assert.equal(JSON.parse(snapshot.store.get(key)).entries[0].command, snapshotArchive.entries[0].command);
+  let snapshotBlob;
+  snapshot.w.URL.createObjectURL = blob => { snapshotBlob = blob; return "blob:snapshot"; };
+  snapshot.w.URL.revokeObjectURL = () => {};
+  snapshot.w.HTMLAnchorElement.prototype.click = () => {};
+  snapshot.$("exportFavorites").click();
+  const snapshotExport = await new Promise(resolve => {
+    const reader = new snapshot.w.FileReader();
+    reader.onload = () => resolve(JSON.parse(reader.result));
+    reader.readAsText(snapshotBlob);
+  });
+  assert.equal(snapshotExport.entries[0].command, snapshotArchive.entries[0].command);
+  snapshot.dom.window.close();
   if (family === "portfolio_sr") {
     const compatible = JSON.parse(JSON.stringify(archive));
     const entry = compatible.entries[0];

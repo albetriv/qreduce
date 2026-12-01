@@ -4,14 +4,14 @@ from qreduce.solving.residual import ClassicalSolveRequest, ScipClassicalBackend
 from qreduce.status import ClassicalSolverStatus, TerminalReason
 
 
-def make_request(*, remaining_budget: float = 10.0, configured_budget: float = 60.0, time_limit: float = 10.0) -> ClassicalSolveRequest:
-    """Create one SCIP request with a bounded residual time budget."""
+def make_request(*, remaining_time_limit: float = 10.0, configured_time_limit: float = 60.0, time_limit: float = 10.0) -> ClassicalSolveRequest:
+    """Create one SCIP request with a bounded residual time time_limit."""
     return ClassicalSolveRequest(
         run_id="run-001",
         round_index=0,
         time_limit_seconds=time_limit,
-        remaining_end_to_end_seconds=remaining_budget,
-        configured_end_to_end_budget_seconds=configured_budget,
+        remaining_end_to_end_seconds=remaining_time_limit,
+        configured_end_to_end_runtime_seconds=configured_time_limit,
         mip_gap_tolerance=None,
         random_seed=7,
         threads=1,
@@ -54,8 +54,8 @@ def test_unsupported_problem_structure_skips_lazy_scip_import(monkeypatch) -> No
     assert result.terminal_reason is TerminalReason.UNSUPPORTED_PROBLEM_STRUCTURE
 
 
-def test_unlimited_budget_skips_time_limit_parameter(monkeypatch) -> None:
-    """With unlimited budget (both timeout=0 and budget=0), backend should not set time limit."""
+def test_unlimited_time_limit_skips_time_limit_parameter(monkeypatch) -> None:
+    """With unlimited time_limit (both timeout=0 and time_limit=0), backend should not set time limit."""
     # Track setParam calls
     set_param_calls = []
 
@@ -121,8 +121,8 @@ def test_unlimited_budget_skips_time_limit_parameter(monkeypatch) -> None:
                 constraints=[],
             )
 
-    # Request with unlimited timeout and budget
-    request = make_request(time_limit=0.0, remaining_budget=0.0, configured_budget=0.0)
+    # Request with unlimited timeout and time_limit
+    request = make_request(time_limit=0.0, remaining_time_limit=0.0, configured_time_limit=0.0)
 
     assert request.is_unlimited is True
 
@@ -133,8 +133,8 @@ def test_unlimited_budget_skips_time_limit_parameter(monkeypatch) -> None:
     assert len(time_param_calls) == 0, f"Should not set time limit when unlimited, but got: {time_param_calls}"
 
 
-def test_exhausted_budget_prevents_solver_invocation(monkeypatch) -> None:
-    """With exhausted budget (remaining <= 0 but configured > 0), backend should not run."""
+def test_exhausted_time_limit_prevents_solver_invocation(monkeypatch) -> None:
+    """With exhausted time_limit (remaining <= 0 but configured > 0), backend should not run."""
     import_called = []
 
     def track_import(name: str):
@@ -144,15 +144,15 @@ def test_exhausted_budget_prevents_solver_invocation(monkeypatch) -> None:
     # Patch import to detect if it's called
     monkeypatch.setattr("qreduce.solving.residual.scip_backend._import_module", track_import)
 
-    # Request with exhausted budget
-    request = make_request(time_limit=10.0, remaining_budget=0.0, configured_budget=60.0)
+    # Request with exhausted time_limit
+    request = make_request(time_limit=10.0, remaining_time_limit=0.0, configured_time_limit=60.0)
 
-    assert request.is_budget_exhausted is True
+    assert request.is_time_limit_exhausted is True
     assert request.is_unlimited is False
 
     result = ScipClassicalBackend().solve(object(), request)
 
     # Should return not-run result without importing pyscipopt
     assert result.classical_solver_status is ClassicalSolverStatus.NOT_RUN
-    assert result.terminal_reason is TerminalReason.END_TO_END_TIME_BUDGET_EXHAUSTED
-    assert "pyscipopt" not in import_called, "Should not import pyscipopt when budget is exhausted"
+    assert result.terminal_reason is TerminalReason.END_TO_END_TIME_LIMIT_EXHAUSTED
+    assert "pyscipopt" not in import_called, "Should not import pyscipopt when time_limit is exhausted"

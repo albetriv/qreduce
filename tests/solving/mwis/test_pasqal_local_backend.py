@@ -212,7 +212,7 @@ def test_presolve_rejects_random_seed():
         "run", 0, job.compiled_job_id, p.graph.node_ids,
         random_seed=42,  # Not supported
         requested_solution_count=10,
-        residual_time_budget_seconds=0
+        remaining_time_seconds=0
     )
     result = backend.solve(job, bad_request)
     assert result.completion_status is MISCompletionStatus.FAILED

@@ -150,7 +150,7 @@ function main() {
     ["lowerBound", "upperBound", "minSelectedAssets", "maxSelectedAssets", "maxPositions",
       "runId", "assetCount", "riskAversion", "generationSeed", "maxRounds", "edgeMode",
      "correlationThreshold", "misSolver", "classicalSolver", "embeddingProfile", "pasqalShots",
-     "endToEndBudget", "maxRuntime", "numSourceMisCandidates"].forEach((id) => {
+     "maxEndToEndRuntime", "maxRuntime", "numSourceMisCandidates"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) {
         currentValues[id] = el.type === "checkbox" ? el.checked : el.value;
@@ -191,6 +191,7 @@ function main() {
       command,
       copyDisabled: document.getElementById("copyCommand").disabled,
       currentValues,
+      summaryRuntime: document.getElementById("summaryRuntime")?.textContent,
       riskAversionDisabled: document.getElementById("riskAversion")?.disabled,
     };
 

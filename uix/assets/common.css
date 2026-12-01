@@ -1084,4 +1084,4 @@ details[open] .advanced-summary {
   color: var(--accent);
 }
 
-.pasqal-budget-error { color: var(--danger); font-size: 0.8rem; }
+.pasqal-runtime-error { color: var(--danger); font-size: 0.8rem; }

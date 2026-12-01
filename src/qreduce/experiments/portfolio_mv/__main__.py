@@ -215,7 +215,7 @@ Examples:
         type=float,
         help="Maximum time per classical solve invocation in seconds. "
         "A value of 0 means no per-solve limit (solver runs until completion "
-        "or end-to-end budget exhaustion). Default: 60.0.",
+        "or exhaustion of the pipeline time limit). Default: 60.0.",
     )
     solver_group.add_argument("--ibm-shots", type=int, help="IBM shots (default: Aer 100, QPU 1024).")
     solver_group.add_argument("--ibm-seed", type=int, help="IBM Aer simulator seed (default: 17).")
@@ -224,7 +224,7 @@ Examples:
     solver_group.add_argument("--ibm-device", help="Explicit IBM Runtime device (required for ibm_cloud_qpu).")
     solver_group.add_argument(
         "--ibm-wait-timeout-seconds", type=float,
-        help=f"Local IBM QPU execution budget; 0 disables this limit but not the overall budget. "
+        help=f"Local IBM QPU execution timeout; 0 disables this limit but not the pipeline time limit. "
              f"Default: {IBM_QPU_DEFAULT_WAIT_SECONDS:g}s. Timeout does not cancel a remote job.",
     )
     solver_group.add_argument("--pasqal-shots", type=int, help="Pasqal local/cloud shots (default: 100).")
@@ -505,7 +505,7 @@ def _recover_pasqal_main(argv: list[str]) -> int:
     source.add_argument("--batch-id")
     parser.add_argument("--project-id", help="Original project; required with --batch-id.")
     parser.add_argument("--profile")
-    parser.add_argument("--timeout-seconds", type=float, default=0.0, help="Wait budget (0: check once).")
+    parser.add_argument("--timeout-seconds", type=float, default=0.0, help="Wait timeout (0: check once).")
     args = parser.parse_args(argv)
     if bool(args.batch_id) != bool(args.project_id):
         parser.error("--batch-id and --project-id must be supplied together")

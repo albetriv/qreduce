@@ -45,7 +45,7 @@ def test_requested_mode_is_distinct_from_executed_rounds(monkeypatch):
     config = make_multi_round_config(max_rounds=1)
     monkeypatch.setattr(rounds, "perf_counter", lambda: 1e15)
     result = run_pipeline(SimpleProblem([SimpleItem("a")]), SimpleAdapter(), config)
-    assert result.run_result.terminal_reason is TerminalReason.END_TO_END_TIME_BUDGET_EXHAUSTED
+    assert result.run_result.terminal_reason is TerminalReason.END_TO_END_TIME_LIMIT_EXHAUSTED
     assert result.round_results == ()
     assert result.is_classical_only is False
     assert result.has_reduction is False

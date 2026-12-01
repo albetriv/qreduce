@@ -98,7 +98,7 @@ def test_solver_panels_follow_reset_and_favorite_restore(page):
               "favoriteName": "solver context"}
     if page != "facility_location":
         fields.update({"pasqalShots": "321",
-                       "maxRuntime" if page == "portfolio_sr" else "endToEndBudget": "0"})
+                       "maxRuntime" if page == "portfolio_sr" else "maxEndToEndRuntime": "0"})
     steps = [
         {"set": fields, "action": "saveFavorite"},
         {"action": "reset", "verify": {
@@ -166,33 +166,33 @@ def test_embedding_warnings_and_backend_values_are_retained(page):
 
 
 @pytest.mark.parametrize("page", ("portfolio", "portfolio_sr"))
-def test_pasqal_budget_error_is_accessible_at_budget_field(page):
-    budget = "maxRuntime" if page == "portfolio_sr" else "endToEndBudget"
-    in_budget_field = f"css:.field:has(#{budget}) #pasqalBudgetError"
+def test_pasqal_runtime_error_is_accessible_at_runtime_field(page):
+    runtime_field = "maxRuntime" if page == "portfolio_sr" else "maxEndToEndRuntime"
+    in_runtime_field = f"css:.field:has(#{runtime_field}) #pasqalRuntimeError"
     invalid = {"attributes": {"aria-invalid": "true"}}
     # aria-describedby may also name a help paragraph or a tooltip.
-    described = f'css:#{budget}[aria-describedby~="pasqalBudgetError"]'
+    described = f'css:#{runtime_field}[aria-describedby~="pasqalRuntimeError"]'
     result = run_steps(page, [
         {"set": {"runId": "budget_accessibility", "maxRounds": "1",
-                 "misSolver": "pasqal_local", budget: "60"}, "verify": {
-            "pasqalBudgetError": {"count": 1, "visible": True, "includes": "0"},
-            in_budget_field: {"count": 1, "visible": True},
-            described: {"count": 1}, budget: invalid,
+                 "misSolver": "pasqal_local", runtime_field: "60"}, "verify": {
+            "pasqalRuntimeError": {"count": 1, "visible": True, "includes": "0"},
+            in_runtime_field: {"count": 1, "visible": True},
+            described: {"count": 1}, runtime_field: invalid,
         }},
-        {"set": {budget: "0"}, "verify": {
-            "pasqalBudgetError": {"visible": False},
-            f'css:#{budget}[aria-invalid="true"]': {"count": 0},
+        {"set": {runtime_field: "0"}, "verify": {
+            "pasqalRuntimeError": {"visible": False},
+            f'css:#{runtime_field}[aria-invalid="true"]': {"count": 0},
         }},
-        {"set": {budget: "60"}, "verify": {"pasqalBudgetError": {"visible": True}, budget: invalid}},
+        {"set": {runtime_field: "60"}, "verify": {"pasqalRuntimeError": {"visible": True}, runtime_field: invalid}},
         {"set": {"misSolver": "local_greedy"}, "verify": {
-            "pasqalBudgetError": {"visible": False},
-            f'css:#{budget}[aria-invalid="true"]': {"count": 0},
+            "pasqalRuntimeError": {"visible": False},
+            f'css:#{runtime_field}[aria-invalid="true"]': {"count": 0},
         }},
         {"set": {"misSolver": "pasqal_local", "maxRounds": "0"}, "verify": {
-            "pasqalBudgetError": {"visible": False},
-            f'css:#{budget}[aria-invalid="true"]': {"count": 0},
+            "pasqalRuntimeError": {"visible": False},
+            f'css:#{runtime_field}[aria-invalid="true"]': {"count": 0},
         }},
-        {"set": {"maxRounds": "1"}, "verify": {"pasqalBudgetError": {"visible": True}, budget: invalid}},
+        {"set": {"maxRounds": "1"}, "verify": {"pasqalRuntimeError": {"visible": True}, runtime_field: invalid}},
     ])
     assert result["steps"][0]["copyDisabled"] is True
     assert result["steps"][1]["copyDisabled"] is False
@@ -238,9 +238,9 @@ def test_contextual_commands_pass_full_cli_validation(page):
             _build_parser,
             _validate_args,
         )
-    budget = "endToEndBudget" if page == "portfolio" else "maxRuntime"
+    runtime_field = "maxEndToEndRuntime" if page == "portfolio" else "maxRuntime"
     result = run_steps(page, [
-        {"set": {"maxRounds": "1", "misSolver": "pasqal_local", budget: "0", "pasqalShots": "123"}},
+        {"set": {"maxRounds": "1", "misSolver": "pasqal_local", runtime_field: "0", "pasqalShots": "123"}},
         {"set": {"misSolver": "dwave_simulated_annealing"}},
         {"set": {"maxRounds": "0"}},
     ])

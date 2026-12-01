@@ -7,15 +7,15 @@ This backend supports two execution paths:
 The embedding path models connectivity constraints and chain overhead, not quantum
 dynamics or actual QPU timing. All operations are local without credentials.
 
-Budget management (cooperative time budget):
+Cooperative time limit management:
 -------------------------------------------
-When the pipeline provides a compilation time budget (residual_time_budget_seconds > 0),
-the backend implements cooperative budget sharing:
+When the pipeline provides a compilation time limit (remaining_time_seconds > 0),
+the backend implements cooperative time limit management:
 
 1. A monotonic deadline is calculated at the start of compile() as:
-   deadline = time.perf_counter() + residual_time_budget_seconds
+   deadline = time.perf_counter() + remaining_time_seconds
 
-2. Budget is checked before each expensive operation:
+2. The time limit is checked before each expensive operation:
    - Before embedding search
    - After embedding search
    - After chain strength calculation
@@ -30,8 +30,8 @@ the backend implements cooperative budget sharing:
    - sampling_time_seconds: physical sampling on embedded BQM
    - decoding_time_seconds: unembedding + conversion to logical samples
 
-This approach ensures accurate budget accounting even when operations complete
-faster or slower than expected, and prevents over-allocation when the budget
+This approach ensures accurate time accounting even when operations complete
+faster or slower than expected, and prevents over-allocation when the time limit
 is nearly exhausted.
 """
 
@@ -92,8 +92,8 @@ class DWaveSimulatedAnnealingMISBackend:
     def capabilities(self) -> RuntimeCapabilities:
         """Report whether the optional local Ocean sampler is importable.
 
-        The backend supports compilation time limits as a cooperative budget:
-        embedding search timeout is capped at min(60s, remaining_budget).
+        The backend supports compilation time limits as a cooperative limit:
+        embedding search timeout is capped at min(60s, remaining_time).
         This is not a hard timeout - minorminer may slightly exceed the limit.
         """
         try:
@@ -109,7 +109,7 @@ class DWaveSimulatedAnnealingMISBackend:
                 supports_random_seed=True,
                 supports_solution_count=True,
                 supports_execution_time_limit=False,
-                supports_compilation_time_limit=True,  # Cooperative budget for embedding
+                supports_compilation_time_limit=True,  # Cooperative time limit for embedding
                 supports_async_execution=False,
                 supports_cancellation=False,
                 supports_local_simulator=True,
@@ -132,7 +132,7 @@ class DWaveSimulatedAnnealingMISBackend:
             supports_random_seed=True,
             supports_solution_count=True,
             supports_execution_time_limit=False,
-            supports_compilation_time_limit=True,  # Cooperative budget for embedding
+            supports_compilation_time_limit=True,  # Cooperative time limit for embedding
             supports_async_execution=False,
             supports_cancellation=False,
             supports_local_simulator=True,
@@ -251,21 +251,21 @@ class DWaveSimulatedAnnealingMISBackend:
                 if embedding_seed is not None and not isinstance(embedding_seed, int):
                     embedding_seed = None
 
-                # Use monotonic deadline for budget management
+                # Use monotonic deadline for time limit management
                 # All time checks use the same reference point
-                residual_budget = request.residual_time_budget_seconds
-                has_finite_budget = residual_budget > 0
-                deadline = started_at + residual_budget if has_finite_budget else None
+                remaining_time_limit = request.remaining_time_seconds
+                has_finite_time_limit = remaining_time_limit > 0
+                deadline = started_at + remaining_time_limit if has_finite_time_limit else None
 
-                def remaining_budget_seconds() -> float:
-                    """Calculate remaining budget from monotonic deadline."""
+                def remaining_time_seconds() -> float:
+                    """Calculate remaining time from monotonic deadline."""
                     if deadline is None:
                         return float("inf")
                     return max(0.0, deadline - perf_counter())
 
-                def check_budget_exhausted(stage: str) -> MISCompilationResult | None:
-                    """Return failure result if budget exhausted, None otherwise."""
-                    if has_finite_budget and remaining_budget_seconds() <= 0:
+                def check_time_limit_exhausted(stage: str) -> MISCompilationResult | None:
+                    """Return failure result if time limit exhausted, None otherwise."""
+                    if has_finite_time_limit and remaining_time_seconds() <= 0:
                         return MISCompilationResult(
                             compiled_job=None,
                             requested_provider_id=request.requested_provider_id,
@@ -275,13 +275,13 @@ class DWaveSimulatedAnnealingMISBackend:
                             runtime_seconds=perf_counter() - started_at,
                             completion_status=MISCompletionStatus.FAILED,
                             terminal_reason=TerminalReason.MIS_COMPILATION_FAILED,
-                            diagnostic_message=f"Compilation time budget exhausted {stage}.",
+                            diagnostic_message=f"Compilation time limit exhausted {stage}.",
                             effective_compilation_parameters=effective_params,
                         )
                     return None
 
-                # Check budget before embedding search
-                if (exhausted := check_budget_exhausted("before embedding search")) is not None:
+                # Check time limit before embedding search
+                if (exhausted := check_time_limit_exhausted("before embedding search")) is not None:
                     return exhausted
 
                 # Find embedding with deadline (helper will calculate timeout internally)
@@ -306,8 +306,8 @@ class DWaveSimulatedAnnealingMISBackend:
                         effective_compilation_parameters=effective_params,
                     )
 
-                # Check budget after embedding search
-                if (exhausted := check_budget_exhausted("after embedding search")) is not None:
+                # Check time limit after embedding search
+                if (exhausted := check_time_limit_exhausted("after embedding search")) is not None:
                     return exhausted
 
                 # Store embedding result in effective parameters for execution
@@ -370,8 +370,8 @@ class DWaveSimulatedAnnealingMISBackend:
                     effective_params["_chain_strength"] = chain_strength
                     effective_params["_chain_strength_policy"] = strength_policy
 
-                    # Check budget after embedding
-                    if (exhausted := check_budget_exhausted("after embedding")) is not None:
+                    # Check time limit after embedding
+                    if (exhausted := check_time_limit_exhausted("after embedding")) is not None:
                         return exhausted
 
                 except Exception as error:  # noqa: BLE001

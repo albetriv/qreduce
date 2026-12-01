@@ -428,7 +428,7 @@ def find_embedding(
         seed: Random seed for reproducibility.
         timeout_seconds: Maximum search time (default: 60s). Ignored if deadline is set.
         deadline: Absolute monotonic deadline (from perf_counter). If set, the
-            remaining budget is recalculated before each expensive operation.
+            remaining time is recalculated before each expensive operation.
 
     Returns:
         EmbeddingSearchResult with the embedding or failure information.
@@ -443,21 +443,21 @@ def find_embedding(
 
     started_at = perf_counter()
 
-    # Helper to calculate remaining budget from deadline
-    def remaining_budget() -> float:
+    # Helper to calculate remaining time from deadline
+    def remaining_time() -> float:
         if deadline is None:
             return float("inf")
         return deadline - perf_counter()
 
-    # Check budget at entry
-    if deadline is not None and remaining_budget() <= 0:
+    # Check time limit at entry
+    if deadline is not None and remaining_time() <= 0:
         return EmbeddingSearchResult(
             success=False,
             embedding=None,
             profile=profile,
             search_time_seconds=perf_counter() - started_at,
             terminal_reason=TerminalReason.MIS_COMPILATION_FAILED,
-            diagnostic_message="Embedding search skipped: compilation time budget exhausted.",
+            diagnostic_message="Embedding search skipped: compilation time limit exhausted.",
         )
 
     # Legacy timeout_seconds support (when deadline is not provided)
@@ -468,14 +468,14 @@ def find_embedding(
             profile=profile,
             search_time_seconds=perf_counter() - started_at,
             terminal_reason=TerminalReason.MIS_COMPILATION_FAILED,
-            diagnostic_message="Embedding search skipped: compilation time budget exhausted.",
+            diagnostic_message="Embedding search skipped: compilation time limit exhausted.",
         )
 
     # Calculate effective timeout based on deadline or legacy timeout_seconds
     def calculate_effective_timeout() -> float:
         """Calculate timeout for minorminer, rechecking deadline if set."""
         if deadline is not None:
-            remaining = remaining_budget()
+            remaining = remaining_time()
             if remaining <= 0:
                 return 0.0
             return min(DEFAULT_EMBEDDING_TIMEOUT_SECONDS, remaining)
@@ -496,15 +496,15 @@ def find_embedding(
             diagnostic_message=str(error),
         )
 
-    # Check budget after loading dependencies
-    if deadline is not None and remaining_budget() <= 0:
+    # Check time limit after loading dependencies
+    if deadline is not None and remaining_time() <= 0:
         return EmbeddingSearchResult(
             success=False,
             embedding=None,
             profile=profile,
             search_time_seconds=perf_counter() - started_at,
             terminal_reason=TerminalReason.MIS_COMPILATION_FAILED,
-            diagnostic_message="Compilation time budget exhausted after loading dependencies.",
+            diagnostic_message="Compilation time limit exhausted after loading dependencies.",
         )
 
     # Build target topology
@@ -520,8 +520,8 @@ def find_embedding(
             diagnostic_message=f"Failed to build target topology: {error}",
         )
 
-    # Check budget after building topology
-    if deadline is not None and remaining_budget() <= 0:
+    # Check time limit after building topology
+    if deadline is not None and remaining_time() <= 0:
         return EmbeddingSearchResult(
             success=False,
             embedding=None,
@@ -530,7 +530,7 @@ def find_embedding(
             topology_edge_count=target_graph.number_of_edges(),
             search_time_seconds=perf_counter() - started_at,
             terminal_reason=TerminalReason.MIS_COMPILATION_FAILED,
-            diagnostic_message="Compilation time budget exhausted after building topology.",
+            diagnostic_message="Compilation time limit exhausted after building topology.",
         )
 
     # Extract source graph structure from BQM
@@ -640,7 +640,7 @@ def find_embedding(
             search_timeout_seconds=0.0,
             seed_used=seed,
             terminal_reason=TerminalReason.MIS_COMPILATION_FAILED,
-            diagnostic_message="Compilation time budget exhausted before embedding search.",
+            diagnostic_message="Compilation time limit exhausted before embedding search.",
             library_versions=_get_library_versions(),
         )
 
@@ -687,7 +687,7 @@ def find_embedding(
             seed_used=seed,
             terminal_reason=TerminalReason.MIS_EMBEDDING_FAILED,
             diagnostic_message=(
-                f"No embedding found within {effective_timeout:.1f}s budget. "
+                f"No embedding found within {effective_timeout:.1f}s time limit. "
                 f"Source has {source_node_count} nodes and {source_edge_count} edges."
             ),
             library_versions=_get_library_versions(),

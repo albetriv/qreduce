@@ -8,7 +8,7 @@ from time import perf_counter
 
 from qreduce.config import (
     DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS,
-    DEFAULT_END_TO_END_BUDGET_SECONDS,
+    DEFAULT_END_TO_END_RUNTIME_SECONDS,
     validate_timeout_value,
 )
 from qreduce.experiments._cli_logging import log_run_command
@@ -45,7 +45,7 @@ def run(
     seed=7,
     ibm_shots=None,
     ibm_seed=None,
-    budget=None,
+    max_end_to_end_runtime_seconds=None,
     classical_time_limit=None,
     cap=None,
     protect_all=False,
@@ -65,7 +65,7 @@ def run(
         solver: Classical solver ID ('scip' or 'cplex').
         mis_solver: MIS solver ID.
         seed: Random seed.
-        budget: End-to-end time budget in seconds. 0 means no global limit.
+        max_end_to_end_runtime_seconds: Pipeline time limit in seconds. 0 means no global limit.
             If None, uses the default of 60 seconds.
         classical_time_limit: Per-solve time limit in seconds. 0 means no limit.
             If None, uses the default of 60 seconds.
@@ -90,7 +90,7 @@ def run(
     parse_seconds = perf_counter() - started
 
     # Resolve defaults
-    resolved_budget = DEFAULT_END_TO_END_BUDGET_SECONDS if budget is None else budget
+    resolved_runtime = DEFAULT_END_TO_END_RUNTIME_SECONDS if max_end_to_end_runtime_seconds is None else max_end_to_end_runtime_seconds
     resolved_time_limit = DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS if classical_time_limit is None else classical_time_limit
 
     policy = policy or FacilityLocationGraphPolicy()
@@ -103,7 +103,7 @@ def run(
             num_source_mis_candidates=1,
             min_reduction_ratio=min_reduction_ratio,
             target_binary_variables=1,
-            max_end_to_end_runtime_seconds=resolved_budget,
+            max_end_to_end_runtime_seconds=resolved_runtime,
             recovery_policy_on_domain_too_small="retry_with_larger_domain" if recovery_attempts else "fail",
             recovery_policy_on_infeasible="retry_with_larger_domain" if recovery_attempts else "fail",
             max_recovery_attempts=recovery_attempts,
@@ -168,10 +168,11 @@ def main():
     parser.add_argument("--ibm-shots", type=int, help="IBM Aer shots (default: 100).")
     parser.add_argument("--ibm-seed", type=int, help="IBM Aer simulator seed (default: --seed).")
     parser.add_argument(
-        "--budget",
+        "--max-end-to-end-runtime-seconds",
+        dest="max_end_to_end_runtime_seconds",
         type=float,
         default=None,
-        help="End-to-end time budget in seconds. 0 means no global limit. Default: 60.0.",
+        help="Pipeline time limit in seconds. 0 means no global limit. Default: 60.0.",
     )
     parser.add_argument(
         "--classical-time-limit-seconds",
@@ -200,8 +201,8 @@ def main():
         parser.error(str(exc))
 
     # Validate time parameters - reject booleans, NaN, infinity
-    if args.budget is not None:
-        error = validate_timeout_value(args.budget, "--budget")
+    if args.max_end_to_end_runtime_seconds is not None:
+        error = validate_timeout_value(args.max_end_to_end_runtime_seconds, "--max-end-to-end-runtime-seconds")
         if error:
             print(f"Error: {error}", file=sys.stderr)
             raise SystemExit(1)
@@ -248,7 +249,7 @@ def main():
         seed=args.seed,
         ibm_shots=args.ibm_shots,
         ibm_seed=args.ibm_seed,
-        budget=args.budget,
+        max_end_to_end_runtime_seconds=args.max_end_to_end_runtime_seconds,
         classical_time_limit=args.classical_time_limit_seconds,
         cap=args.cap,
         protect_all=args.protect_all,

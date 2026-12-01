@@ -4,7 +4,7 @@
 
 Si scelgono i pesi long-only di un portafoglio a partire da prezzi adjusted
 close, ticker e settori. Si massimizza il rapporto tra rendimento atteso e
-volatilità, rispettando il budget unitario e i limiti di peso condizionati a
+volatilità, rispettando il budget di investimento unitario e i limiti di peso condizionati a
 una selezione binaria per asset. Il minimo per titolo è nullo per default;
 cardinalità minima, cardinalità massima e limiti settoriali sono facoltativi.
 Le medie e la covarianza sono stimate dai rendimenti e
@@ -197,9 +197,9 @@ richiede anche differenze relative di rendimento e varianza entro le rispettive
 soglie. La riduzione non garantisce di conservare l'ottimo originale.
 
 I controlli preliminari su universo iniziale e dominio ridotto rilevano capacità
-insufficiente per il budget, alcuni conflitti settoriali evidenti e casi in cui
+insufficiente per il budget di investimento, alcuni conflitti settoriali evidenti e casi in cui
 la cardinalità minima richiede troppi candidati o pesi minimi che eccedono il
-budget. Non certificano la fattibilità complessiva, che resta al solver. Gli
+budget di investimento. Non certificano la fattibilità complessiva, che resta al solver. Gli
 asset mantenuti dalla riduzione sono solo candidati, non selezioni obbligatorie.
 Il postcheck verifica i pesi ricostruiti, la validità delle binarie, i pesi degli
 esclusi, i limiti individuali e la cardinalità, distinguendo integrità delle

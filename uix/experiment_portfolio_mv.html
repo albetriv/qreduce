@@ -233,12 +233,12 @@
                   <input id="numSourceMisCandidates" type="number" min="1" step="1" placeholder="Default: 1">
                   <p class="error"></p>
                 </div>
-                <!-- PARAM_DESC: Budget massimo in secondi per l'intera esecuzione end-to-end, inclusi tutti i round di riduzione e il solve classico. Se superato, l'esecuzione termina con timeout. Un valore di 0 significa nessun limite globale. Default: 60 secondi. Attivo sempre (anche in baseline). -->
+                <!-- PARAM_DESC: Tempo massimo in secondi per l'intera esecuzione end-to-end, inclusi tutti i round di riduzione e il solve classico. Se superato, l'esecuzione termina con timeout. Un valore di 0 significa nessun limite globale. Default: 60 secondi. Attivo sempre (anche in baseline). -->
                 <div class="field">
-                  <label for="endToEndBudget">Budget end-to-end (s) <span class="param">--max-end-to-end-runtime-seconds</span></label>
-                  <input id="endToEndBudget" type="number" min="0" step="1" placeholder="Default: 60 (0 = illimitato)" aria-describedby="pasqalBudgetError" aria-invalid="false">
-                  <p class="pasqal-budget-error" role="status" id="pasqalBudgetError" style="display: none; margin-top: 10px;">
-                    Con <code>pasqal_local</code> e riduzione attiva, il budget end-to-end deve essere esplicitamente 0 (illimitato).
+                  <label for="maxEndToEndRuntime">Tempo massimo pipeline (s) <span class="param">--max-end-to-end-runtime-seconds</span></label>
+                  <input id="maxEndToEndRuntime" type="number" min="0" step="1" placeholder="Default: 60 (0 = illimitato)" aria-describedby="pasqalRuntimeError" aria-invalid="false">
+                  <p class="pasqal-runtime-error" role="status" id="pasqalRuntimeError" style="display: none; margin-top: 10px;">
+                    Con <code>pasqal_local</code> e riduzione attiva, il limite temporale globale deve essere esplicitamente disabilitato (0).
                     L'emulatore locale non può garantire una scadenza temporale.
                   </p>
                   <p class="help">0 = nessun limite globale</p>
@@ -300,7 +300,7 @@
                   <option value="cplex">cplex</option>
                 </select>
               </div>
-              <!-- PARAM_DESC: Timeout massimo per ogni invocazione del solver classico. Il limite si riavvia ad ogni solve; non è cumulativo tra round o recovery. Un valore di 0 significa nessun limite per solve (il solver gira fino a completamento o esaurimento del budget end-to-end). Default: 60 secondi. -->
+              <!-- PARAM_DESC: Timeout massimo per ogni invocazione del solver classico. Il limite si riavvia ad ogni solve; non è cumulativo tra round o recovery. Un valore di 0 significa nessun limite per solve (il solver gira fino a completamento o scadenza del limite temporale globale). Default: 60 secondi. -->
               <div class="field">
                 <label for="classicalTimeLimit">Timeout classico (s) <span class="param">--classical-time-limit-seconds</span></label>
                 <input id="classicalTimeLimit" type="number" min="0" step="1" placeholder="Default: 60 (0 = illimitato)">
@@ -408,9 +408,9 @@
                 </div>
                 <div id="ibmQpuFields" hidden>
                   <p>QAOA variazionale su QPU reale: ogni solve può inviare fino a <code>maxiter + 1</code> job remoti, ciascuno con il numero di shot configurato (default 1024). Verifica quota e costi prima di avviare. Il timeout locale non annulla il job; <code>recover-ibm</code> recupera il job, ma non riprende l'ottimizzatore.</p>
-                  <!-- PARAM_DESC: Budget esplicito obbligatorio per QAOA variazionale su QPU. Intero positivo; fino a maxiter + 1 job per solve, ciascuno con gli shot configurati. -->
+                  <!-- PARAM_DESC: Numero massimo di valutazioni per QAOA variazionale su QPU. Intero positivo; fino a maxiter + 1 job per solve, ciascuno con gli shot configurati. -->
                   <div class="field">
-                    <label for="ibmQaoaMaxiter">Budget QAOA obbligatorio <span class="param">--ibm-qaoa-maxiter</span></label>
+                    <label for="ibmQaoaMaxiter">Numero massimo di valutazioni QAOA <span class="param">--ibm-qaoa-maxiter</span></label>
                     <input id="ibmQaoaMaxiter" data-favorite-default="" type="number" min="1" step="1" required disabled>
                     <div class="error" role="status"></div>
                   </div>
@@ -426,9 +426,9 @@
                     <input id="ibmDevice" data-favorite-default="" type="text">
                     <div class="error" role="status"></div>
                   </div>
-                  <!-- PARAM_DESC: Budget locale in secondi per l'esecuzione IBM QPU. Default: 60. Zero rimuove il limite MIS, non il limite globale. La scadenza non annulla il job remoto. -->
+                  <!-- PARAM_DESC: Timeout locale in secondi per l'esecuzione IBM QPU. Default: 60. Zero rimuove il limite MIS, non il limite globale. La scadenza non annulla il job remoto. -->
                   <div class="field">
-                    <label for="ibmWaitTimeout">Timeout locale (s) <span class="param">--ibm-wait-timeout-seconds</span></label>
+                    <label for="ibmWaitTimeout">Timeout locale IBM QPU (s) <span class="param">--ibm-wait-timeout-seconds</span></label>
                     <input id="ibmWaitTimeout" data-favorite-default="" type="number" min="0" step="any" placeholder="60">
                     <div class="error" role="status"></div>
                   </div>

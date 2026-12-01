@@ -27,7 +27,9 @@ problema originale grande
   -> solve classico del problema residuo
 ```
 
-QReduce supporta sia una riduzione in singolo passaggio sia una riduzione iterativa, in cui il processo viene ripetuto fino a quando il problema residuo rientra in un budget di complessita` o di tempo definito dall'utente.
+QReduce supporta una riduzione in singolo passaggio e una iterativa. Il budget del problema residuo indica i requisiti sulle risorse necessarie alla sua risoluzione: dimensioni, memoria, compatibilita` hardware, tempo e costo possono essere combinati e, se obbligatori, devono essere rispettati congiuntamente. La valutazione generale di tale budget e` prevista, non implementata come criterio generale di arresto. Il target dimensionale e` distinto da una garanzia di successo.
+
+Timeout della pipeline, delle fasi e delle singole invocazioni, numero di round, recovery, valutazioni, job e shot sono limiti di esecuzione o parametri operativi, non budget del problema. La loro scadenza non dimostra che il residuo soddisfi il budget; in particolare un timeout del solver non dimostra che il problema sia risolvibile entro quel tempo.
 
 ## 1.1 Ruolo del documento e stato di implementazione
 
@@ -91,7 +93,7 @@ implementazione.
 | Backend classici `cplex` e `scip` | obbligatorio: integrazioni lazy con failure esplicita se binding, runtime o licenza non sono disponibili |
 | Adapter annealing/BQM D-Wave Ocean remoto | opzionale; Leap Hybrid o QPU restano adapter distinti con capability, credenziali, device ed embedding dichiarati |
 | Backend MIS locale `ibm_local_simulator` | Implementato: QUBO canonica, QAOA variazionale con Qiskit Optimization e campionamento Aer locale opzionali. |
-| Backend MIS `ibm_cloud_qpu` | Implementato e validato offline con test mirati IBM e documentazione: IBM Runtime opzionale per Portfolio MV, QAOA variazionale con COBYLA, device esplicito, journal obbligatorio e recupero separato. Hardware variazionale pendente con budget esplicito; fase 1 storica a parametri fissi riuscita su hardware. |
+| Backend MIS `ibm_cloud_qpu` | Implementato e validato offline con test mirati IBM e documentazione: IBM Runtime opzionale per Portfolio MV, QAOA variazionale con COBYLA, device esplicito, journal obbligatorio e recupero separato. Hardware variazionale pendente con limiti operativi espliciti; fase 1 storica a parametri fissi riuscita su hardware. |
 | Altri adapter gate-based, ad esempio AWS Braket | opzionali; contratto predisposto, non integrati nel catalogo built-in |
 | Adapter neutral-atom, ad esempio Pasqal/Pulser | opzionale; contratto predisposto |
 | Backend MIS locale `pasqal_local` | Implementato: compilazione pesata DMM della QUBO canonica e simulazione locale. |
@@ -138,7 +140,7 @@ in sola lettura. Il recupero verifica le impronte, legge il job senza
 ricompilare e restituisce i campioni in ordine canonico. Il journal e il
 file di lock devono rimanere sullo stesso filesystem locale, in un percorso
 stabile e indipendente dalla pubblicazione degli artefatti dell'esperimento.
-Il budget locale include l'attesa del journal e non cancella il job remoto;
+Il timeout locale include l'attesa del journal e non cancella il job remoto;
 le chiamate SDK possono superarlo. Un invio incerto blocca nuovi invii per
 lo stesso run e round. La riconciliazione può associare un ID soltanto dopo
 aver verificato il job remoto con il tag di correlazione e il device.
@@ -154,7 +156,7 @@ identici; gli obiettivi finali del portafoglio sono rispettivamente
 `-0.12650455010750242` e `-0.11897876290435219`. Questa prova non valida il ciclo
 variazionale su hardware. Il ciclo variazionale è implementato e validato
 offline con test mirati IBM e documentazione; la prova hardware richiede ancora
-un budget esplicito. Non si dichiara superata l'intera suite: ulteriori test
+limiti espliciti per job, shot e tempo. Non si dichiara superata l'intera suite: ulteriori test
 sono in corso e cinque failure di baseline sono confermate anche su HEAD.
 
 Il resolver IBM predisposto per il cloud accetta credenziali esplicite, quindi
@@ -439,7 +441,7 @@ La pipeline single-pass deve seguire questi stadi. Il termine `RawMISSample` ind
 11. Selezionare fino a `num_source_mis_candidates` `RankedRetentionCandidate`, soggette alla policy di diversita`.
 12. Aggregare le candidate, applicare la protezione dichiarata, il precheck e il cap per ottenere il candidate domain effettivo `C_effective`; tale dominio e` una proposta di ricerca e non una selezione finale.
 13. Fissare fuori da `C_effective` le decisioni binarie escluse.
-14. Risolvere il problema residuo con un solver classico entro il budget residuo, lasciando al solver la scelta delle decisioni binarie non fissate e delle altre variabili del modello.
+14. Risolvere il problema residuo con un solver classico entro il tempo disponibile, lasciando al solver la scelta delle decisioni binarie non fissate e delle altre variabili del modello.
 15. Validare la soluzione finale rispetto ai vincoli originali, alle tolleranze e al fixing manifest.
 16. Restituire provenance, metriche e failure reason disponibili, anche in caso di terminazione anticipata. Il runner interno puo` poi persistere il risultato come artifact.
 ```
@@ -549,7 +551,7 @@ P_0 = problema originale
 V_0 = dominio completo delle decisioni riducibili
 ```
 
-Il budget end-to-end del kernel inizia prima della validazione iniziale e termina dopo il post-check o la failure terminale. Include validazione, costruzione del grafo, sampling, repair, solve classico e post-check; non include la serializzazione del runner interno, ne` attese esterne non attribuibili al processo, che devono comunque essere registrate separatamente quando misurabili.
+Il limite temporale end-to-end del kernel inizia prima della validazione iniziale e termina dopo il post-check o la failure terminale. Include validazione, costruzione del grafo, sampling, repair, solve classico e post-check; non include la serializzazione del runner interno, ne` attese esterne non attribuibili al processo, che devono comunque essere registrate separatamente quando misurabili.
 
 ### 9.2 Round t
 
@@ -625,11 +627,11 @@ Il processo iterativo deve arrestarsi quando si verifica almeno una condizione:
 - la riduzione marginale e` inferiore a min_reduction_ratio;
 - il candidate domain e` troppo piccolo per un precheck del problema;
 - non e` prodotta alcuna candidate di insieme indipendente valida;
-- viene superato il budget temporale end-to-end;
+- viene superato il limite temporale end-to-end;
 - una policy di sicurezza richiede di non applicare ulteriori fixing euristici.
 ```
 
-Il budget di complessita` classica non deve basarsi solo sul numero di nodi. Deve poter combinare:
+Il budget di complessita` classica previsto non deve basarsi solo sul numero di nodi. La valutazione generale seguente e` una specifica futura, non una funzionalita` gia` implementata:
 
 ```text
 number of binary variables
@@ -638,7 +640,7 @@ number of continuous variables
 number and type of quadratic constraints
 model density or non-zero count
 estimated memory
-remaining classical time budget
+estimated classical solve time
 optional probe-solve diagnostics
 ```
 
@@ -648,7 +650,7 @@ Per un round con `|V_t| > 0`, la riduzione marginale e` definita come:
 round_reduction_ratio_t = (|V_t| - |C_t_effective|) / |V_t|
 ```
 
-Il controllo contro `min_reduction_ratio` usa il valore non negativo sopra definito dopo protezioni e cap. Se `|V_t| = 0`, non viene avviato un nuovo round MIS e il processo passa direttamente alla valutazione del budget/classical solve.
+Il controllo contro `min_reduction_ratio` usa il valore non negativo sopra definito dopo protezioni e cap. Se `|V_t| = 0`, non viene avviato un nuovo round MIS e il processo passa direttamente al solve classico, senza implicare una valutazione generale del budget.
 
 ### 9.4 Politiche di conservazione
 
@@ -911,7 +913,7 @@ Pasqal/Pulser local emulator or EMU_FREE service
 
 L'elenco non impone l'adozione di un provider, non dichiara disponibili gli adapter non implementati e non implica che tutti gli adapter abbiano le stesse capability. L'assenza di credenziali, pacchetti, accesso remoto, topologia, geometria, quota o device compatibile deve produrre un errore o stato esplicito.
 
-### 11.6 Selezione del backend, fallback e budget
+### 11.6 Selezione del backend, fallback e limiti temporali
 
 La configurazione deve distinguere:
 
@@ -925,7 +927,7 @@ completion status
 failure and fallback policy
 ```
 
-Il backend effettivo e` una capacita` runtime e non un semplice valore dichiarativo di configurazione. QReduce adotta `fallback_policy = fail`: un fallback a un provider, backend, device o modalita` differente e` vietato, salvo una policy esplicita, auditabile, versionata e disabilitata per default. Il budget end-to-end include validazione delle capability, compilation, submission, attesa attribuibile, recupero, normalizzazione e validazione dei risultati; eventuali attese esterne non attribuibili devono essere separate e registrate quando misurabili.
+Il backend effettivo e` una capacita` runtime e non un semplice valore dichiarativo di configurazione. QReduce adotta `fallback_policy = fail`: un fallback a un provider, backend, device o modalita` differente e` vietato, salvo una policy esplicita, auditabile, versionata e disabilitata per default. Il limite temporale end-to-end include validazione delle capability, compilation, submission, attesa attribuibile, recupero, normalizzazione e validazione dei risultati; eventuali attese esterne non attribuibili devono essere separate e registrate quando misurabili.
 
 ## 12. Repair, validazione e diversita`
 
@@ -1136,7 +1138,7 @@ import lazy e non possono importare moduli di dominio sperimentali. Il backend
 deve rifiutare un residual problem che non fornisce il contratto del modello
 generico con `unsupported_problem_structure`.
 
-`ClassicalSolveRequest` deve includere almeno `run_id`, `round_index`, `time_limit_seconds`, `remaining_end_to_end_seconds`, `mip_gap_tolerance`, `random_seed`, `threads` e le opzioni di export. Il tempo effettivo assegnato al backend e` il minimo positivo tra `time_limit_seconds` e `remaining_end_to_end_seconds`; se non esiste tempo residuo positivo il backend non deve essere invocato e il run termina con `end_to_end_time_budget_exhausted`.
+`ClassicalSolveRequest` deve includere almeno `run_id`, `round_index`, `time_limit_seconds`, `remaining_end_to_end_seconds`, `mip_gap_tolerance`, `random_seed`, `threads` e le opzioni di export. Il tempo effettivo assegnato al backend e` il minimo positivo tra `time_limit_seconds` e `remaining_end_to_end_seconds`; se non esiste tempo residuo positivo il backend non deve essere invocato e il run termina con `end_to_end_time_limit_exhausted`.
 
 Il risultato deve includere almeno:
 
@@ -1153,7 +1155,7 @@ variable counts
 constraint counts
 effective solver parameters
 model export path, if requested
-remaining time budget at solve start
+remaining time at solve start
 ```
 
 QReduce definisce il contratto per il backend classico ma non impone ne` distribuisce
@@ -1248,7 +1250,7 @@ classical-only e` richiesta solo quando `max_reduction_rounds` e` l'intero zero;
 il numero di round effettivamente eseguiti resta distinto dalla modalita`
 richiesta. Ogni risultato di round conserva la dichiarazione delle protezioni
 quando disponibile, la durata del round inclusi i tentativi di recovery e la
-ratio di riduzione del dominio di quel round. Il budget end-to-end rimane globale.
+ratio di riduzione del dominio di quel round. Il limite temporale end-to-end rimane globale.
 
 Nel single-pass i campioni normalizzati vengono prima deduplicati per vettore
 binario, sommando le occorrenze. Prima di applicare `max_distinct_samples`, la
@@ -1310,7 +1312,7 @@ QReduce deve serializzare tali valori, ma non deve modificarli, verificarne il c
 Quando un'applicazione esterna usa QReduce in un workflow di calibrazione o benchmarking, deve:
 
 ```text
-1. fissare e serializzare prima dell'esecuzione policy candidate, budget, seed, classe di istanze e regole di confronto;
+1. fissare e serializzare prima dell'esecuzione policy candidate, limiti di esecuzione, seed, classe di istanze e regole di confronto;
 2. non usare dati di valutazione finale o informazioni future per scegliere una policy;
 3. includere failure, infeasibility e post-check failed nelle metriche aggregate;
 4. definire nel dominio dell'applicazione il riferimento e la convenzione dell'eventuale objective gap;
@@ -1330,7 +1332,7 @@ per famiglia; il runner generico continua a rispettare `output_root` esplicito.
 La diagnostica di presentazione dei campioni raw del portfolio MV distingue
 l'indipendenza nel grafo di riduzione dalla fattibilità del portafoglio
 originale a selezione fissata. Quest'ultima verifica cardinalità e possibilità
-di soddisfare il budget con i limiti degli asset selezionati. Non modifica il
+di soddisfare il budget di investimento con i limiti degli asset selezionati. Non modifica il
 ranking, il dominio ridotto né il postcheck dell'allocazione finale.
 
 Le CLI di esecuzione degli esperimenti, dopo aver configurato il logging,
@@ -1513,10 +1515,10 @@ postcheck_mode
 
 ### 18.1 Semantica dei timeout
 
-I parametri di timeout e budget temporale seguono una convenzione uniforme:
+I parametri di timeout seguono una convenzione uniforme:
 
 - **Valore positivo**: limite esplicito in secondi. Il backend o la fase
-  corrispondente si interrompe al raggiungimento del limite.
+  corrispondente applica il limite secondo le proprie capacita`; timeout cooperativi e chiamate SDK possono superarlo e non cancellano automaticamente job remoti.
 - **Valore zero (`0`)**: nessun limite. L'esecuzione prosegue fino al
   completamento naturale o all'esaurimento di risorse esterne.
 - **Valori negativi, NaN, infinito, booleani**: rifiutati alla validazione
@@ -1524,27 +1526,30 @@ I parametri di timeout e budget temporale seguono una convenzione uniforme:
 
 Parametri interessati:
 
-- `max_end_to_end_runtime_seconds`: budget globale della pipeline. Con `0`
+- `max_end_to_end_runtime_seconds`: limite temporale globale della pipeline. Con `0`
   la pipeline non ha limite di tempo end-to-end.
 - `time_limit_seconds` (classical solve): limite per ogni invocazione del
   solver classico. Con `0` ogni solve prosegue fino al completamento o
-  all'esaurimento del budget end-to-end (se finito).
+  all'esaurimento del limite temporale end-to-end (se finito).
 - `execution_time_limit_seconds` (MIS): limite per l'esecuzione MIS. Con `0`
   l'esecuzione prosegue senza limite di fase.
 - `compilation_time_limit_seconds` (MIS): limite per la compilazione MIS.
   Con `0` la compilazione prosegue senza limite di fase.
 
 Il timeout effettivo di ogni fase e` il minimo tra il limite di fase
-configurato e il budget end-to-end residuo. Se entrambi sono `0` (illimitati),
-la fase non ha limite temporale. Se il budget end-to-end e` finito ma il
-limite di fase e` `0`, la fase usa il budget residuo come limite. Se il limite
-di fase e` finito ma il budget end-to-end e` `0`, la fase usa il limite di
+configurato e il limite temporale end-to-end residuo. Se entrambi sono `0` (illimitati),
+la fase non ha limite temporale. Se il limite temporale end-to-end e` finito ma il
+limite di fase e` `0`, la fase usa il tempo residuo come limite. Se il limite
+di fase e` finito ma il limite temporale end-to-end e` `0`, la fase usa il limite di
 fase.
 
-Il budget "esaurito" (residuo ≤ 0 con configurazione finita) e` distinto da
-"illimitato" (configurazione = 0). Un budget esaurito interrompe la pipeline
-con `END_TO_END_TIME_BUDGET_EXHAUSTED`; un budget illimitato consente
-l'esecuzione senza vincoli temporali.
+Il limite temporale "esaurito" (residuo ≤ 0 con configurazione finita) e` distinto da
+"illimitato" (configurazione = 0). Un limite esaurito interrompe la pipeline
+con `END_TO_END_TIME_LIMIT_EXHAUSTED`; un limite illimitato consente
+l'esecuzione senza vincoli temporali globali.
+
+Sono supportati esclusivamente i nomi target dei campi temporali, delle API e
+dei reason code. Non sono previsti alias o conversioni dei nomi precedenti.
 
 I default sono 60 secondi sia per `max_end_to_end_runtime_seconds` sia per
 `time_limit_seconds` (classical). Le CLI degli esperimenti documentano i
@@ -1612,13 +1617,13 @@ mis_device_mapping_failed
 mis_remote_submission_failed
 mis_execution_failed
 mis_result_normalization_failed
-mis_execution_time_budget_exhausted
+mis_execution_time_limit_exhausted
 no_valid_mis_candidate
 candidate_domain_too_small
 candidate_domain_no_meaningful_reduction
 protected_items_exceed_candidate_domain_cap
 reduction_round_limit_reached
-end_to_end_time_budget_exhausted
+end_to_end_time_limit_exhausted
 classical_backend_unavailable
 classical_solver_failed
 classical_solver_infeasible
@@ -1692,7 +1697,7 @@ Uno stato `success` richiede un risultato classico post-check feasible senza tim
 ### 20.6 Iterazione
 
 - I domini sono monotoni: `V_(t+1)` deve essere sottoinsieme di `V_t`; gli elementi protetti sono applicati prima del fixing e devono appartenere a `V_t`.
-- Il processo si arresta su target dimension, riduzione marginale insufficiente, limite di round e time budget.
+- Il processo si arresta su target dimension, riduzione marginale insufficiente, limite di round e limite temporale.
 - Il recovery con dominio maggiore ricostruisce da `P_t`, rispetta `max_recovery_attempts` e non riattiva item fissati in round precedenti.
 - Un futuro runner multi-round deve pubblicare artifact completi per ogni round, incluse failure.
 

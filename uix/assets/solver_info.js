@@ -56,7 +56,7 @@
         "Non è esecuzione su QPU né simulazione della dinamica quantistica.",
         "Richiede le dipendenze Ocean (<code>dimod</code>, <code>dwave-samplers</code>) del gruppo <code>experiments</code>.",
         "Nessuna garanzia di ottimalità; i campioni sono soluzioni candidate.",
-        "Il sampling non supporta un limite temporale rigido. La compilazione usa un budget cooperativo: il tempo può superare la scadenza richiesta."
+        "Il sampling non supporta un limite temporale rigido. La compilazione usa un limite temporale cooperativo: il tempo può superare la scadenza richiesta."
       ],
       // Additional warnings shown only when embedding profile is selected
       embeddingWarnings: {
@@ -65,7 +65,7 @@
         items: [
           "Il campionamento rispetta vincoli topologici hardware-like.",
           "Le catene di embedding introducono overhead e possono degradare la qualità.",
-          "La ricerca può non trovare un embedding entro il budget disponibile; il fallimento non dimostra necessariamente incompatibilità con la topologia.",
+          "La ricerca può non trovare un embedding entro il tempo disponibile; il fallimento non dimostra necessariamente incompatibilità con la topologia.",
           "Richiede <code>dwave-system</code>, <code>dwave-graphs</code> e <code>minorminer</code>, inclusi nel gruppo <code>experiments</code>.",
           "Questo è un profilo locale: non rappresenta accesso a hardware reale."
         ]
@@ -92,7 +92,7 @@
         "Massimo 12 nodi nel grafo effettivo (limite dell'emulatore, non fisico).",
         "La ricerca del layout può fallire; non implica impossibilità di rappresentazione.",
         "I pesi MWIS sono valutati classicamente; i campioni non certificano ottimalità.",
-        "Con riduzione attiva, richiede budget end-to-end esplicitamente 0 (illimitato).",
+        "Con riduzione attiva, richiede limite temporale globale esplicitamente disabilitato (0).",
         "Richiede <code>poetry install --with experiments</code> (include <code>pulser-simulation</code>)."
       ]
     },
@@ -107,7 +107,7 @@
         "Qreduce impone un limite di 12 atomi per gli invii remoti.",
         "I pesi MWIS sono valutati classicamente; i campioni non certificano ottimalità.",
         "Il batch_id viene persistito prima del polling per consentire il recupero.",
-        "Accetta un budget positivo; la scadenza locale non annulla il batch remoto.",
+        "Accetta un timeout positivo; la scadenza locale non annulla il batch remoto.",
         "Richiede <code>poetry install --with experiments</code> (include <code>pasqal-cloud</code>)."
       ]
     },

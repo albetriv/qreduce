@@ -146,8 +146,8 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     assert.match(visibleText(card('Conclusione')), /Compromesso tra qualità e tempo/);
     assert.match(visibleText(card('Avvisi')), /traccia.*incompleta/i);
     const thermometer = card('Termometro finale');
-    assert.match(visibleText(thermometer), /Budget solver Baseline 60 s Confronto illimitato/);
-    assert.match(visibleText(thermometer), /Budget pipeline end-to-end Baseline Dato non registrato Confronto Dato non registrato/);
+    assert.match(visibleText(thermometer), /Limite temporale solver Baseline 60 s Confronto illimitato/);
+    assert.match(visibleText(thermometer), /Limite temporale pipeline end-to-end Baseline Dato non registrato Confronto Dato non registrato/);
     assert.match(visibleText(thermometer), /Tempo end-to-end migliorato Baseline 11 s Confronto 5 s/);
     const technical = report.querySelector('.comparison-technical');
     technical.open = true;

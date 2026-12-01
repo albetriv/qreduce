@@ -142,7 +142,7 @@ class IBMRuntimeClient:
                 return None
             value = deadline - monotonic()
             if value <= 0:
-                raise TimeoutError("IBM wait budget expired.")
+                raise TimeoutError("IBM wait limit expired.")
             return value
 
         try:

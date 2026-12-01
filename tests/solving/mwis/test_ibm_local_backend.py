@@ -41,7 +41,7 @@ def compilation_request(p):
         run_id="test",
         round_index=0,
         node_order=p.graph.node_ids,
-        residual_time_budget_seconds=0,
+        remaining_time_seconds=0,
         requested_provider_id="ibm",
         requested_backend_id="local_simulator",
         requested_backend_family=BackendFamily.GATE_BASED,
@@ -101,7 +101,7 @@ def test_shot_limit_including_fallback(monkeypatch, shots, explicit):
         run_id="test", round_index=0, compiled_job_id=job.compiled_job_id,
         node_order=job.node_order, requested_solution_count=1 if explicit else shots,
         execution_parameters={"shots": shots} if explicit else {},
-        residual_time_budget_seconds=0, random_seed=None,
+        remaining_time_seconds=0, random_seed=None,
     )
     result = backend.solve(job, request)
     if shots > 100_000:
@@ -135,7 +135,7 @@ def test_effective_seed_validation_before_aer(monkeypatch, seed):
     request = MISBackendRequest(
         run_id="test", round_index=0, compiled_job_id=job.compiled_job_id,
         node_order=job.node_order, requested_solution_count=1,
-        residual_time_budget_seconds=0, random_seed=seed,
+        remaining_time_seconds=0, random_seed=seed,
     )
     result = backend.solve(job, request)
     if seed is None or (type(seed) is int and 0 <= seed <= 2**32 - 1):
@@ -163,7 +163,7 @@ def test_aer_reproducible_and_normalizes_samples():
         node_order=job.node_order,
         random_seed=31,
         requested_solution_count=256,
-        residual_time_budget_seconds=0,
+        remaining_time_seconds=0,
     )
     first = backend.solve(job, request)
     second = backend.solve(job, request)
@@ -198,7 +198,7 @@ def test_aer_logs_actual_qaoa_stages(caplog):
     request = MISBackendRequest(
         run_id="test", round_index=0, compiled_job_id=job.compiled_job_id,
         node_order=job.node_order, random_seed=31, requested_solution_count=16,
-        residual_time_budget_seconds=0,
+        remaining_time_seconds=0,
     )
     with caplog.at_level(logging.INFO, logger="qreduce.solving.mwis.ibm_local_backend"):
         result = backend.solve(job, request)
@@ -222,7 +222,7 @@ def test_invalid_variational_parameters(monkeypatch, name, value):
     request = MISBackendRequest(
         run_id="test", round_index=0, compiled_job_id=job.compiled_job_id,
         node_order=job.node_order, requested_solution_count=2,
-        residual_time_budget_seconds=0, random_seed=None, execution_parameters={name: value},
+        remaining_time_seconds=0, random_seed=None, execution_parameters={name: value},
     )
     result = backend.solve(job, request)
     assert result.terminal_reason == TerminalReason.INVALID_CONFIGURATION
@@ -313,7 +313,7 @@ def test_rejects_counts_that_do_not_match_shots(monkeypatch):
     result = backend.solve(job, MISBackendRequest(
         run_id="test", round_index=0, compiled_job_id=job.compiled_job_id,
         node_order=job.node_order, random_seed=None, requested_solution_count=2,
-        residual_time_budget_seconds=0,
+        remaining_time_seconds=0,
     ))
     assert result.terminal_reason == TerminalReason.MIS_EXECUTION_FAILED
     assert not result.samples

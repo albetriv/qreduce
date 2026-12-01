@@ -32,7 +32,7 @@
     targetBinary: "",
     minReductionRatio: "",
     numSourceMisCandidates: "",
-    endToEndBudget: "",
+    maxEndToEndRuntime: "",
     classicalTimeLimit: "",
     domainRecovery: "fail",
     infeasibleRecovery: "fail",
@@ -117,7 +117,7 @@
     var valid = true;
     var form = C.$("configForm");
     C.clearErrors(form);
-    C.$("endToEndBudget").setAttribute("aria-invalid", "false");
+    C.$("maxEndToEndRuntime").setAttribute("aria-invalid", "false");
 
     function require(id, condition, message) {
       if (!condition) {
@@ -229,13 +229,13 @@
       "Inserisci un intero >= 0."
     );
 
-    // Budget is always validated (applies to both baseline and reduction)
-    var budget = C.number("endToEndBudget");
-    if (budget !== null) {
+    // Tempo massimo is always validated (applies to both baseline and reduction)
+    var runtime = C.number("maxEndToEndRuntime");
+    if (runtime !== null) {
       require(
-        "endToEndBudget",
-        isFiniteNumber(budget) && budget >= 0,
-        "Il budget deve essere un numero >= 0."
+        "maxEndToEndRuntime",
+        isFiniteNumber(runtime) && runtime >= 0,
+        "Il tempo massimo pipeline deve essere un numero >= 0."
       );
     }
 
@@ -389,33 +389,33 @@
       }
 
       if (isPasqalSolver()) {
-        // Pasqal LOCAL requires explicit budget=0 (unlimited) when reduction is active
+        // Pasqal LOCAL requires explicit runtime=0 (unlimited) when reduction is active
         // The local emulator cannot guarantee meeting a time deadline
-        var budgetForPasqal = C.number("endToEndBudget");
-        var pasqalBudgetError = C.$("pasqalBudgetError");
-        if (budgetForPasqal !== 0) {
-          C.$("endToEndBudget").setAttribute("aria-invalid", "true");
-          if (pasqalBudgetError) {
-            pasqalBudgetError.style.display = "";
+        var runtimeForPasqal = C.number("maxEndToEndRuntime");
+        var pasqalRuntimeError = C.$("pasqalRuntimeError");
+        if (runtimeForPasqal !== 0) {
+          C.$("maxEndToEndRuntime").setAttribute("aria-invalid", "true");
+          if (pasqalRuntimeError) {
+            pasqalRuntimeError.style.display = "";
           }
           valid = false;
         } else {
-          if (pasqalBudgetError) {
-            pasqalBudgetError.style.display = "none";
+          if (pasqalRuntimeError) {
+            pasqalRuntimeError.style.display = "none";
           }
         }
       } else {
-        // Hide Pasqal budget error when Pasqal local is not selected
-        var pasqalBudgetErrorHide = C.$("pasqalBudgetError");
-        if (pasqalBudgetErrorHide) {
-          pasqalBudgetErrorHide.style.display = "none";
+        // Hide Pasqal runtime error when Pasqal local is not selected
+        var pasqalRuntimeErrorHide = C.$("pasqalRuntimeError");
+        if (pasqalRuntimeErrorHide) {
+          pasqalRuntimeErrorHide.style.display = "none";
         }
       }
     } else {
-      // Reduction not active (baseline mode): hide Pasqal budget error
-      var pasqalBudgetErrorBaseline = C.$("pasqalBudgetError");
-      if (pasqalBudgetErrorBaseline) {
-        pasqalBudgetErrorBaseline.style.display = "none";
+      // Reduction not active (baseline mode): hide Pasqal runtime error
+      var pasqalRuntimeErrorBaseline = C.$("pasqalRuntimeError");
+      if (pasqalRuntimeErrorBaseline) {
+        pasqalRuntimeErrorBaseline.style.display = "none";
       }
     }
     // Note: When reduction is NOT active (baseline mode), we skip validation of
@@ -504,11 +504,11 @@
       args.push({ flag: "--max-reduction-rounds", value: maxRounds });
     }
 
-    // Budget end-to-end is ALWAYS included if specified (applies to baseline too)
+    // Tempo massimo end-to-end is ALWAYS included if specified (applies to baseline too)
     // Include 0 explicitly to signal unlimited
-    var budget = C.number("endToEndBudget");
-    if (budget !== null) {
-      args.push({ flag: "--max-end-to-end-runtime-seconds", value: budget });
+    var runtime = C.number("maxEndToEndRuntime");
+    if (runtime !== null) {
+      args.push({ flag: "--max-end-to-end-runtime-seconds", value: runtime });
     }
 
     // Classical time limit is ALWAYS included if specified (applies to baseline too)
@@ -737,7 +737,7 @@
     });
 
     // Reduction-specific policy fields: disabled in baseline mode
-    // NOTE: endToEndBudget is NOT in this list - it stays enabled always
+    // NOTE: maxEndToEndRuntime is NOT in this list - it stays enabled always
     var reductionFields = ["minItems", "maxItems", "targetBinary", "minReductionRatio", "numSourceMisCandidates"];
     reductionFields.forEach(function (id) {
       var el = C.$(id);

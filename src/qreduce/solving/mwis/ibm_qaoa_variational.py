@@ -64,7 +64,7 @@ class VariationalResult:
 
 
 def optimize_qaoa(qubo, evaluator, *, reps=1, max_evaluations, initial_parameters=None):
-    """Minimize evaluator(bound_circuit) with COBYLA and a hard call budget.
+    """Minimize evaluator(bound_circuit) with COBYLA and a maximum call count.
 
     Parameters are ordered as all gammas followed by all betas. The returned
     point is the best actually evaluated, not an unevaluated optimizer point.
@@ -82,13 +82,13 @@ def optimize_qaoa(qubo, evaluator, *, reps=1, max_evaluations, initial_parameter
     evaluations = 0
     best = None
 
-    class BudgetExhausted(Exception):
+    class EvaluationLimitExhausted(Exception):
         pass
 
     def objective(values):
         nonlocal evaluations, best
         if evaluations >= max_evaluations:
-            raise BudgetExhausted
+            raise EvaluationLimitExhausted
         bound = circuit.assign_parameters(dict(zip(parameters, values)), strict=False)
         bound.metadata = {"qaoa_parameters": [float(v) for v in values]}
         evaluations += 1
@@ -101,10 +101,10 @@ def optimize_qaoa(qubo, evaluator, *, reps=1, max_evaluations, initial_parameter
 
     try:
         # SciPy may raise its minimum MAXFUN; the objective guard remains the
-        # authoritative remote-call budget, even during the initial simplex.
+        # authoritative remote-call limit, even during the initial simplex.
         result = minimize(objective, initial, method="COBYLA",
                           options={"maxiter": max(max_evaluations, 2 * reps + 2)})
         success, message = bool(result.success), str(result.message)
-    except BudgetExhausted:
-        success, message = False, "Maximum evaluation budget reached"
+    except EvaluationLimitExhausted:
+        success, message = False, "Maximum evaluation count reached"
     return VariationalResult(best[1], best[0], evaluations, success, message)

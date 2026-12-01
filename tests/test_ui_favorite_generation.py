@@ -116,6 +116,24 @@ def test_cli_writes_json(tmp_path):
     assert json.loads(out.read_text())["entries"][0]["name"] == "example"
 
 
+def test_facility_runtime_generates_current_favorite_field():
+    archive = favorite_from_command(
+        "python -m qreduce.experiments.facility_location.run instance.txt "
+        "--run-id example --max-end-to-end-runtime-seconds 12"
+    )
+    fields = archive["entries"][0]["fields"]
+    assert fields["maxEndToEndRuntime"] == "12"
+    assert "budget" not in fields
+
+
+def test_facility_rejects_removed_runtime_option():
+    with pytest.raises(ValueError, match="Option not supported by the UI: --budget"):
+        favorite_from_command(
+            "python -m qreduce.experiments.facility_location.run instance.txt "
+            "--run-id example --budget 1"
+        )
+
+
 @pytest.mark.parametrize("solver,options", [
     ("local_greedy", ""),
     ("ibm_local_simulator", ""),

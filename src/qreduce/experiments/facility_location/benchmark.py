@@ -9,7 +9,8 @@ from .datasets import load_or_library
 from .run import run
 
 
-def benchmark(instance, prefix, *, output_root="outputs/facility_location", seed=7, budget=60, solver="scip", mis_solver="local_greedy", policy=None, recovery_attempts=15, cap=None):
+def benchmark(instance, prefix, *, output_root="outputs/facility_location", seed=7, max_end_to_end_runtime_seconds=60, solver="scip", mis_solver="local_greedy", policy=None, recovery_attempts=15, cap=None):
+    runtime = max_end_to_end_runtime_seconds
     if not prefix or Path(prefix).name != prefix:
         raise ValueError("prefix must be a single path component")
     root = Path(output_root)
@@ -25,7 +26,7 @@ def benchmark(instance, prefix, *, output_root="outputs/facility_location", seed
         "multi_recovery": {"rounds": 3, "recovery_attempts": recovery_attempts},
     }
     results = {}
-    report = {"instance": str(instance), "seed": seed, "budget_seconds": budget, "solver": solver, "mis_solver": mis_solver, "recovery_attempts": recovery_attempts, "results": results}
+    report = {"instance": str(instance), "seed": seed, "max_end_to_end_runtime_seconds": runtime, "solver": solver, "mis_solver": mis_solver, "recovery_attempts": recovery_attempts, "results": results}
 
     def checkpoint():
         temporary = report_path.with_suffix(".json.tmp")
@@ -44,7 +45,7 @@ def benchmark(instance, prefix, *, output_root="outputs/facility_location", seed
             checkpoint()
             continue
         try:
-            result = run(instance, f"{prefix}-{name}", output_root=output_root, seed=seed, budget=budget, solver=solver, mis_solver=mis_solver, policy=policy, cap=scenario_cap, **options)
+            result = run(instance, f"{prefix}-{name}", output_root=output_root, seed=seed, max_end_to_end_runtime_seconds=runtime, solver=solver, mis_solver=mis_solver, policy=policy, cap=scenario_cap, **options)
         except Exception as error:  # noqa: BLE001 - preserve failure classification in benchmark report
             results[name] = {"execution_error": f"{type(error).__name__}: {error}"}
             checkpoint()

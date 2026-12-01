@@ -89,7 +89,7 @@ def run_portfolio_experiment(
         ibm_qaoa_reps: IBM QAOA depth, default 2.
         ibm_qaoa_maxiter: Optimizer iteration limit; required for QPU, default 100 for Aer.
         ibm_device: Explicit IBM Runtime device, required for QPU runs.
-        ibm_wait_timeout_seconds: Local IBM QPU budget, clamped to the overall budget.
+        ibm_wait_timeout_seconds: Local IBM QPU timeout, clamped to the remaining pipeline time.
         ibm_client_factory: Optional zero-argument IBM Runtime client factory.
         output_root: Root directory for experiment artifacts.
         asset_count: Number of assets in the synthetic portfolio. Must be >= 6.
@@ -105,7 +105,7 @@ def run_portfolio_experiment(
         classical_solver_id: Classical solver to use.
         classical_time_limit_seconds: Maximum time per classical solve invocation.
             A value of 0 means no per-solve time limit (solver runs until
-            completion or end-to-end budget exhaustion). If None, uses the
+            completion or pipeline time limit exhaustion). If None, uses the
             default of 60 seconds. The limit restarts for each solve.
         mis_num_reads: Optional D-Wave num_reads parameter.
         pasqal_shots: Local Pasqal shot count.

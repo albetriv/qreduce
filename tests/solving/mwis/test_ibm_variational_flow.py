@@ -88,7 +88,7 @@ def flow(tmp_path, monkeypatch):
 
     def minimize(objective, initial, *, method, options):
         assert method == "COBYLA"
-        # SciPy's simplex minimum may exceed the enforced remote-call budget.
+        # SciPy's simplex minimum may exceed the enforced remote-call limit.
         assert options["maxiter"] >= 3
         assert list(initial) == points[0]
         for point in points:
@@ -111,7 +111,7 @@ def flow(tmp_path, monkeypatch):
             run_id="variational-run", round_index=0, node_order=graph.node_ids,
             requested_provider_id="ibm", requested_backend_id="cloud_qpu",
             requested_device_id="offline-qpu", required_problem_form=ProblemForm.QUBO,
-            residual_time_budget_seconds=60,
+            remaining_time_seconds=60,
             requested_backend_family=BackendFamily.GATE_BASED,
             requested_execution_mode=ExecutionMode.REMOTE,
         ),
@@ -213,7 +213,7 @@ def test_missing_maxiter_rejected_before_provider_or_journal_access(flow, monkey
         (RemoteJobFailure("remote_failed"), MISCompletionStatus.FAILED,
          TerminalReason.MIS_EXECUTION_FAILED, "remote_failed"),
         (TimeoutError("private-provider-detail"), MISCompletionStatus.TIME_LIMITED,
-         TerminalReason.MIS_EXECUTION_TIME_BUDGET_EXHAUSTED, "local_wait_expired"),
+         TerminalReason.MIS_EXECUTION_TIME_LIMIT_EXHAUSTED, "local_wait_expired"),
         (RuntimeError("private-provider-detail"), MISCompletionStatus.FAILED,
          TerminalReason.MIS_EXECUTION_FAILED, None),
     ],

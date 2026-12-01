@@ -127,7 +127,7 @@ L'architettura separa esplicitamente:
    l'SDK richiede una nuova verifica di compatibilità prima dell'abilitazione.
 2. **Callback persistenza**: chiamato tra invio e polling, scrive atomicamente
    il job reference su file
-3. **Polling** (`wait_for_completion`): attende completamento con budget monotono
+3. **Polling** (`wait_for_completion`): attende completamento con limite temporale monotono
 4. **Lettura** (`read_batch_results`): recupera i risultati dal batch completato
 5. **Decodifica** (`decode_results_to_samples`): converte a RawMISSample,
    condivisa tra esecuzione diretta e recupero
@@ -137,13 +137,13 @@ Questo design garantisce che:
 - Se la persistenza fallisce, l'errore include il batch_id per recupero manuale
 - Il recupero usa la stessa logica di lettura/decodifica dell'esecuzione diretta
 
-### Budget monotono
+### Limite temporale monotono
 
-Il timeout per il polling viene calcolato come budget residuo:
+Il timeout per il polling viene calcolato come tempo residuo:
 ```
-budget_residuo = budget_iniziale - tempo_già_speso_in_solve()
+tempo_residuo = limite_iniziale - tempo_gia_speso_in_solve()
 ```
-Il budget limita nuove letture e pause del polling. Non interrompe una chiamata
+Il limite temporale limita nuove letture e pause del polling. Non interrompe una chiamata
 SDK già in corso, inclusi i retry delle letture: non è una deadline rigida.
 
 ### Verifica TLS
@@ -179,7 +179,7 @@ Questo comando invia un batch reale se il grafo richiede esecuzione remota.
 
 Il configuratore Portfolio MV offre **Pasqal Cloud (EMU_FREE)** solo con la
 riduzione attiva. Usa lo stesso campo Shot di Pasqal locale, ma accetta anche
-un budget positivo. La UIX genera il comando senza leggere credenziali, inviare
+un limite temporale globale positivo. La UIX genera il comando senza leggere credenziali, inviare
 batch o recuperarli; per il recupero si usa il sottocomando CLI `recover-pasqal`.
 
 ### Credenziali

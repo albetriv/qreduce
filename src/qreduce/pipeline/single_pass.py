@@ -340,11 +340,11 @@ def _execute_reduction_round(
         )
     compilation_timeout = effective_timeout(
         config.mis_execution.compilation_time_limit_seconds or 0.0,
-        _remaining_budget_or_zero(config, started_at),
+        _remaining_time_limit_or_zero(config, started_at),
         config.reduction.max_end_to_end_runtime_seconds,
     )
     if not compilation_timeout.validation.is_valid:
-        return _budget_exhausted(config, PipelineStage.MIS)
+        return _time_limit_exhausted(config, PipelineStage.MIS)
     # Determine the effective timeout: None with is_unlimited means no limit (pass 0 to MWIS)
     # A finite value means use that value
     compilation_timeout_value = 0.0 if compilation_timeout.is_unlimited else (compilation_timeout.timeout_seconds or 0.0)
@@ -359,7 +359,7 @@ def _execute_reduction_round(
             run_id=config.run_identity.run_id,
             round_index=_round_index,
             node_order=graph.node_ids,
-            residual_time_budget_seconds=compilation_timeout_value,
+            remaining_time_seconds=compilation_timeout_value,
             requested_provider_id=capabilities.provider_id,
             requested_backend_id=capabilities.backend_id,
             requested_backend_family=capabilities.backend_family,
@@ -384,11 +384,11 @@ def _execute_reduction_round(
         )
     execution_timeout = effective_timeout(
         config.mis_execution.execution_time_limit_seconds or 0.0,
-        _remaining_budget_or_zero(config, started_at),
+        _remaining_time_limit_or_zero(config, started_at),
         config.reduction.max_end_to_end_runtime_seconds,
     )
     if not execution_timeout.validation.is_valid:
-        return _budget_exhausted(
+        return _time_limit_exhausted(
             config, PipelineStage.MIS, mis_compilation_result=compilation
         )
     # Determine the effective timeout: None with is_unlimited means no limit (pass 0 to MWIS)
@@ -406,7 +406,7 @@ def _execute_reduction_round(
                 node_order=graph.node_ids,
                 random_seed=config.mis_execution.random_seed,
                 requested_solution_count=config.mis_execution.requested_solution_count,
-                residual_time_budget_seconds=execution_timeout_value,
+                remaining_time_seconds=execution_timeout_value,
                 execution_parameters=config.mis_execution.provider_parameters,
             ),
             )
@@ -441,7 +441,7 @@ def _execute_reduction_round(
         return _failed(
             config,
             PipelineStage.MIS,
-            execution.terminal_reason or TerminalReason.MIS_EXECUTION_TIME_BUDGET_EXHAUSTED,
+            execution.terminal_reason or TerminalReason.MIS_EXECUTION_TIME_LIMIT_EXHAUSTED,
             execution.diagnostic_message,
             mis_compilation_result=compilation,
             mis_execution_result=execution,
@@ -824,9 +824,9 @@ def _execute_reduction_round(
                 retained_item_ids,
             ),
         )
-    # Check if budget is exhausted (but not if unlimited)
-    if _is_budget_exhausted(config, started_at):
-        return _budget_exhausted(
+    # Check if time limit is exhausted (but not if unlimited)
+    if _is_time_limit_exhausted(config, started_at):
+        return _time_limit_exhausted(
             config,
             PipelineStage.CLASSICAL,
             retained_item_ids,
@@ -847,8 +847,8 @@ def _execute_reduction_round(
                 retained_item_ids,
             ),
         )
-    configured_budget = config.reduction.max_end_to_end_runtime_seconds
-    remaining_budget = _remaining_budget_seconds(config, started_at)
+    configured_time_limit = config.reduction.max_end_to_end_runtime_seconds
+    remaining_time_limit = _remaining_time_limit_seconds(config, started_at)
     with logging_context(stage="classical_solve", solver_id=config.classical_solve.classical_solver_id):
         logger.info("Starting classical solve solver_id=%s", config.classical_solve.classical_solver_id)
         try:
@@ -859,7 +859,7 @@ def _execute_reduction_round(
                 run_id=config.run_identity.run_id,
                 round_index=_round_index,
                 time_limit_seconds=config.classical_solve.time_limit_seconds,
-                remaining_end_to_end_seconds=remaining_budget,
+                remaining_end_to_end_seconds=remaining_time_limit,
                 mip_gap_tolerance=config.classical_solve.mip_gap_tolerance,
                 random_seed=config.classical_solve.random_seed,
                 threads=config.classical_solve.threads,
@@ -868,7 +868,7 @@ def _execute_reduction_round(
                     _model_export_write_path or config.classical_solve.model_export_path
                 ),
                 requested_solver_id=config.classical_solve.classical_solver_id,
-                configured_end_to_end_budget_seconds=configured_budget,
+                configured_end_to_end_runtime_seconds=configured_time_limit,
             ),
             staging_path=_model_export_write_path,
             logical_path=config.classical_solve.model_export_path,
@@ -1105,38 +1105,38 @@ def _resolved_lambda_edge(config: ResolvedRunConfig) -> float:
     return config.lambda_edge_policy.effective_lambda_edge
 
 
-def _remaining_budget_seconds(
+def _remaining_time_limit_seconds(
     config: ResolvedRunConfig, started_at: float
 ) -> float:
-    """Return the remaining end-to-end budget at the current pipeline stage.
+    """Return the remaining end-to-end time limit at the current pipeline stage.
 
     Returns:
-        - 0.0 if the configured budget is 0 (unlimited)
-        - The positive remaining budget if still available
-        - A non-positive value if the budget is exhausted
+        - 0.0 if the configured time limit is 0 (unlimited)
+        - The positive remaining time if still available
+        - A non-positive value if the time limit is exhausted
     """
     configured = config.reduction.max_end_to_end_runtime_seconds
     if configured == 0:
-        return 0.0  # Unlimited budget
+        return 0.0  # Unlimited time
     return configured - (perf_counter() - started_at)
 
 
-def _is_budget_exhausted(config: ResolvedRunConfig, started_at: float) -> bool:
-    """Check if the end-to-end budget is exhausted.
+def _is_time_limit_exhausted(config: ResolvedRunConfig, started_at: float) -> bool:
+    """Check if the end-to-end time limit is exhausted.
 
-    Returns False if the budget is unlimited (configured to 0).
+    Returns False if the time limit is unlimited (configured to 0).
     """
     configured = config.reduction.max_end_to_end_runtime_seconds
     if configured == 0:
-        return False  # Unlimited budget cannot be exhausted
+        return False  # Unlimited time cannot be exhausted
     remaining = configured - (perf_counter() - started_at)
     return remaining <= 0
 
 
-def _remaining_budget_or_zero(config: ResolvedRunConfig, started_at: float) -> float:
-    """Return the remaining end-to-end budget for timeout clamping helpers.
+def _remaining_time_limit_or_zero(config: ResolvedRunConfig, started_at: float) -> float:
+    """Return the remaining end-to-end time limit for timeout clamping helpers.
 
-    If the budget is unlimited (configured to 0), returns 0.0 to signal no limit.
+    If the time limit is unlimited (configured to 0), returns 0.0 to signal no limit.
     """
     configured = config.reduction.max_end_to_end_runtime_seconds
     if configured == 0:
@@ -1144,18 +1144,18 @@ def _remaining_budget_or_zero(config: ResolvedRunConfig, started_at: float) -> f
     return configured - (perf_counter() - started_at)
 
 
-def _budget_exhausted(
+def _time_limit_exhausted(
     config: ResolvedRunConfig,
     stage: PipelineStage,
     retained_item_ids: tuple[str, ...] = (),
     **result_context: object,
 ) -> RoundExecutionResult:
-    """Produce the normalized result used when no positive backend budget remains."""
+    """Produce the normalized result used when no positive backend time_limit remains."""
     return _failed(
         config,
         stage,
-        TerminalReason.END_TO_END_TIME_BUDGET_EXHAUSTED,
-        "The end-to-end time budget was exhausted before the next backend invocation.",
+        TerminalReason.END_TO_END_TIME_LIMIT_EXHAUSTED,
+        "The end-to-end time limit was exhausted before the next backend invocation.",
         retained_item_ids,
         **result_context,
     )

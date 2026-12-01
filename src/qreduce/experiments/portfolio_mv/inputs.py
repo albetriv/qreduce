@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from qreduce.config import (
     DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS,
-    DEFAULT_END_TO_END_BUDGET_SECONDS,
+    DEFAULT_END_TO_END_RUNTIME_SECONDS,
     validate_chain_strength,
     validate_timeout_value,
 )
@@ -40,7 +40,7 @@ DEFAULT_PORTFOLIO_OUTPUT_ROOT = "outputs/portfolio_mv"
 
 
 def validate_ibm_qaoa_options(solver: str, reps: int | None, maxiter: int | None) -> None:
-    """Validate IBM variational parameters, requiring an explicit QPU budget."""
+    """Validate IBM variational parameters, requiring an explicit QPU evaluation limit."""
     if (reps is not None or maxiter is not None) and solver not in {"ibm_local_simulator", "ibm_cloud_qpu"}:
         raise ValueError("IBM QAOA options require ibm_local_simulator or ibm_cloud_qpu")
     if solver == "ibm_cloud_qpu" and maxiter is None:
@@ -94,7 +94,7 @@ def default_reduction_policy(asset_count: int = 30) -> ReductionPolicy:
         num_source_mis_candidates=1,
         min_reduction_ratio=0.1,
         target_binary_variables=3,
-        max_end_to_end_runtime_seconds=DEFAULT_END_TO_END_BUDGET_SECONDS,
+        max_end_to_end_runtime_seconds=DEFAULT_END_TO_END_RUNTIME_SECONDS,
     )
 
 
@@ -179,7 +179,7 @@ def build_synthetic_portfolio_inputs(
         classical_solver_id: Classical solver to use.
         classical_time_limit_seconds: Maximum time per classical solve invocation.
             A value of 0 means no per-solve time limit (solver runs until
-            completion or end-to-end budget exhaustion). If None, uses the
+            completion or pipeline time limit exhaustion). If None, uses the
             default of 60 seconds. The limit restarts for each solve.
         mis_num_reads: Optional D-Wave num_reads parameter.
         pasqal_shots: Local or cloud emulator shot count; defaults to 100.

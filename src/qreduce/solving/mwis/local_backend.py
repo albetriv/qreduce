@@ -64,8 +64,8 @@ class LocalGreedyMISBackend:
                 diagnostic_message="; ".join(issue.message for issue in validation.issues),
             )
         runtime_seconds = perf_counter() - started_at
-        # 0 means unlimited - only check budget if positive
-        if request.residual_time_budget_seconds > 0 and runtime_seconds >= request.residual_time_budget_seconds:
+        # 0 means unlimited - only check time limit if positive
+        if request.remaining_time_seconds > 0 and runtime_seconds >= request.remaining_time_seconds:
             return MISCompilationResult(
                 compiled_job=None,
                 requested_provider_id=request.requested_provider_id,
@@ -74,8 +74,8 @@ class LocalGreedyMISBackend:
                 effective_backend_id=self.backend_id,
                 runtime_seconds=runtime_seconds,
                 completion_status=MISCompletionStatus.TIME_LIMITED,
-                terminal_reason=TerminalReason.MIS_EXECUTION_TIME_BUDGET_EXHAUSTED,
-                diagnostic_message="Local greedy compilation exhausted its residual time budget.",
+                terminal_reason=TerminalReason.MIS_EXECUTION_TIME_LIMIT_EXHAUSTED,
+                diagnostic_message="Local greedy compilation exhausted its remaining time limit.",
                 effective_compilation_parameters=request.compilation_parameters,
             )
         job = CompiledMISJob(
@@ -108,7 +108,7 @@ class LocalGreedyMISBackend:
         )
 
     def solve(self, compiled_job: CompiledMISJob, request: MISBackendRequest) -> MISBackendResult:
-        """Generate dependency-free greedy independent-set samples within the given budget."""
+        """Generate dependency-free greedy independent-set samples within the given time limit."""
         started_at = perf_counter()
         failure = self._validate_execution_request(compiled_job, request)
         if failure is not None:
@@ -116,15 +116,15 @@ class LocalGreedyMISBackend:
         random_generator = random.Random(request.random_seed)
         samples: list[RawMISSample] = []
         for attempt_index in range(request.requested_solution_count):
-            # 0 means unlimited - only check budget if positive
-            if request.residual_time_budget_seconds > 0 and perf_counter() - started_at >= request.residual_time_budget_seconds:
+            # 0 means unlimited - only check time limit if positive
+            if request.remaining_time_seconds > 0 and perf_counter() - started_at >= request.remaining_time_seconds:
                 return self._result(
                     compiled_job,
                     request,
                     tuple(samples),
                     perf_counter() - started_at,
                     MISCompletionStatus.TIME_LIMITED,
-                    TerminalReason.MIS_EXECUTION_TIME_BUDGET_EXHAUSTED,
+                    TerminalReason.MIS_EXECUTION_TIME_LIMIT_EXHAUSTED,
                 )
             delta = self._greedy_delta(compiled_job.compiled_problem, random_generator)
             samples.append(

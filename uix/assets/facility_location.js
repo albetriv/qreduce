@@ -17,7 +17,7 @@
     logConfig: "",
     rounds: "0",
     cap: "",
-    budget: "",
+    maxEndToEndRuntime: "",
     classicalTimeLimit: "",
     seed: "7",
     minReductionRatio: "0.1",
@@ -105,13 +105,13 @@
       );
     }
 
-    // Budget must be non-negative finite number (0 = unlimited)
-    var budget = C.number("budget");
-    if (budget !== null) {
+    // Tempo massimo pipeline must be non-negative finite number (0 = unlimited)
+    var maxEndToEndRuntime = C.number("maxEndToEndRuntime");
+    if (maxEndToEndRuntime !== null) {
       require(
-        "budget",
-        isFiniteNumber(budget) && budget >= 0,
-        "Il budget deve essere un numero >= 0."
+        "maxEndToEndRuntime",
+        isFiniteNumber(maxEndToEndRuntime) && maxEndToEndRuntime >= 0,
+        "Il tempo massimo pipeline deve essere un numero >= 0."
       );
     }
 
@@ -277,10 +277,10 @@
       args.push({ flag: "--seed", value: seed });
     }
 
-    // Budget if specified (include 0 explicitly to signal unlimited)
-    var budget = C.number("budget");
-    if (budget !== null) {
-      args.push({ flag: "--budget", value: budget });
+    // Tempo massimo pipeline if specified (include 0 explicitly to signal unlimited)
+    var maxEndToEndRuntime = C.number("maxEndToEndRuntime");
+    if (maxEndToEndRuntime !== null) {
+      args.push({ flag: "--max-end-to-end-runtime-seconds", value: maxEndToEndRuntime });
     }
 
     // Classical time limit if specified (include 0 explicitly to signal unlimited)
@@ -444,7 +444,8 @@
     C.$("summaryReduction").textContent = rounds + " round" + (rounds !== 1 ? "s" : "");
 
     C.$("summarySolver").textContent = C.value("solver");
-    C.$("summaryBudget").textContent = (C.number("budget") || 60) + " s";
+    var runtime = C.number("maxEndToEndRuntime") ?? 60;
+    C.$("summaryRuntime").textContent = runtime === 0 ? "Illimitato" : runtime + " s";
 
     // Update validation display
     C.updateValidationBadge(isValid);

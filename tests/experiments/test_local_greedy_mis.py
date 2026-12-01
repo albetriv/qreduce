@@ -43,7 +43,7 @@ def make_compilation_request(problem: CanonicalMWISProblem) -> MISCompilationReq
         run_id="run-001",
         round_index=0,
         node_order=problem.graph.node_ids,
-        residual_time_budget_seconds=5.0,
+        remaining_time_seconds=5.0,
         requested_provider_id="local",
         requested_backend_id="greedy_mis",
         requested_backend_family=BackendFamily.CLASSICAL_HEURISTIC,
@@ -66,7 +66,7 @@ def test_local_backend_compiles_and_returns_seeded_binary_samples_in_canonical_o
         node_order=problem.graph.node_ids,
         random_seed=19,
         requested_solution_count=3,
-        residual_time_budget_seconds=5.0,
+        remaining_time_seconds=5.0,
     )
 
     first_result = backend.solve(compilation.compiled_job, request)
@@ -87,7 +87,7 @@ def test_local_backend_rejects_unsupported_problem_form_before_compilation() -> 
         run_id="run-001",
         round_index=0,
         node_order=problem.graph.node_ids,
-        residual_time_budget_seconds=5.0,
+        remaining_time_seconds=5.0,
         requested_provider_id="local",
         requested_backend_id="greedy_mis",
         requested_backend_family=BackendFamily.CLASSICAL_HEURISTIC,
@@ -114,8 +114,8 @@ def test_compilation_rejects_the_actual_problem_size_above_backend_limit() -> No
     assert validation.issues[0].field == "maximum_variables"
 
 
-def test_local_backend_returns_explicit_time_limited_result_when_budget_is_exhausted() -> None:
-    """Budget exhaustion is reported rather than triggering a fallback algorithm."""
+def test_local_backend_returns_explicit_time_limited_result_when_time_limit_is_exhausted() -> None:
+    """Time limit exhaustion is reported rather than triggering a fallback algorithm."""
     backend = LocalGreedyMISBackend()
     problem = make_problem()
     compilation = backend.compile(problem, make_compilation_request(problem))
@@ -129,41 +129,41 @@ def test_local_backend_returns_explicit_time_limited_result_when_budget_is_exhau
             node_order=problem.graph.node_ids,
             random_seed=1,
             requested_solution_count=2,
-            residual_time_budget_seconds=1e-12,
+            remaining_time_seconds=1e-12,
         ),
     )
 
     assert result.completion_status is MISCompletionStatus.TIME_LIMITED
-    assert result.terminal_reason is TerminalReason.MIS_EXECUTION_TIME_BUDGET_EXHAUSTED
+    assert result.terminal_reason is TerminalReason.MIS_EXECUTION_TIME_LIMIT_EXHAUSTED
 
 
-def test_local_backend_returns_time_limited_compilation_when_budget_expires(monkeypatch) -> None:
+def test_local_backend_returns_time_limited_compilation_when_time_limit_expires(monkeypatch) -> None:
     """The declared compilation timeout is enforced before a job is returned."""
     import qreduce.solving.mwis.local_backend as local_backend_module
 
     timestamps = iter((0.0, 0.1))
     monkeypatch.setattr(local_backend_module, "perf_counter", lambda: next(timestamps))
-    request = replace(make_compilation_request(make_problem()), residual_time_budget_seconds=0.05)
+    request = replace(make_compilation_request(make_problem()), remaining_time_seconds=0.05)
 
     result = LocalGreedyMISBackend().compile(make_problem(), request)
 
     assert result.compiled_job is None
     assert result.completion_status is MISCompletionStatus.TIME_LIMITED
-    assert result.terminal_reason is TerminalReason.MIS_EXECUTION_TIME_BUDGET_EXHAUSTED
+    assert result.terminal_reason is TerminalReason.MIS_EXECUTION_TIME_LIMIT_EXHAUSTED
 
 
-# Tests for unlimited budget support (budget=0 semantics)
+# Tests for unlimited time_limit support (time_limit=0 semantics)
 
 
-def test_local_backend_compiles_successfully_with_unlimited_budget() -> None:
-    """Local backend accepts budget=0 (unlimited) for compilation."""
+def test_local_backend_compiles_successfully_with_unlimited_time_limit() -> None:
+    """Local backend accepts time_limit=0 (unlimited) for compilation."""
     backend = LocalGreedyMISBackend()
     problem = make_problem()
     request = MISCompilationRequest(
         run_id="run-001",
         round_index=0,
         node_order=problem.graph.node_ids,
-        residual_time_budget_seconds=0.0,  # 0 = unlimited
+        remaining_time_seconds=0.0,  # 0 = unlimited
         requested_provider_id="local",
         requested_backend_id="greedy_mis",
         requested_backend_family=BackendFamily.CLASSICAL_HEURISTIC,
@@ -177,8 +177,8 @@ def test_local_backend_compiles_successfully_with_unlimited_budget() -> None:
     assert compilation.completion_status is MISCompletionStatus.COMPLETED
 
 
-def test_local_backend_solves_successfully_with_unlimited_budget() -> None:
-    """Local backend accepts budget=0 (unlimited) for execution."""
+def test_local_backend_solves_successfully_with_unlimited_time_limit() -> None:
+    """Local backend accepts time_limit=0 (unlimited) for execution."""
     backend = LocalGreedyMISBackend()
     problem = make_problem()
     compilation = backend.compile(problem, make_compilation_request(problem))
@@ -193,7 +193,7 @@ def test_local_backend_solves_successfully_with_unlimited_budget() -> None:
             node_order=problem.graph.node_ids,
             random_seed=7,
             requested_solution_count=3,
-            residual_time_budget_seconds=0.0,  # 0 = unlimited
+            remaining_time_seconds=0.0,  # 0 = unlimited
         ),
     )
 

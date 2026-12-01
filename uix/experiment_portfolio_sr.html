@@ -319,9 +319,9 @@
                 <!-- PARAM_DESC: Timeout totale end-to-end in secondi. 0 = illimitato. -->
                 <div class="field">
                   <label for="maxRuntime">Timeout totale (s) <span class="param">--max-end-to-end-runtime-seconds</span></label>
-                  <input id="maxRuntime" type="number" min="0" step="1" value="120" aria-describedby="pasqalBudgetError" aria-invalid="false">
-                  <p class="pasqal-budget-error" role="status" id="pasqalBudgetError" style="display: none; margin-top: 10px;">
-                    Con <code>pasqal_local</code> e riduzione attiva, il budget end-to-end deve essere esplicitamente 0 (illimitato).
+                  <input id="maxRuntime" type="number" min="0" step="1" value="120" aria-describedby="pasqalRuntimeError" aria-invalid="false">
+                  <p class="pasqal-runtime-error" role="status" id="pasqalRuntimeError" style="display: none; margin-top: 10px;">
+                    Con <code>pasqal_local</code> e riduzione attiva, il limite temporale globale deve essere esplicitamente disabilitato (0).
                     L'emulatore locale non può garantire una scadenza temporale.
                   </p>
                   <p class="help">Default: 120 (0 = illimitato)</p>
@@ -1028,25 +1028,25 @@
             valid = false;
           }
 
-          // Pasqal requires explicit budget=0 (unlimited) when reduction is active
-          var budgetForPasqal = readNumber('maxRuntime', 0, Infinity, false, true);
-          var pasqalBudgetError = $('pasqalBudgetError');
-          if (budgetForPasqal.value !== 0) {
+          // Pasqal requires explicit runtime=0 (unlimited) when reduction is active
+          var runtimeForPasqal = readNumber('maxRuntime', 0, Infinity, false, true);
+          var pasqalRuntimeError = $('pasqalRuntimeError');
+          if (runtimeForPasqal.value !== 0) {
             $('maxRuntime').setAttribute('aria-invalid', 'true');
-            if (pasqalBudgetError) {
-              pasqalBudgetError.style.display = '';
+            if (pasqalRuntimeError) {
+              pasqalRuntimeError.style.display = '';
             }
             valid = false;
           } else {
-            if (pasqalBudgetError) {
-              pasqalBudgetError.style.display = 'none';
+            if (pasqalRuntimeError) {
+              pasqalRuntimeError.style.display = 'none';
             }
           }
         } else {
-          // Hide Pasqal budget error when Pasqal is not selected
-          var pasqalBudgetErrorHide = $('pasqalBudgetError');
-          if (pasqalBudgetErrorHide) {
-            pasqalBudgetErrorHide.style.display = 'none';
+          // Hide Pasqal runtime error when Pasqal is not selected
+          var pasqalRuntimeErrorHide = $('pasqalRuntimeError');
+          if (pasqalRuntimeErrorHide) {
+            pasqalRuntimeErrorHide.style.display = 'none';
           }
         }
 
@@ -1099,10 +1099,10 @@
           valid = false;
         }
       } else {
-        // Hide Pasqal budget error when reduction is not active
-        var pasqalBudgetErrorBaseline = $('pasqalBudgetError');
-        if (pasqalBudgetErrorBaseline) {
-          pasqalBudgetErrorBaseline.style.display = 'none';
+        // Hide Pasqal runtime error when reduction is not active
+        var pasqalRuntimeErrorBaseline = $('pasqalRuntimeError');
+        if (pasqalRuntimeErrorBaseline) {
+          pasqalRuntimeErrorBaseline.style.display = 'none';
         }
       }
 

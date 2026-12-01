@@ -105,7 +105,7 @@ class PasqalLocalMISBackend:
             )
         if (
             request.requested_device_id not in (None, "WeightedAnalogDevice")
-            or request.residual_time_budget_seconds > 0
+            or request.remaining_time_seconds > 0
         ):
             return fail(
                 TerminalReason.MIS_BACKEND_CAPABILITY_MISMATCH,
@@ -333,7 +333,7 @@ class PasqalLocalMISBackend:
                 "Invalid execution parameters: shots must be a positive integer.",
             )
 
-        # random_seed and time budget not supported by this backend
+        # random_seed and time limit not supported by this backend
         if request.random_seed is not None:
             return result(
                 [],
@@ -341,11 +341,11 @@ class PasqalLocalMISBackend:
                 "Sampling random_seed not supported by this backend.",
             )
 
-        if request.residual_time_budget_seconds > 0:
+        if request.remaining_time_seconds > 0:
             return result(
                 [],
                 TerminalReason.MIS_BACKEND_CAPABILITY_MISMATCH,
-                "Execution time budget not supported by this backend.",
+                "Execution time limit not supported by this backend.",
             )
 
         # =====================================================================

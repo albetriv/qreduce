@@ -152,7 +152,7 @@ def create_batch_once(transport, payload: dict[str, Any], *, deadline: float | N
     if deadline is not None:
         timeout = min(timeout, deadline - perf_counter())
         if timeout <= 0:
-            raise TimeoutError("Execution budget expired before batch creation.")
+            raise TimeoutError("Execution time limit expired before batch creation.")
     try:
         response = transport.session.request(
             "POST", url, json=payload, allow_redirects=False, timeout=timeout,

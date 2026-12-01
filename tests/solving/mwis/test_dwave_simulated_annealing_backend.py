@@ -42,7 +42,7 @@ def make_compilation_request(problem: CanonicalMWISProblem) -> MISCompilationReq
         run_id="run-001",
         round_index=0,
         node_order=problem.graph.node_ids,
-        residual_time_budget_seconds=5.0,
+        remaining_time_seconds=5.0,
         requested_provider_id="dwave",
         requested_backend_id="simulated_annealing",
         requested_backend_family=BackendFamily.ANNEALING,
@@ -142,7 +142,7 @@ def test_backend_compiles_qubo_and_preserves_ocean_samples(monkeypatch) -> None:
             node_order=problem.graph.node_ids,
             random_seed=19,
             requested_solution_count=2,
-            residual_time_budget_seconds=5.0,
+            remaining_time_seconds=5.0,
             execution_parameters={"num_reads": 7, "num_sweeps": 20},
         ),
     )
@@ -182,7 +182,7 @@ def test_backend_rejects_mis_graph_without_silent_representation_substitution(mo
         run_id="run-001",
         round_index=0,
         node_order=problem.graph.node_ids,
-        residual_time_budget_seconds=5.0,
+        remaining_time_seconds=5.0,
         requested_provider_id="dwave",
         requested_backend_id="simulated_annealing",
         requested_backend_family=BackendFamily.ANNEALING,
@@ -246,7 +246,7 @@ def test_backend_rejects_malformed_ocean_sample_labels_and_values(monkeypatch, b
             node_order=problem.graph.node_ids,
             random_seed=None,
             requested_solution_count=1,
-            residual_time_budget_seconds=5.0,
+            remaining_time_seconds=5.0,
         ),
     )
 
@@ -305,7 +305,7 @@ def test_solve_rejects_hardware_profile_without_embedding(monkeypatch) -> None:
             node_order=problem.graph.node_ids,
             random_seed=None,
             requested_solution_count=1,
-            residual_time_budget_seconds=5.0,
+            remaining_time_seconds=5.0,
         ),
     )
 
@@ -367,7 +367,7 @@ def test_solve_rejects_hardware_profile_with_empty_embedding(monkeypatch) -> Non
             node_order=problem.graph.node_ids,
             random_seed=None,
             requested_solution_count=1,
-            residual_time_budget_seconds=5.0,
+            remaining_time_seconds=5.0,
         ),
     )
 

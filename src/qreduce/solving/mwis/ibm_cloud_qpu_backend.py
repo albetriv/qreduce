@@ -276,9 +276,9 @@ class IBMCloudQPUMISBackend:
         )
 
     def solve(self, compiled_job, request):
-        """Submit against a persistent binding and wait within the remaining local budget."""
+        """Submit against a persistent binding and wait within the remaining local time."""
         started = monotonic()
-        seconds = request.residual_time_budget_seconds
+        seconds = request.remaining_time_seconds
         deadline = started + seconds if seconds else None
         shots = request.execution_parameters.get("shots", DEFAULT_SHOTS)
         reps = request.execution_parameters.get("qaoa_reps", 2)
@@ -425,14 +425,14 @@ class IBMCloudQPUMISBackend:
         except DeadlineBeforeSubmission:
             params.update(submission_state="not_submitted")
             return fail(
-                TerminalReason.MIS_EXECUTION_TIME_BUDGET_EXHAUSTED,
+                TerminalReason.MIS_EXECUTION_TIME_LIMIT_EXHAUSTED,
                 "IBM deadline expired before sending.",
                 timed_out=True,
             )
         except WaitTimeout as error:
             params.update(job_id=error.job_id, submission_state="local_wait_expired")
             return fail(
-                TerminalReason.MIS_EXECUTION_TIME_BUDGET_EXHAUSTED,
+                TerminalReason.MIS_EXECUTION_TIME_LIMIT_EXHAUSTED,
                 "IBM local wait expired; the job was not cancelled.",
                 timed_out=True,
             )

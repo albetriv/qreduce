@@ -75,6 +75,12 @@ def portfolio_parser():
     return build_portfolio_parser()
 
 
+@pytest.mark.parametrize("value,expected", [("0", "Illimitato"), ("42", "42 s"), ("", "60 s")])
+def test_facility_runtime_summary(value, expected):
+    result = run_js_generator("facility_location", {"maxEndToEndRuntime": value})
+    assert result["summaryRuntime"] == expected
+
+
 class TestPortfolioMisCandidates:
     """Exercise the exposed aggregation parameter through the actual UI."""
 
@@ -128,7 +134,7 @@ def facility_parser():
     parser.add_argument("--solver", default="scip")
     parser.add_argument("--mis-solver", default="local_greedy")
     parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("--budget", type=float, default=60)
+    parser.add_argument("--max-end-to-end-runtime-seconds", type=float, default=60)
     parser.add_argument("--cap", type=int)
     parser.add_argument("--protect-all", action="store_true")
     parser.add_argument("--recovery-attempts", type=int, default=0)
@@ -159,7 +165,7 @@ def get_facility_location_parser() -> argparse.ArgumentParser:
     parser.add_argument("--solver", default="scip")
     parser.add_argument("--mis-solver", default="local_greedy")
     parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("--budget", type=float, default=60)
+    parser.add_argument("--max-end-to-end-runtime-seconds", type=float, default=60)
     parser.add_argument("--cap", type=int)
     parser.add_argument("--protect-all", action="store_true")
     parser.add_argument("--recovery-attempts", type=int, default=0)
@@ -443,9 +449,9 @@ class TestFacilityLocationJSValidation:
         result = run_js_generator("facility_location", {"runId": "test001", "seed": "1.5"})
         assert result["isValid"] is False
 
-    def test_invalid_budget_negative(self):
-        """Test that negative budget is rejected."""
-        result = run_js_generator("facility_location", {"runId": "test001", "budget": "-1"})
+    def test_invalid_runtime_negative(self):
+        """Test that negative runtime is rejected."""
+        result = run_js_generator("facility_location", {"runId": "test001", "maxEndToEndRuntime": "-1"})
         assert result["isValid"] is False
 
     def test_invalid_cap_negative(self):
@@ -649,14 +655,14 @@ class TestPortfolioModeTransitions:
         assert "--candidate-domain-min-items" not in result["command"]
         assert "--candidate-domain-max-items" not in result["command"]
 
-    def test_baseline_budget_is_serialized(self):
-        """Test that budget is included in baseline command."""
+    def test_baseline_runtime_is_serialized(self):
+        """Test that runtime limit is included in baseline command."""
         result = run_js_generator(
             "portfolio",
             {
                 "runId": "test001",
                 "maxRounds": "0",
-                "endToEndBudget": "120",
+                "maxEndToEndRuntime": "120",
             },
         )
         assert result["isValid"] is True
@@ -950,8 +956,8 @@ class TestPortfolioEmbeddingDOMTransitions:
 class TestPortfolioPasqalBackend:
     """Test Pasqal local backend behavior in portfolio configurators."""
 
-    def test_pasqal_selection_with_budget_zero(self, portfolio_parser):
-        """Test that Pasqal with budget=0 is valid."""
+    def test_pasqal_selection_with_runtime_zero(self, portfolio_parser):
+        """Test that Pasqal with runtime=0 is valid."""
         result = run_js_generator(
             "portfolio",
             {
@@ -959,7 +965,7 @@ class TestPortfolioPasqalBackend:
                 "maxRounds": "1",
                 "misSolver": "pasqal_local",
                 "pasqalShots": "100",
-                "endToEndBudget": "0",
+                "maxEndToEndRuntime": "0",
             },
         )
         assert result["isValid"] is True
@@ -974,8 +980,8 @@ class TestPortfolioPasqalBackend:
         assert parsed.mis_solver_id == "pasqal_local"
         assert parsed.max_end_to_end_runtime_seconds == 0.0
 
-    def test_pasqal_without_budget_zero_invalid(self):
-        """Test that Pasqal without budget=0 is invalid."""
+    def test_pasqal_without_runtime_zero_invalid(self):
+        """Test that Pasqal without runtime=0 is invalid."""
         result = run_js_generator(
             "portfolio",
             {
@@ -983,7 +989,7 @@ class TestPortfolioPasqalBackend:
                 "maxRounds": "1",
                 "misSolver": "pasqal_local",
                 "pasqalShots": "100",
-                "endToEndBudget": "60",  # Not zero!
+                "maxEndToEndRuntime": "60",  # Not zero!
             },
         )
         assert result["isValid"] is False
@@ -997,7 +1003,7 @@ class TestPortfolioPasqalBackend:
                 "maxRounds": "1",
                 "misSolver": "pasqal_local",
                 "pasqalShots": "200",
-                "endToEndBudget": "0",
+                "maxEndToEndRuntime": "0",
             },
         )
         assert result["isValid"] is True
@@ -1019,7 +1025,7 @@ class TestPortfolioPasqalBackend:
                 "maxRounds": "1",
                 "misSolver": "pasqal_local",
                 "pasqalShots": "1e3",  # Should be 1000, not 1
-                "endToEndBudget": "0",
+                "maxEndToEndRuntime": "0",
             },
         )
         assert result["isValid"] is True
@@ -1036,7 +1042,7 @@ class TestPortfolioPasqalBackend:
                 "maxRounds": "1",
                 "misSolver": "pasqal_local",
                 "pasqalShots": "-1",
-                "endToEndBudget": "0",
+                "maxEndToEndRuntime": "0",
             },
         )
         assert result["isValid"] is False
@@ -1050,7 +1056,7 @@ class TestPortfolioPasqalBackend:
                 "maxRounds": "1",
                 "misSolver": "pasqal_local",
                 "pasqalShots": "0",
-                "endToEndBudget": "0",
+                "maxEndToEndRuntime": "0",
             },
         )
         assert result["isValid"] is False
@@ -1064,7 +1070,7 @@ class TestPortfolioPasqalBackend:
                 "maxRounds": "1",
                 "misSolver": "pasqal_local",
                 "pasqalShots": "100.5",
-                "endToEndBudget": "0",
+                "maxEndToEndRuntime": "0",
             },
         )
         assert result["isValid"] is False
@@ -1087,18 +1093,18 @@ class TestPortfolioPasqalBackend:
         assert "--pasqal-shots" not in result["command"]
 
     def test_pasqal_error_hidden_in_baseline(self):
-        """Test that Pasqal budget error is hidden when switching to baseline.
+        """Test that Pasqal runtime error is hidden when switching to baseline.
         
         Regression test: Error message should be hidden when reduction is disabled.
         """
-        # First set Pasqal with non-zero budget (invalid)
+        # First set Pasqal with non-zero runtime (invalid)
         result1 = run_js_generator(
             "portfolio",
             {
                 "runId": "pasqal_test",
                 "maxRounds": "1",
                 "misSolver": "pasqal_local",
-                "endToEndBudget": "60",  # Invalid!
+                "maxEndToEndRuntime": "60",  # Invalid!
             },
         )
         assert result1["isValid"] is False
@@ -1110,10 +1116,10 @@ class TestPortfolioPasqalBackend:
                 "runId": "pasqal_test",
                 "maxRounds": "0",  # Baseline
                 "misSolver": "pasqal_local",
-                "endToEndBudget": "60",
+                "maxEndToEndRuntime": "60",
             },
         )
-        # Should be valid in baseline - Pasqal budget requirement doesn't apply
+        # Should be valid in baseline - Pasqal runtime requirement doesn't apply
         assert result2["isValid"] is True
 
     def test_pasqal_to_dwave_transition(self, portfolio_parser):
@@ -1126,12 +1132,12 @@ class TestPortfolioPasqalBackend:
                 "maxRounds": "1",
                 "misSolver": "pasqal_local",
                 "pasqalShots": "150",
-                "endToEndBudget": "0",
+                "maxEndToEndRuntime": "0",
             },
         )
         assert result1["isValid"] is True
 
-        # Switch to D-Wave (can use non-zero budget)
+        # Switch to D-Wave (can use non-zero runtime)
         result2 = run_js_generator(
             "portfolio",
             {
@@ -1139,7 +1145,7 @@ class TestPortfolioPasqalBackend:
                 "maxRounds": "1",
                 "misSolver": "dwave_simulated_annealing",
                 "numReads": "100",
-                "endToEndBudget": "60",
+                "maxEndToEndRuntime": "60",
             },
         )
         assert result2["isValid"] is True
@@ -1169,7 +1175,7 @@ class TestPortfolioPasqalCloudBackend:
         fields = {
             "misSolver": "pasqal_cloud_emulator",
             "maxRounds": "1",
-            "endToEndBudget": "60",
+            "maxEndToEndRuntime": "60",
         }
         if shots is not None:
             fields["pasqalShots"] = str(shots)
@@ -1199,8 +1205,8 @@ class TestPortfolioPasqalCloudBackend:
 class TestPortfolioSRPasqalBackend:
     """Test Pasqal backend in portfolio_sr configurator."""
 
-    def test_pasqal_sr_with_budget_zero(self):
-        """Test that Pasqal in SR with budget=0 is valid."""
+    def test_pasqal_sr_with_runtime_zero(self):
+        """Test that Pasqal in SR with runtime=0 is valid."""
         result = run_js_generator(
             "portfolio_sr",
             {
@@ -1230,8 +1236,8 @@ class TestPortfolioSRPasqalBackend:
         assert result["isValid"] is True
         assert "--pasqal-shots 1000" in result["command"]
 
-    def test_pasqal_sr_without_budget_zero_invalid(self):
-        """Test that Pasqal SR without budget=0 is invalid."""
+    def test_pasqal_sr_without_runtime_zero_invalid(self):
+        """Test that Pasqal SR without runtime=0 is invalid."""
         result = run_js_generator(
             "portfolio_sr",
             {
@@ -1291,19 +1297,19 @@ class TestSolverInfoPanelDOMTransitions:
         cloud_flags = ["pasqal_cloud_emulator", "--pasqal-emulator-service"]
         steps = [
             {"set": {"maxRounds": "1", "misSolver": "pasqal_cloud_emulator",
-                     "pasqalShots": "250", "endToEndBudget": "60"}, "verify": {
+                     "pasqalShots": "250", "maxEndToEndRuntime": "60"}, "verify": {
                 "pasqalCloudParams": {"visible": True, "includes": "~/.pasqual/credentials"},
                 "misSolverInfoContainer": {"includes": "Pasqal Cloud (EMU_FREE)"},
                 "pasqalShots": {"visible": True, "disabled": False},
-                "pasqalBudgetError": {"visible": False},
+                "pasqalRuntimeError": {"visible": False},
                 "cliPreview": {"includes": [*cloud_flags, "--pasqal-shots 250"]},
             }},
             {"set": {"misSolver": "pasqal_local"}, "verify": {
                 "pasqalCloudParams": {"visible": False},
-                "pasqalBudgetError": {"visible": True},
+                "pasqalRuntimeError": {"visible": True},
                 "copyCommand": {"disabled": True},
             }},
-            {"set": {"endToEndBudget": "0"}, "verify": {
+            {"set": {"maxEndToEndRuntime": "0"}, "verify": {
                 "cliPreview": {"includes": ["pasqal_local", "--pasqal-shots 250"], "excludes": cloud_flags},
                 "copyCommand": {"disabled": False},
             }},

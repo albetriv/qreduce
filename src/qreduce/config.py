@@ -11,8 +11,8 @@ from qreduce.status import TerminalReason
 # value for classical_time_limit_seconds.
 DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS: float = 60.0
 
-# Default budget for end-to-end pipeline execution when not explicitly configured.
-DEFAULT_END_TO_END_BUDGET_SECONDS: float = 60.0
+# Default time limit for end-to-end pipeline execution when not configured.
+DEFAULT_END_TO_END_RUNTIME_SECONDS: float = 60.0
 
 LOCAL_CHAIN_EMBEDDING_PROFILES = ("pegasus_p16", "zephyr_z12")
 
@@ -47,7 +47,7 @@ def validate_chain_strength(
 
 
 def validate_timeout_value(value: object, field_name: str) -> str | None:
-    """Validate a timeout or budget value.
+    """Validate a timeout or time limit value.
 
     Accepts finite floats >= 0. Rejects booleans, NaN, infinity, negative
     values, and non-numeric types. Returns None if valid, or an error message.
@@ -104,17 +104,17 @@ class ValidationResult:
 
 @dataclass(frozen=True, slots=True)
 class EffectiveTimeout:
-    """Timeout determined from classical limit and residual budget.
+    """Timeout determined from classical limit and remaining time.
 
     Represents the actual time limit to pass to a backend, distinguishing:
     - A finite limit (timeout_seconds > 0)
     - No configured limit (is_unlimited=True, timeout_seconds=None)
-    - Budget exhausted (is_unlimited=False, timeout_seconds=None, validation invalid)
+    - Time limit exhausted (is_unlimited=False, timeout_seconds=None, validation invalid)
 
     The backend should:
     - Apply the limit if timeout_seconds is finite and positive
     - Run without a time limit if is_unlimited is True
-    - Not run at all if validation is invalid (budget exhausted)
+    - Not run at all if validation is invalid (time limit exhausted)
     """
 
     timeout_seconds: float | None
@@ -472,31 +472,31 @@ def validate_resolved_run_config(config: ResolvedRunConfig) -> ValidationResult:
 
 def effective_timeout(
     requested_timeout_seconds: float,
-    residual_end_to_end_budget_seconds: float,
-    configured_end_to_end_budget_seconds: float,
+    remaining_end_to_end_seconds: float,
+    configured_end_to_end_runtime_seconds: float,
 ) -> EffectiveTimeout:
     """Compute the effective timeout for a backend invocation.
 
     This function determines the actual time limit considering three inputs:
     - The requested timeout for this specific operation (e.g., classical solver limit)
-    - The remaining end-to-end budget (configured budget minus elapsed time)
-    - The originally configured end-to-end budget (to distinguish 0=unlimited from exhausted)
+    - The remaining end-to-end time limit (configured time limit minus elapsed time)
+    - The originally configured end-to-end time limit (to distinguish 0=unlimited from exhausted)
 
     Semantics of 0:
     - requested_timeout_seconds = 0: No limit for this operation
-    - configured_end_to_end_budget_seconds = 0: No global budget limit
+    - configured_end_to_end_runtime_seconds = 0: No global time limit
 
     Return cases:
-    - Budget exhausted (remaining <= 0 with configured > 0): invalid, backend should not run
-    - Both unlimited (timeout=0 and budget=0): is_unlimited=True, no time limit
-    - Timeout unlimited, budget finite: use remaining budget
-    - Timeout finite, budget unlimited: use timeout
-    - Both finite: use minimum of timeout and remaining budget
+    - Time limit exhausted (remaining <= 0 with configured > 0): invalid, backend should not run
+    - Both unlimited (timeout=0 and time_limit=0): is_unlimited=True, no time limit
+    - Timeout unlimited, time limit finite: use remaining time
+    - Timeout finite, time limit unlimited: use timeout
+    - Both finite: use minimum of timeout and remaining time
 
     Args:
         requested_timeout_seconds: Per-operation limit (0 = unlimited).
-        residual_end_to_end_budget_seconds: Remaining budget (may be <= 0 if exhausted).
-        configured_end_to_end_budget_seconds: Original budget (0 = unlimited).
+        remaining_end_to_end_seconds: Remaining time (may be <= 0 if exhausted).
+        configured_end_to_end_runtime_seconds: Original time_limit (0 = unlimited).
 
     Returns:
         EffectiveTimeout with the resolved limit, validity, and unlimited flag.
@@ -515,70 +515,70 @@ def effective_timeout(
             is_unlimited=False,
         )
 
-    if isinstance(configured_end_to_end_budget_seconds, bool) or not math.isfinite(configured_end_to_end_budget_seconds) or configured_end_to_end_budget_seconds < 0:
+    if isinstance(configured_end_to_end_runtime_seconds, bool) or not math.isfinite(configured_end_to_end_runtime_seconds) or configured_end_to_end_runtime_seconds < 0:
         return EffectiveTimeout(
             timeout_seconds=None,
             validation=ValidationResult.invalid(
                 ValidationIssue(
-                    code="invalid_configured_budget",
-                    field="configured_end_to_end_budget_seconds",
-                    message="Configured budget must be a finite number >= 0.",
+                    code="invalid_configured_runtime",
+                    field="configured_end_to_end_runtime_seconds",
+                    message="Configured time limit must be a finite number >= 0.",
                 )
             ),
             is_unlimited=False,
         )
 
     # Residual may be negative if exhausted, but must still be finite (not NaN/inf)
-    if isinstance(residual_end_to_end_budget_seconds, bool) or not math.isfinite(residual_end_to_end_budget_seconds):
+    if isinstance(remaining_end_to_end_seconds, bool) or not math.isfinite(remaining_end_to_end_seconds):
         return EffectiveTimeout(
             timeout_seconds=None,
             validation=ValidationResult.invalid(
                 ValidationIssue(
-                    code="invalid_residual_budget",
-                    field="residual_end_to_end_budget_seconds",
-                    message="Residual budget must be a finite number.",
+                    code="invalid_remaining_time",
+                    field="remaining_end_to_end_seconds",
+                    message="Remaining time must be a finite number.",
                 )
             ),
             is_unlimited=False,
         )
 
     timeout_unlimited = requested_timeout_seconds == 0
-    budget_unlimited = configured_end_to_end_budget_seconds == 0
+    time_limit_unlimited = configured_end_to_end_runtime_seconds == 0
 
-    # Case 1: Budget is configured (finite > 0) but exhausted
-    if not budget_unlimited and residual_end_to_end_budget_seconds <= 0:
+    # Case 1: Time limit is configured (finite > 0) but exhausted
+    if not time_limit_unlimited and remaining_end_to_end_seconds <= 0:
         return EffectiveTimeout(
             timeout_seconds=None,
             validation=ValidationResult.invalid(
                 ValidationIssue(
-                    code="budget_exhausted",
-                    field="residual_end_to_end_budget_seconds",
-                    message="The end-to-end time budget has been exhausted.",
+                    code="time_limit_exhausted",
+                    field="remaining_end_to_end_seconds",
+                    message="The end-to-end time limit has been exhausted.",
                 ),
-                terminal_reason=TerminalReason.END_TO_END_TIME_BUDGET_EXHAUSTED,
+                terminal_reason=TerminalReason.END_TO_END_TIME_LIMIT_EXHAUSTED,
             ),
             is_unlimited=False,
         )
 
     # Case 2: Both limits are unlimited (0)
-    if timeout_unlimited and budget_unlimited:
+    if timeout_unlimited and time_limit_unlimited:
         return EffectiveTimeout(
             timeout_seconds=None,
             validation=ValidationResult.valid(),
             is_unlimited=True,
         )
 
-    # Case 3: Timeout is unlimited but budget is finite
+    # Case 3: Timeout is unlimited but time limit is finite
     if timeout_unlimited:
-        # Use the full remaining budget
+        # Use the full remaining time
         return EffectiveTimeout(
-            timeout_seconds=residual_end_to_end_budget_seconds,
+            timeout_seconds=remaining_end_to_end_seconds,
             validation=ValidationResult.valid(),
             is_unlimited=False,
         )
 
-    # Case 4: Budget is unlimited but timeout is finite
-    if budget_unlimited:
+    # Case 4: Time limit is unlimited but timeout is finite
+    if time_limit_unlimited:
         return EffectiveTimeout(
             timeout_seconds=requested_timeout_seconds,
             validation=ValidationResult.valid(),
@@ -587,7 +587,7 @@ def effective_timeout(
 
     # Case 5: Both are finite - use the minimum
     return EffectiveTimeout(
-        timeout_seconds=min(requested_timeout_seconds, residual_end_to_end_budget_seconds),
+        timeout_seconds=min(requested_timeout_seconds, remaining_end_to_end_seconds),
         validation=ValidationResult.valid(),
         is_unlimited=False,
     )
@@ -635,7 +635,7 @@ def _require_finite_nonnegative(
 ) -> None:
     """Require a finite value >= 0.
 
-    Used for timeout and budget fields where 0 means 'unlimited'.
+    Used for timeout and time limit fields where 0 means 'unlimited'.
     Rejects booleans, negative values, NaN, and infinity.
     """
     if isinstance(value, bool) or not math.isfinite(value) or value < 0:

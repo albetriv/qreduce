@@ -137,12 +137,12 @@ def cloud(monkeypatch, tmp_path):
     return state, calls, reference
 
 
-def _run(monkeypatch, tmp_path, *, explicit_shots=True, budget=0):
+def _run(monkeypatch, tmp_path, *, explicit_shots=True, max_runtime=0):
     monkeypatch.setattr(sys, "argv", [
         "portfolio_mv", "--output-root", str(tmp_path), "--run-id", "cloud-run",
         "--asset-count", "6", "--graph-edge-mode", "correlation_only", "--correlation-threshold", "0.9",
         "--mis-solver-id", "pasqal_cloud_emulator", "--pasqal-emulator-service", "emu_free",
-        "--max-end-to-end-runtime-seconds", str(budget),
+        "--max-end-to-end-runtime-seconds", str(max_runtime),
         *(["--pasqal-shots", "64"] if explicit_shots else []),
     ])
     return cli.main()
@@ -271,7 +271,7 @@ def test_timeout_after_id_preserves_reference_without_polling(monkeypatch, tmp_p
     state.update(clock=0, expire_after_post=True)
     monkeypatch.setattr(backend, "perf_counter", lambda: state["clock"])
     monkeypatch.setattr(submission, "perf_counter", lambda: state["clock"])
-    assert _run(monkeypatch, tmp_path, budget=30) == 0
+    assert _run(monkeypatch, tmp_path, max_runtime=30) == 0
     assert [method for method, _ in calls] == ["POST"]
     assert reference.exists()
     report = (tmp_path / "cloud-run" / "run_result.json").read_text()

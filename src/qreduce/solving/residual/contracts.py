@@ -16,20 +16,20 @@ class ClassicalSolveRequest:
 
     Attributes:
         time_limit_seconds: Per-solve timeout. A value of 0 means no per-solve
-            limit; the solver runs until completion or end-to-end budget exhaustion.
-        remaining_end_to_end_seconds: Budget left at request creation time.
-            May be <= 0 if the budget is exhausted. Ignored if budget is unlimited.
-        configured_end_to_end_budget_seconds: Originally configured budget.
-            A value of 0 means no global budget was configured (unlimited).
+            limit; the solver runs until completion or end-to-end time limit exhaustion.
+        remaining_end_to_end_seconds: Time limit left at request creation time.
+            May be <= 0 if the time limit is exhausted. Ignored if time limit is unlimited.
+        configured_end_to_end_runtime_seconds: Originally configured time limit.
+            A value of 0 means no global time limit was configured (unlimited).
             This field is required to correctly distinguish "unlimited" from
-            "exhausted" budget states.
+            "exhausted" time limit states.
     """
 
     run_id: str
     round_index: int
     time_limit_seconds: float
     remaining_end_to_end_seconds: float
-    configured_end_to_end_budget_seconds: float
+    configured_end_to_end_runtime_seconds: float
     mip_gap_tolerance: float | None
     random_seed: int | None
     threads: int | None
@@ -45,7 +45,7 @@ class ClassicalSolveRequest:
             raise ValueError("round_index must be non-negative.")
         _require_nonnegative_finite(self.time_limit_seconds, "time_limit_seconds")
         _require_finite(self.remaining_end_to_end_seconds, "remaining_end_to_end_seconds")
-        _require_nonnegative_finite(self.configured_end_to_end_budget_seconds, "configured_end_to_end_budget_seconds")
+        _require_nonnegative_finite(self.configured_end_to_end_runtime_seconds, "configured_end_to_end_runtime_seconds")
         if self.mip_gap_tolerance is not None:
             _require_nonnegative_finite(self.mip_gap_tolerance, "mip_gap_tolerance")
         if self.threads is not None and self.threads < 1:
@@ -62,33 +62,33 @@ class ClassicalSolveRequest:
 
         Return values:
         - None with is_unlimited=True: No time limit (backend runs to completion)
-        - None with is_unlimited=False: Budget exhausted, backend should NOT run
+        - None with is_unlimited=False: Time limit exhausted, backend should NOT run
         - float > 0: Backend should use this time limit
 
         Cases:
-        - Budget configured (> 0) but exhausted (remaining <= 0): None (don't run)
-        - Both unlimited (time_limit=0 and budget=0): None (is_unlimited=True)
-        - Timeout unlimited (0), budget finite: remaining budget
-        - Timeout finite, budget unlimited (0): timeout
+        - Time limit configured (> 0) but exhausted (remaining <= 0): None (don't run)
+        - Both unlimited (per-solve timeout=0 and global limit=0): None (is_unlimited=True)
+        - Timeout unlimited (0), time limit finite: remaining time
+        - Timeout finite, time limit unlimited (0): timeout
         - Both finite: min(timeout, remaining)
         """
         timeout_unlimited = self.time_limit_seconds == 0
-        budget_unlimited = self.configured_end_to_end_budget_seconds == 0
+        time_limit_unlimited = self.configured_end_to_end_runtime_seconds == 0
 
-        # Budget is configured but exhausted
-        if not budget_unlimited and self.remaining_end_to_end_seconds <= 0:
+        # Time limit is configured but exhausted
+        if not time_limit_unlimited and self.remaining_end_to_end_seconds <= 0:
             return None
 
         # Both unlimited - signal via None but caller checks is_unlimited
-        if timeout_unlimited and budget_unlimited:
+        if timeout_unlimited and time_limit_unlimited:
             return None
 
-        # Timeout unlimited, use remaining budget
+        # Timeout unlimited, use remaining time
         if timeout_unlimited:
             return self.remaining_end_to_end_seconds
 
-        # Budget unlimited, use timeout
-        if budget_unlimited:
+        # Time limit unlimited, use timeout
+        if time_limit_unlimited:
             return self.time_limit_seconds
 
         # Both finite, use minimum
@@ -96,14 +96,14 @@ class ClassicalSolveRequest:
 
     @property
     def is_unlimited(self) -> bool:
-        """Return True if no time limit is configured (both timeout and budget are 0)."""
-        return self.time_limit_seconds == 0 and self.configured_end_to_end_budget_seconds == 0
+        """Return True if both per-solve and global time limits are zero."""
+        return self.time_limit_seconds == 0 and self.configured_end_to_end_runtime_seconds == 0
 
     @property
-    def is_budget_exhausted(self) -> bool:
-        """Return True if the end-to-end budget was configured and is now exhausted."""
-        if self.configured_end_to_end_budget_seconds == 0:
-            return False  # No budget configured means it cannot be exhausted
+    def is_time_limit_exhausted(self) -> bool:
+        """Return True if the end-to-end time limit was configured and is now exhausted."""
+        if self.configured_end_to_end_runtime_seconds == 0:
+            return False  # No time limit configured means it cannot be exhausted
         return self.remaining_end_to_end_seconds <= 0
 
     def to_dict(self) -> dict[str, object]:
@@ -128,7 +128,7 @@ class ClassicalSolveResult:
     constraint_count: int | None = None
     effective_solver_parameters: Mapping[str, object] = field(default_factory=dict)
     model_export_path: str | None = None
-    remaining_time_budget_at_start_seconds: float | None = None
+    remaining_time_at_start_seconds: float | None = None
     diagnostic_message: str | None = None
     requested_solver_id: str = "unspecified"
     effective_solver_id: str | None = None

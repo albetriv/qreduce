@@ -811,6 +811,7 @@ var QReduceCommon = (function () {
     panel.className = "favorites";
     panel.setAttribute("aria-labelledby", "favoritesTitle");
     panel.innerHTML = '<h3 id="favoritesTitle">Comandi preferiti</h3>' +
+      '<p class="help">Il comando nel JSON è uno snapshot storico; Carica rigenera il comando dai campi con le regole correnti, senza eseguirlo.</p>' +
       '<p id="favoritesStorage" class="help" role="status"></p>' +
       '<label for="favoriteName">Nome del preferito</label>' +
       '<input id="favoriteName" maxlength="160" autocomplete="off">' +
@@ -1040,7 +1041,7 @@ var QReduceCommon = (function () {
     $("loadFavorite").addEventListener("click", function () {
       var entry = entries.find(function (item) { return item.name === list.value; });
       if (!entry) return;
-      validateArchive(envelope([entry]));
+      entry = validateArchive(envelope([entry]))[0];
       // Legacy MV favorites predate this optional field. Do not inherit the
       // previous configuration's candidate count when restoring them.
       if (family === "portfolio_mv" && !Object.prototype.hasOwnProperty.call(entry.fields, "numSourceMisCandidates")) {

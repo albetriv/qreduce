@@ -23,7 +23,7 @@ class ReductionPolicy:
     Attributes:
         max_end_to_end_runtime_seconds: Maximum wall-clock time for the entire
             pipeline run, shared across all rounds and recovery attempts.
-            A value of 0 means no time limit is enforced. The budget does not
+            A value of 0 means no time limit is enforced. The time limit does not
             reset between rounds or recovery attempts. Default is 60 seconds
             when not explicitly configured.
     """
@@ -93,7 +93,7 @@ class ClassicalSolveOptions:
     Attributes:
         time_limit_seconds: Maximum time for each invocation of the classical
             solver. A value of 0 means no per-solve time limit is enforced;
-            the solver runs until completion or until the end-to-end budget
+            the solver runs until completion or until the end-to-end time limit
             (if configured) is exhausted. Default is 60 seconds when not
             explicitly configured. The limit restarts for each solve; it is
             not cumulative across rounds or recovery attempts.

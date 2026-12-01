@@ -6,15 +6,15 @@ from qreduce.solving.residual import ClassicalSolveRequest, ClassicalSolveResult
 from qreduce.status import ClassicalSolverStatus, TerminalReason
 
 
-def test_effective_time_limit_is_clamped_to_remaining_budget() -> None:
-    """The solver cannot consume more than the end-to-end budget still available."""
+def test_effective_time_limit_is_clamped_to_remaining_time_limit() -> None:
+    """The solver cannot consume more than the end-to-end time_limit still available."""
     # Both finite: use minimum (5.0 < 30.0)
     request = ClassicalSolveRequest(
         run_id="run-001",
         round_index=0,
         time_limit_seconds=30.0,
         remaining_end_to_end_seconds=5.0,
-        configured_end_to_end_budget_seconds=60.0,
+        configured_end_to_end_runtime_seconds=60.0,
         mip_gap_tolerance=None,
         random_seed=None,
         threads=None,
@@ -24,18 +24,18 @@ def test_effective_time_limit_is_clamped_to_remaining_budget() -> None:
 
     assert request.effective_time_limit_seconds == 5.0
     assert request.is_unlimited is False
-    assert request.is_budget_exhausted is False
+    assert request.is_time_limit_exhausted is False
 
 
-def test_no_remaining_budget_forbids_backend_invocation() -> None:
-    """A non-positive residual budget (with configured budget) forbids invocation."""
-    # Budget was configured (60.0) but is exhausted (remaining=0.0)
+def test_no_remaining_time_limit_forbids_backend_invocation() -> None:
+    """A non-positive residual time_limit (with configured time_limit) forbids invocation."""
+    # Time limit was configured (60.0) but is exhausted (remaining=0.0)
     request = ClassicalSolveRequest(
         run_id="run-001",
         round_index=0,
         time_limit_seconds=30.0,
         remaining_end_to_end_seconds=0.0,
-        configured_end_to_end_budget_seconds=60.0,
+        configured_end_to_end_runtime_seconds=60.0,
         mip_gap_tolerance=None,
         random_seed=None,
         threads=None,
@@ -44,18 +44,18 @@ def test_no_remaining_budget_forbids_backend_invocation() -> None:
     )
 
     assert request.effective_time_limit_seconds is None
-    assert request.is_budget_exhausted is True
+    assert request.is_time_limit_exhausted is True
     assert request.is_unlimited is False
 
 
-def test_unlimited_when_both_timeout_and_budget_are_zero() -> None:
-    """When both timeout and budget are 0, the request is unlimited."""
+def test_unlimited_when_both_timeout_and_time_limit_are_zero() -> None:
+    """When both timeout and time_limit are 0, the request is unlimited."""
     request = ClassicalSolveRequest(
         run_id="run-001",
         round_index=0,
         time_limit_seconds=0.0,
         remaining_end_to_end_seconds=0.0,
-        configured_end_to_end_budget_seconds=0.0,
+        configured_end_to_end_runtime_seconds=0.0,
         mip_gap_tolerance=None,
         random_seed=None,
         threads=None,
@@ -65,17 +65,17 @@ def test_unlimited_when_both_timeout_and_budget_are_zero() -> None:
 
     assert request.effective_time_limit_seconds is None
     assert request.is_unlimited is True
-    assert request.is_budget_exhausted is False
+    assert request.is_time_limit_exhausted is False
 
 
-def test_timeout_used_when_budget_unlimited() -> None:
-    """When budget is unlimited (0) but timeout is finite, use timeout."""
+def test_timeout_used_when_time_limit_unlimited() -> None:
+    """When time_limit is unlimited (0) but timeout is finite, use timeout."""
     request = ClassicalSolveRequest(
         run_id="run-001",
         round_index=0,
         time_limit_seconds=10.0,
         remaining_end_to_end_seconds=0.0,
-        configured_end_to_end_budget_seconds=0.0,
+        configured_end_to_end_runtime_seconds=0.0,
         mip_gap_tolerance=None,
         random_seed=None,
         threads=None,
@@ -87,14 +87,14 @@ def test_timeout_used_when_budget_unlimited() -> None:
     assert request.is_unlimited is False
 
 
-def test_remaining_budget_used_when_timeout_unlimited() -> None:
-    """When timeout is unlimited (0) but budget is finite, use remaining budget."""
+def test_remaining_time_limit_used_when_timeout_unlimited() -> None:
+    """When timeout is unlimited (0) but time_limit is finite, use remaining time_limit."""
     request = ClassicalSolveRequest(
         run_id="run-001",
         round_index=0,
         time_limit_seconds=0.0,
         remaining_end_to_end_seconds=30.0,
-        configured_end_to_end_budget_seconds=60.0,
+        configured_end_to_end_runtime_seconds=60.0,
         mip_gap_tolerance=None,
         random_seed=None,
         threads=None,

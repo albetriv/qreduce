@@ -46,7 +46,7 @@ def test_multilevel_phases_and_mixer(qubo):
     np.testing.assert_allclose(actual, Statevector.from_instruction(reference).data)
 
 
-def test_optimizer_offline_statevector_and_budget(qubo):
+def test_optimizer_offline_statevector_and_evaluation_limit(qubo):
     calls = []
 
     def evaluate(circuit):
@@ -63,7 +63,7 @@ def test_optimizer_offline_statevector_and_budget(qubo):
     assert np.isfinite(result.objective)
 
 
-def test_hard_budget_even_if_optimizer_exceeds_it(qubo, monkeypatch):
+def test_hard_evaluation_limit_even_if_optimizer_exceeds_it(qubo, monkeypatch):
     def overrun(fun, initial, **kwargs):
         for _ in range(10):
             fun(initial)
