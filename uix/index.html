@@ -7,6 +7,7 @@
   <title>QReduce | Presentazione e configuratore</title>
   <link rel="stylesheet" href="assets/common.css">
   <link rel="stylesheet" href="assets/index.css">
+  <script src="assets/index.js" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -23,8 +24,13 @@
       </nav>
     </header>
 
-    <section id="home" aria-labelledby="home-title" tabindex="-1">
-      <div class="home-intro">
+    <section id="home" aria-label="Presentazione di QReduce" tabindex="-1">
+      <div class="home-controls" role="group" aria-label="Navigazione delle slide" hidden>
+        <button type="button" data-home-step="-1">Precedente</button>
+        <p class="home-slide-status" role="status" aria-atomic="true"></p>
+        <button type="button" data-home-step="1">Successiva</button>
+      </div>
+      <div class="home-intro" data-home-slide aria-labelledby="home-title" role="group">
         <p class="eyebrow">I fondamenti di QReduce</p>
         <h2 id="home-title">Ridurre lo spazio di ricerca senza cambiare obiettivo né vincoli</h2>
         <ul class="home-principles">
@@ -60,15 +66,80 @@
           </li>
         </ul>
       </div>
-      <figure class="workflow-figure">
-        <img src="workflow.svg" width="1600" height="1160"
-             alt="Schema operativo: dal problema originale si passa alla riduzione iterativa del dominio, collegata tramite MWIS e QUBO ai provider IBM, D-Wave, Pasqal e AWS Braket. Il problema ridotto viene risolto con un solver classico o una QPU.">
-      </figure>
+      <section class="home-slide" data-home-slide aria-labelledby="mis-mwis-title">
+        <p class="eyebrow">Dal grafo alla QUBO</p>
+        <h2 id="mis-mwis-title">MIS e MWIS: quali nodi selezionare?</h2>
+        <p>
+          Un <strong>insieme indipendente</strong> non contiene due nodi collegati da un arco.
+          Per scrivere la QUBO (<i>Quadratic Unconstrained Binary Optimization</i>), associamo a ogni nodo
+          una variabile binaria: δ<sub>i</sub> vale 1 se il nodo è scelto, 0 altrimenti.
+        </p>
+        <div class="qubo-variants">
+          <div class="qubo-variant" aria-labelledby="mis-title" role="group">
+            <h3 id="mis-title">MIS · Maximum Independent Set</h3>
+            <p>Seleziona il <strong>maggior numero di nodi</strong>. Ogni nodo ha peso 1.</p>
+            <figure class="selection-graph">
+              <svg viewBox="0 0 280 90" role="img" aria-label="Catena A–B–C: A e C sono selezionati">
+                <path class="graph-edges" d="M60 28H120 M160 28H220"/>
+                <g class="graph-node is-selected" transform="translate(40 28)">
+                  <circle r="20"/><text y="1">A</text><text class="graph-weight" y="42">peso 1</text>
+                </g>
+                <g class="graph-node" transform="translate(140 28)">
+                  <circle r="20"/><text y="1">B</text><text class="graph-weight" y="42">peso 1</text>
+                </g>
+                <g class="graph-node is-selected" transform="translate(240 28)">
+                  <circle r="20"/><text y="1">C</text><text class="graph-weight" y="42">peso 1</text>
+                </g>
+              </svg>
+              <figcaption><strong>A e C:</strong> 2 nodi non adiacenti.</figcaption>
+            </figure>
+            <p class="qubo-formula">min (−∑<sub>i</sub> δ<sub>i</sub> + λ ∑<sub>{i,j} ∈ E</sub> δ<sub>i</sub>δ<sub>j</sub>)</p>
+          </div>
+          <div class="qubo-variant" aria-labelledby="mwis-title" role="group">
+            <h3 id="mwis-title">MWIS · Maximum Weight Independent Set</h3>
+            <p>Massimizza il <strong>peso totale</strong>. Ogni nodo ha un peso w<sub>i</sub>.</p>
+            <figure class="selection-graph">
+              <svg viewBox="0 0 280 90" role="img" aria-label="Catena A–B–C: solo B è selezionato">
+                <path class="graph-edges" d="M60 28H120 M160 28H220"/>
+                <g class="graph-node" transform="translate(40 28)">
+                  <circle r="20"/><text y="1">A</text><text class="graph-weight" y="42">peso 1</text>
+                </g>
+                <g class="graph-node is-selected" transform="translate(140 28)">
+                  <circle r="20"/><text y="1">B</text><text class="graph-weight" y="42">peso 3</text>
+                </g>
+                <g class="graph-node" transform="translate(240 28)">
+                  <circle r="20"/><text y="1">C</text><text class="graph-weight" y="42">peso 1</text>
+                </g>
+              </svg>
+              <figcaption><strong>Solo B:</strong> il suo peso 3 supera il peso totale 2 di A e C.</figcaption>
+            </figure>
+            <p class="qubo-formula">min (−∑<sub>i</sub> w<sub>i</sub>δ<sub>i</sub> + λ ∑<sub>{i,j} ∈ E</sub> δ<sub>i</sub>δ<sub>j</sub>)</p>
+          </div>
+        </div>
+        <p>
+          In entrambe le formule, il termine lineare premia i nodi scelti; quello quadratico aggiunge una
+          penalità λ per ogni arco in E con entrambi gli estremi scelti. I conflitti entrano così nella
+          funzione obiettivo, senza vincoli espliciti. Una scelta sufficiente è λ &gt; 1 per MIS
+          e λ maggiore del peso massimo per MWIS.
+        </p>
+        <p>
+          <strong>In QReduce:</strong> la QUBO rappresenta la selezione ausiliaria delle decisioni da lasciare
+          libere, non il problema originale da risolvere.
+        </p>
+      </section>
+      <section class="home-slide" data-home-slide aria-labelledby="workflow-title">
+        <p class="eyebrow">Dalla riduzione alla soluzione</p>
+        <h2 id="workflow-title">Workflow di QReduce</h2>
+        <figure class="workflow-figure">
+          <img src="assets/workflow.svg" width="1600" height="1160"
+               alt="Schema operativo: la riduzione iterativa del dominio usa MWIS e QUBO con piattaforme come IBM, D-Wave, Pasqal e AWS Braket. Per la risoluzione del problema ridotto lo schema mostra solver classici e QPU; la pipeline attuale usa un solver classico.">
+        </figure>
+      </section>
     </section>
 
     <section id="configuratore" aria-labelledby="configuratore-title" tabindex="-1">
       <h2 id="configuratore-title">Catalogo esperimenti</h2>
-      <p class="muted">Apri un configuratore per generare il comando CLI o esplora le anteprime.</p>
+      <p class="muted">Apri un configuratore per generare il comando CLI. Le schede di sola anteprima offrono soltanto la documentazione.</p>
       <div class="catalog-grid">
       <article class="catalog-card">
         <p class="eyebrow">Famiglia principale</p>
@@ -106,63 +177,59 @@
           e allocazione, rispettando la capacità di ciascuna sede.
         </p>
         <span class="pill">qreduce.experiments.facility_location</span>
-        <span class="pill">sperimentale</span>
+        <span class="pill">Configuratore disponibile</span>
         <div class="catalog-actions">
           <a href="../docs/experiments/facility-location.md">Documentazione</a>
         </div>
       </article>
 
-      <article class="catalog-card">
-        <p class="eyebrow">Famiglia sperimentale</p>
+      <article class="catalog-card catalog-card--preview">
+        <p class="eyebrow">Anteprima · Configuratore non disponibile</p>
         <h2>Asset Liability Management</h2>
         <p>
           Selezione e dimensionamento di swap per limitare il rischio di tasso su un bilancio sintetico,
           rispettando vincoli sul margine di interesse e sulle operazioni.
         </p>
         <span class="pill">qreduce.experiments.asset_liability_management</span>
-        <span class="pill">sperimentale</span>
         <div class="catalog-actions">
           <a href="../docs/experiments/asset-liability-management.md">Documentazione</a>
         </div>
       </article>
 
-      <article class="catalog-card">
-        <p class="eyebrow">Famiglia sperimentale</p>
+      <article class="catalog-card catalog-card--preview">
+        <p class="eyebrow">Anteprima · Configuratore non disponibile</p>
         <h2>Riassicurazione passiva</h2>
         <p>
           Selezione di coperture riassicurative per ridurre le perdite trattenute negli scenari più gravi,
           rispettando un budget di premi e i limiti contrattuali.
         </p>
         <span class="pill">qreduce.experiments.reinsurance</span>
-        <span class="pill">sperimentale</span>
         <div class="catalog-actions">
           <a href="../docs/experiments/riassicurazione-passiva.md">Documentazione</a>
         </div>
       </article>
 
-      <article class="catalog-card">
-        <p class="eyebrow">Famiglia sperimentale</p>
+      <article class="catalog-card catalog-card--preview">
+        <p class="eyebrow">Anteprima · Configuratore non disponibile</p>
         <h2>Cessione di crediti deteriorati</h2>
         <p>
           Selezione di offerte per massimizzare il ricavo dalla cessione di crediti deteriorati,
           raggiungendo un volume minimo senza cedere due volte lo stesso credito.
         </p>
         <span class="pill">qreduce.experiments.non_performing_loans</span>
-        <span class="pill">sperimentale</span>
         <div class="catalog-actions">
           <a href="../docs/experiments/cessione-crediti-deteriorati.md">Documentazione</a>
         </div>
       </article>
 
-      <article class="catalog-card">
-        <p class="eyebrow">Famiglia sperimentale</p>
+      <article class="catalog-card catalog-card--preview">
+        <p class="eyebrow">Anteprima · Configuratore non disponibile</p>
         <h2>Pianificazione degli audit interni</h2>
         <p>
           Selezione degli interventi di audit per coprire tutte le aree di rischio obbligatorie,
           minimizzando il numero complessivo di giornate necessarie.
         </p>
         <span class="pill">qreduce.experiments.internal_audit</span>
-        <span class="pill">sperimentale</span>
         <div class="catalog-actions">
           <a href="../docs/experiments/pianificazione-audit-interni.md">Documentazione</a>
         </div>

@@ -434,6 +434,121 @@
                   </div>
                 </div>
               </div>
+              <fieldset id="braketParams" hidden disabled>
+                <legend>AWS Braket Hybrid — PTF12 canonico</legend>
+                <p class="help">Si usa l'ID del run dalla scheda Esperimento. Le altre impostazioni generiche non vengono passate a Braket: problema, round e solve residuo provengono dal riferimento PTF12. Nessuna chiamata AWS dalla UIX.</p>
+                <div class="form-grid two">
+                  <!-- PARAM_DESC: Selezione esplicita per PTF12. SV1 è un simulatore gestito, IonQ è una QPU e ARN personalizzato richiede una QPU compatibile. Nessun fallback. -->
+                  <div class="field">
+                    <label for="braketDevice">Dispositivo Braket</label>
+                    <select id="braketDevice" data-favorite-default="">
+                      <option value="">Seleziona un dispositivo</option>
+                      <option value="sv1">SV1 (simulatore)</option>
+                      <option value="ionq">IonQ Forte Enterprise 1 (QPU)</option>
+                      <option value="custom">ARN personalizzato</option>
+                    </select>
+                    <p class="error"></p>
+                  </div>
+                  <!-- PARAM_DESC: ARN Braket fisso del dispositivo selezionato. Il preset non garantisce disponibilità né compatibilità su AWS. -->
+                  <div class="field" id="braketPresetArnField" hidden>
+                    <label for="braketPresetArn">ARN del preset</label>
+                    <input id="braketPresetArn" type="text" readonly data-favorite-ignore>
+                  </div>
+                  <!-- PARAM_DESC: ARN esplicito di un dispositivo AWS Braket gate-based di tipo device/qpu. Verificare i gate del circuito nel preflight. -->
+                  <div class="field" id="braketCustomArnField" hidden>
+                    <label for="braketCustomArn">ARN della QPU gate-based</label>
+                    <input id="braketCustomArn" type="text" data-favorite-default="" disabled>
+                    <p class="error"></p>
+                  </div>
+                  <!-- PARAM_DESC: Il preset IonQ Forte Enterprise 1 fissa la regione AWS a us-east-1. -->
+                  <div class="field" id="braketIonqRegionField" hidden>
+                    <label for="braketIonqRegion">Regione del preset</label>
+                    <input id="braketIonqRegion" type="text" value="us-east-1" readonly data-favorite-ignore>
+                  </div>
+                  <!-- PARAM_DESC: Regione AWS esplicita del job. Deve corrispondere al bucket e alla regione dell’ARN quando presente. -->
+                  <div class="field" id="braketRegionField">
+                    <label for="braketRegion">Regione AWS</label>
+                    <input id="braketRegion" type="text" data-favorite-default="">
+                    <p class="error"></p>
+                  </div>
+                  <!-- PARAM_DESC: Ruolo IAM assunto dal container dell’Hybrid Job. Non inserire credenziali AWS. -->
+                  <div class="field">
+                    <label for="braketRoleArn">ARN del ruolo IAM di esecuzione</label>
+                    <input id="braketRoleArn" type="text" data-favorite-default="">
+                    <p class="error"></p>
+                  </div>
+                  <!-- PARAM_DESC: Nome, non URI, di un bucket S3 esistente nella regione del job. -->
+                  <div class="field">
+                    <label for="braketBucket">Bucket S3 (nome)</label>
+                    <input id="braketBucket" type="text" data-favorite-default="">
+                    <p class="error"></p>
+                  </div>
+                  <!-- PARAM_DESC: Nome del profilo AWS già configurato nel terminale. Se omesso, la CLI usa la configurazione predefinita. -->
+                  <div class="field">
+                    <label for="braketProfile">Profilo AWS locale (opzionale)</label>
+                    <input id="braketProfile" type="text" data-favorite-default="">
+                    <p class="error"></p>
+                  </div>
+                  <!-- PARAM_DESC: Numero di strati logici QAOA. Per una QPU deve coincidere con il run SV1 di riferimento. -->
+                  <div class="field">
+                    <label for="braketReps">Profondità QAOA</label>
+                    <input id="braketReps" type="number" min="1" step="1" value="1" data-favorite-default="1">
+                    <p class="error"></p>
+                  </div>
+                  <!-- PARAM_DESC: Massimo numero di valutazioni remote, almeno due volte la profondità più due. Non include il campionamento finale. -->
+                  <div class="field">
+                    <label for="braketMaxEvaluations">Limite valutazioni COBYLA</label>
+                    <input id="braketMaxEvaluations" type="number" min="1" step="1" value="12" data-favorite-default="12">
+                    <p class="error"></p>
+                  </div>
+                  <!-- PARAM_DESC: Numero di misure richieste per ogni valutazione QAOA. Il range ammesso dipende dal dispositivo. -->
+                  <div class="field">
+                    <label for="braketEvaluationShots">Shot per valutazione</label>
+                    <input id="braketEvaluationShots" type="number" min="1" step="1" value="128" data-favorite-default="128">
+                    <p class="error"></p>
+                  </div>
+                  <!-- PARAM_DESC: Numero di misure nel task finale, distinto dalle valutazioni. -->
+                  <div class="field">
+                    <label for="braketFinalShots">Shot finali</label>
+                    <input id="braketFinalShots" type="number" min="1" step="1" value="1024" data-favorite-default="1024">
+                    <p class="error"></p>
+                  </div>
+                  <!-- PARAM_DESC: Limite di attesa del processo locale. La scadenza non annulla il job remoto. -->
+                  <div class="field">
+                    <label for="braketLocalWaitSeconds">Attesa locale (s)</label>
+                    <input id="braketLocalWaitSeconds" type="number" step="any" value="180" data-favorite-default="180">
+                    <p class="error"></p>
+                  </div>
+                  <!-- PARAM_DESC: Limite di durata dell’Hybrid Job nel container, distinto dall’attesa locale. -->
+                  <div class="field">
+                    <label for="braketRemoteRuntimeSeconds">Durata massima remota (s)</label>
+                    <input id="braketRemoteRuntimeSeconds" type="number" min="1" step="1" value="600" data-favorite-default="600">
+                    <p class="error"></p>
+                  </div>
+                </div>
+                <div id="braketQpuFields" class="form-grid two" hidden>
+                  <!-- PARAM_DESC: Percorso degli artefatti locali del run SV1 completato. La CLI verifica identità e inizializzazione. -->
+                  <div class="field">
+                    <label for="braketSv1Run">Percorso locale del run SV1 validato</label>
+                    <input id="braketSv1Run" type="text" data-favorite-default="" disabled>
+                    <p class="error"></p>
+                  </div>
+                  <!-- PARAM_DESC: Nota obbligatoria se il budget di valutazioni o gli shot della QPU differiscono dal run SV1. -->
+                  <div class="field">
+                    <label for="braketQpuBudgetNote">Motivo delle differenze di budget</label>
+                    <input id="braketQpuBudgetNote" type="text" data-favorite-default="" disabled>
+                    <p class="help">Obbligatorio se cambiano gli shot o il numero di valutazioni rispetto a SV1. La CLI verifica il run e il budget.</p>
+                    <p class="error"></p>
+                  </div>
+                </div>
+                <!-- PARAM_DESC: Consenso locale e non persistente. Mostra il comando di invio, senza contattare AWS. -->
+                <div class="field">
+                  <label for="braketBudgetConfirmed">
+                    Ho esaminato il preflight e approvo il budget per questo comando. Mostra il comando di invio.
+                  </label>
+                  <input id="braketBudgetConfirmed" type="checkbox" data-favorite-ignore disabled>
+                </div>
+              </fieldset>
               <div id="greedyParams" style="display: none;">
                 <p class="muted" style="font-size: 0.8rem;">
                   <code>local_greedy</code> non ha parametri configurabili.

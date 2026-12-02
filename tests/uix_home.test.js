@@ -37,15 +37,39 @@ test('all experiment configurators link back to the catalog section', () => {
   }
 });
 
-test('home introduces the project with bullet points above the workflow', () => {
+test('catalog previews explicitly lack a configurator but retain their documentation links', () => {
+  const index = readPage(indexUrl);
+  const previews = [...index.querySelectorAll('#configuratore .catalog-card--preview')];
+  assert.deepEqual(previews.map(card => card.querySelector('h2').textContent), [
+    'Asset Liability Management',
+    'Riassicurazione passiva',
+    'Cessione di crediti deteriorati',
+    'Pianificazione degli audit interni',
+  ]);
+
+  for (const card of previews) {
+    assert.match(card.querySelector('.eyebrow').textContent, /Configuratore non disponibile/);
+    const links = [...card.querySelectorAll('a[href]')];
+    assert.equal(links.length, 1);
+    assert.equal(links[0].textContent, 'Documentazione');
+    assert.ok(readFileSync(new URL(links[0].href), 'utf8').trim());
+  }
+
+  const facility = index.querySelector('a[href="experiment_facility_location.html"]').closest('.catalog-card');
+  assert.equal(facility.matches('.catalog-card--preview'), false);
+  assert.match(facility.textContent, /Configuratore disponibile/);
+});
+
+test('home introduces the project with bullet points before the workflow', () => {
   const index = readPage(indexUrl);
   const home = index.querySelector('#home');
-  const title = index.getElementById(home.getAttribute('aria-labelledby'));
+  const intro = home.querySelector('.home-intro');
+  const title = index.getElementById(intro.getAttribute('aria-labelledby'));
   const principles = home.querySelector('ul.home-principles');
   const workflow = home.querySelector('figure.workflow-figure');
   const following = index.defaultView.Node.DOCUMENT_POSITION_FOLLOWING;
 
-  assert.ok(home.contains(title));
+  assert.ok(intro.contains(title));
   assert.ok(title.textContent.trim());
   const items = principles.querySelectorAll(':scope > li');
   assert.equal(items.length, 4);
@@ -55,4 +79,78 @@ test('home introduces the project with bullet points above the workflow', () => 
   }
   assert.ok(title.compareDocumentPosition(principles) & following);
   assert.ok(principles.compareDocumentPosition(workflow) & following);
+});
+
+test('home presents the unweighted and weighted QUBOs before the workflow', () => {
+  const index = readPage(indexUrl);
+  const slide = index.getElementById('mis-mwis-title').closest('[data-home-slide]');
+  const following = index.defaultView.Node.DOCUMENT_POSITION_FOLLOWING;
+  const title = index.getElementById(slide.getAttribute('aria-labelledby'));
+
+  assert.ok(slide.contains(title));
+  assert.match(title.textContent, /MIS e MWIS/);
+  assert.ok(index.querySelector('.home-intro').compareDocumentPosition(slide) & following);
+  assert.ok(slide.compareDocumentPosition(index.querySelector('.workflow-figure')) & following);
+
+  const variants = [...slide.querySelectorAll('.qubo-variant')];
+  assert.deepEqual(variants.map(variant => variant.querySelector('h3').id), ['mis-title', 'mwis-title']);
+  const [mis, mwis] = variants.map(variant => variant.querySelector('.qubo-formula').textContent);
+  assert.match(mis, /−∑i δi/);
+  assert.match(mwis, /−∑i wiδi/);
+  for (const formula of [mis, mwis]) {
+    assert.match(formula, /λ ∑\{i,j\} ∈ E δiδj/);
+  }
+});
+
+test('MIS and MWIS visualize the same chain with different weights and selections', () => {
+  const index = readPage(indexUrl);
+  const graphs = [...index.querySelectorAll('.selection-graph svg')];
+  const labels = (graph, selector) => [...graph.querySelectorAll(selector)].map(node => node.textContent);
+
+  assert.equal(graphs.length, 2);
+  for (const graph of graphs) {
+    assert.ok(graph.getAttribute('aria-label'));
+    assert.deepEqual(labels(graph, '.graph-node text:first-of-type'), ['A', 'B', 'C']);
+  }
+  assert.equal(graphs[0].querySelector('path').getAttribute('d'), graphs[1].querySelector('path').getAttribute('d'));
+  assert.deepEqual(graphs.map(graph => labels(graph, '.is-selected text:first-of-type')), [['A', 'C'], ['B']]);
+  assert.deepEqual(graphs.map(graph => labels(graph, '.graph-weight')), [
+    ['peso 1', 'peso 1', 'peso 1'], ['peso 1', 'peso 3', 'peso 1'],
+  ]);
+});
+
+test('home shows one slide at a time with button and keyboard navigation', () => {
+  const { window } = new JSDOM(readFileSync(indexUrl, 'utf8'), { url: indexUrl.href, runScripts: 'outside-only' });
+  const { document } = window;
+  const script = document.querySelector('script[src]');
+  const controls = document.querySelector('.home-controls');
+  const slides = [...document.querySelectorAll('[data-home-slide]')];
+  const previous = controls.querySelector('[data-home-step="-1"]');
+  const next = controls.querySelector('[data-home-step="1"]');
+  const status = controls.querySelector('[role="status"]');
+
+  assert.equal(controls.hidden, true);
+  assert.ok(slides.every(slide => !slide.hidden));
+  window.eval(readFileSync(new URL(script.src), 'utf8'));
+
+  function assertSlide(position) {
+    assert.deepEqual(slides.filter(slide => !slide.hidden), [slides[position - 1]]);
+    assert.ok(status.textContent.startsWith(`Slide ${position} di 3:`));
+    assert.equal(previous.getAttribute('aria-disabled'), String(position === 1));
+    assert.equal(next.getAttribute('aria-disabled'), String(position === 3));
+  }
+
+  assert.equal(controls.hidden, false);
+  previous.click();
+  assertSlide(1);
+  next.click();
+  assertSlide(2);
+  next.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  next.click();
+  assertSlide(3);
+  previous.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  assertSlide(2);
+  previous.click();
+  assertSlide(1);
+  assert.equal(window.location.href, indexUrl.href);
 });

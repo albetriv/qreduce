@@ -9,6 +9,7 @@ that argparse accepts those commands.
 """
 
 import argparse
+import re
 import shlex
 from html.parser import HTMLParser
 from pathlib import Path
@@ -875,7 +876,7 @@ class TestUIXHtmlContent:
         for href in parser.assets:
             assert (index_file.parent / href).is_file(), href
         assert "Risorse comuni" in content
-        cards = [part.split("</article>")[0] for part in content.split('<article class="catalog-card">')[1:]]
+        cards = re.findall(r'<article class="catalog-card(?: [^"]+)?">(.*?)</article>', content, re.DOTALL)
         preview_titles = [
             "Asset Liability Management",
             "Riassicurazione passiva",
@@ -885,8 +886,8 @@ class TestUIXHtmlContent:
         assert len(cards) == 7
         for card, title, links in zip(cards[3:], preview_titles, parser.cards[3:], strict=True):
             assert f"<h2>{title}</h2>" in card
-            assert '<p class="eyebrow">Famiglia sperimentale</p>' in card
-            assert '<span class="pill">sperimentale</span>' in card
+            assert '<p class="eyebrow">Anteprima · Configuratore non disponibile</p>' in card
+            assert re.search(r'<span class="pill">qreduce\.experiments\.[a-z_]+</span>', card)
             assert "<button" not in card
             doc_text = (index_file.parent / links[0][0]).read_text(encoding="utf-8")
             assert doc_text.startswith("# ")

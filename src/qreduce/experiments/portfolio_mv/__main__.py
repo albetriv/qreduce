@@ -199,10 +199,10 @@ Examples:
         "--mis-solver-id",
         choices=(
             "local_greedy", "dwave_simulated_annealing", "pasqal_local", "pasqal_cloud_emulator",
-            "ibm_local_simulator", "ibm_cloud_qpu",
+            "ibm_local_simulator", "ibm_cloud_qpu", "aws_braket_hybrid",
         ),
         default="local_greedy",
-        help="MIS solver ID. Default: local_greedy.",
+        help="MIS solver ID. Default: local_greedy. For AWS Braket use the 'braket' subcommand.",
     )
     solver_group.add_argument(
         "--classical-solver-id",
@@ -608,6 +608,10 @@ def _recover_ibm_main(argv: list[str]) -> int:
 
 def main() -> int:
     """CLI entry point."""
+    if sys.argv[1:2] == ["braket"]:
+        from qreduce.experiments.portfolio_mv.braket_ptf12 import braket_main
+
+        return braket_main(sys.argv[2:])
     if sys.argv[1:2] == ["recover-pasqal"]:
         return _recover_pasqal_main(sys.argv[2:])
     if sys.argv[1:2] == ["recover-ibm"]:
@@ -619,6 +623,8 @@ def main() -> int:
             "Use recover-pasqal to read an existing batch."
         )
     args = parser.parse_args()
+    if args.mis_solver_id == "aws_braket_hybrid":
+        parser.error("Use 'braket preflight' or 'braket submit' for the Braket PTF12 instance.")
     _validate_args(parser, args)
 
     # Configure logging

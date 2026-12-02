@@ -11,6 +11,9 @@ dependencies = [
     "PyYAML (>=6.0,<7)",
 ]
 
+[project.optional-dependencies]
+braket = ["amazon-braket-sdk (>=1.100,<2)", "scipy (>=1.15,<2)"]
+
 [dependency-groups]
 dev = [
     "pytest (>=8.0)",
@@ -38,6 +41,9 @@ experiments = [
     "qiskit-aer (>=0.16,<0.18)",
     "qiskit-optimization (>=0.7,<0.8)",
     "qiskit-ibm-runtime (==0.43.1)",
+    # Keep IBM Runtime and botocore compatible when both extras are installed.
+    "ibm-platform-services (<0.77.2)",
+    "ibm-cloud-sdk-core (<3.28.1)",
     "requests (>=2.19,<3)",
 ]
 

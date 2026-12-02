@@ -677,7 +677,7 @@ details[open] .advanced-summary {
   transition: border-color 0.2s, transform 0.2s;
 }
 
-.catalog-card:hover {
+.catalog-card:has(.catalog-card-link):hover {
   border-color: var(--accent);
   transform: translateY(-2px);
 }

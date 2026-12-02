@@ -12,6 +12,7 @@ class BuiltinMISSolverId(StrEnum):
     PASQAL_CLOUD_EMULATOR = "pasqal_cloud_emulator"
     IBM_LOCAL_SIMULATOR = "ibm_local_simulator"
     IBM_CLOUD_QPU = "ibm_cloud_qpu"
+    AWS_BRAKET_HYBRID = "aws_braket_hybrid"
 
 
 class BuiltinClassicalSolverId(StrEnum):

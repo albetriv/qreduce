@@ -26,6 +26,7 @@ def test_builtin_registry_resolves_bundled_mis_solvers() -> None:
     registry = builtin_mis_solver_registry()
 
     assert registry.solver_ids == (
+        "aws_braket_hybrid",
         "dwave_simulated_annealing",
         "ibm_cloud_qpu",
         "ibm_local_simulator",

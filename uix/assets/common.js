@@ -26,6 +26,9 @@ var QReduceCommon = (function () {
     { label: "Pasqal", options: [
       { value: "pasqal_local", label: "Emulatore locale", families: ["portfolio_mv", "portfolio_sr"] },
       { value: "pasqal_cloud_emulator", label: "Emulatore cloud", families: ["portfolio_mv"] }
+    ] },
+    { label: "AWS", options: [
+      { value: "aws_braket_hybrid", label: "AWS Braket Hybrid", families: ["portfolio_mv"] }
     ] }
   ];
 

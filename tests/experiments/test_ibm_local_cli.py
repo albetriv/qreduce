@@ -88,10 +88,9 @@ def test_aer_pipeline_ranks_before_distinct_limit(tmp_path, monkeypatch):
         ))
         return original_runner(experiment_id, problem, adapter, config, **kwargs)
 
-    def circuit_for(qubo):
-        n = len(qubo.node_order)
-        circuit = SimpleNamespace(assign_parameters=lambda _: n)
-        return circuit, "gamma", "beta"
+    def optimized_circuit(qubo, _reps, _maxiter, _seed, shots):
+        assert shots == 23
+        return len(qubo.node_order), {}
 
     def run_aer(_self, n, **kwargs):
         assert n == 3
@@ -102,7 +101,7 @@ def test_aer_pipeline_ranks_before_distinct_limit(tmp_path, monkeypatch):
         return SimpleNamespace(result=lambda: SimpleNamespace(get_counts=lambda: counts))
 
     monkeypatch.setattr(facility, "run_experiment", limited_runner)
-    monkeypatch.setattr(ibm_local_backend, "build_qaoa_circuit", circuit_for)
+    monkeypatch.setattr(ibm_local_backend, "_optimize_qaoa", optimized_circuit)
     monkeypatch.setattr(qiskit_aer.AerSimulator, "run", run_aer)
     experiment = facility.run(instance, "limited", output_root=tmp_path, rounds=1,
                               mis_solver="ibm_local_simulator", ibm_shots=23)

@@ -15,11 +15,16 @@ class MISSolverRegistry:
     """Resolve bundled solver IDs and allow explicit application extensions."""
 
     def __init__(self, *, include_builtins: bool = True, job_reference_directory: Path | None = None,
-                 ibm_journal_path: Path | None = None, ibm_client_factory: Callable | None = None) -> None:
+                 ibm_journal_path: Path | None = None, ibm_client_factory: Callable | None = None,
+                 braket_factory: Callable[[], MISExecutionAdapter] | None = None) -> None:
         self._factories: dict[str, Callable[[], MISExecutionAdapter]] = (
             _builtin_factories(job_reference_directory, ibm_journal_path, ibm_client_factory)
             if include_builtins else {}
         )
+        if braket_factory is not None:
+            from qreduce.solving.solver_ids import BuiltinMISSolverId
+
+            self._factories[BuiltinMISSolverId.AWS_BRAKET_HYBRID] = braket_factory
 
     def register(self, solver_id: str, factory: Callable[[], MISExecutionAdapter]) -> None:
         if not solver_id.strip():
@@ -48,6 +53,7 @@ def builtin_mis_solver_registry() -> MISSolverRegistry:
 def _builtin_factories(job_reference_directory: Path | None, ibm_journal_path: Path | None,
                        ibm_client_factory: Callable | None) -> dict[str, Callable[[], MISExecutionAdapter]]:
     """Import local implementations only while constructing the built-in catalog."""
+    from qreduce.solving.mwis.aws_braket_backend import AWSBraketHybridMISBackend
     from qreduce.solving.mwis.dwave_simulated_annealing_backend import (
         DWaveSimulatedAnnealingMISBackend,
     )
@@ -61,6 +67,7 @@ def _builtin_factories(job_reference_directory: Path | None, ibm_journal_path: P
     from qreduce.solving.solver_ids import BuiltinMISSolverId
 
     return {
+        BuiltinMISSolverId.AWS_BRAKET_HYBRID: AWSBraketHybridMISBackend,
         BuiltinMISSolverId.LOCAL_GREEDY: LocalGreedyMISBackend,
         BuiltinMISSolverId.IBM_LOCAL_SIMULATOR: IBMLocalSimulatorMISBackend,
         BuiltinMISSolverId.IBM_CLOUD_QPU: partial(

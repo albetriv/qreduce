@@ -122,6 +122,18 @@ Installare le dipendenze del gruppo con `poetry install --with experiments`.
 Per opzioni e limiti dei tre esperimenti disponibili, vedere la
 [documentazione esperimenti](docs/experiments/README.md#ibm-aer-negli-esperimenti).
 
+### Amazon Braket Hybrid Jobs per PTF12
+
+L'extra `braket` abilita `aws_braket_hybrid`. Il comando `portfolio_mv braket`
+ricostruisce PTF12 dal problema e dalle policy dei run locali di riferimento,
+verifica l'identità di problema, grafo e QUBO ed esegue QAOA in un
+unico Hybrid Job. Preflight, invio, recupero e cancellazione sono operazioni
+distinte. Il timeout locale non cancella il job. I notebook leggono soltanto
+gli artefatti locali. Nella UIX di Portfolio MV, **AWS Braket Hybrid** genera
+il preflight e, dopo conferma esplicita, il comando di invio. SV1 è validato;
+AQT è evidenza parziale e il prossimo target è IonQ Forte Enterprise 1, non ancora
+validato. Vedere la [guida operativa PTF12](docs/aws_braket_ptf12.md).
+
 ### Pasqal: stato attuale
 
 I backend `pasqal_local` e `pasqal_cloud_emulator` implementano la
@@ -200,9 +212,10 @@ delle famiglie in [`docs/experiments/`](./docs/experiments/).
 
 La directory [`uix/`](./uix/) contiene configuratori HTML per generare comandi
 CLI. Le pagine sono statiche, apribili direttamente da filesystem senza server.
-La home [`uix/index.html`](./uix/index.html) mostra lo schema operativo di
-QReduce. La scheda [Configuratore](./uix/index.html#configuratore) elenca i
-configuratori disponibili.
+La home [`uix/index.html`](./uix/index.html) presenta i fondamenti di QReduce,
+un confronto grafico tra MIS e MWIS e lo schema operativo. Le slide si sfogliano
+con **Precedente** e **Successiva**. La scheda
+[Configuratore](./uix/index.html#configuratore) elenca i configuratori disponibili.
 
 I configuratori offrono informazioni sui parametri e
 comandi preferiti salvati nel browser, con import/export JSON. Non verificano

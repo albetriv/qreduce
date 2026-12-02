@@ -303,6 +303,19 @@ def _write_artifacts(
         "files": content_hashes,
         "model_export": model_export,
     }
+    if config["mis_solver_id"] == BuiltinMISSolverId.AWS_BRAKET_HYBRID:
+        # The full trace is in the hash-checked round result. Put a concise
+        # index in the manifest, including for unsuccessful publication attempts.
+        for round_result in result.round_results:
+            execution = round_result.mis_execution_result
+            if execution and (audit := execution.effective_execution_parameters.get("aws_braket")):
+                manifest["aws_braket"] = redact_metadata(to_primitive({
+                    key: audit.get(key) for key in (
+                        "job_arn", "job_state", "device_arn", "device_type", "problem_identity", "actual_cost",
+                        "poll_error_category", "partial_diagnostic",
+                    )
+                }))
+                break
 
     _write_json(directory / "run_manifest.json", manifest)
 

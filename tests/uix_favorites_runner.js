@@ -119,7 +119,7 @@ async function main() {
   // Old archives store flat option IDs; grouped options must remain restorable.
   const catalogApp = launch();
   const expectedGroups = {
-    portfolio_mv: [["QReduce", ["local_greedy"]], ["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator", "ibm_cloud_qpu"]], ["Pasqal", ["pasqal_local", "pasqal_cloud_emulator"]]],
+    portfolio_mv: [["QReduce", ["local_greedy"]], ["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator", "ibm_cloud_qpu"]], ["Pasqal", ["pasqal_local", "pasqal_cloud_emulator"]], ["AWS", ["aws_braket_hybrid"]]],
     portfolio_sr: [["QReduce", ["local_greedy"]], ["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator"]], ["Pasqal", ["pasqal_local"]]],
     facility_location: [["QReduce", ["local_greedy"]], ["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator"]]],
   }[family];

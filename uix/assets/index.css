@@ -34,13 +34,50 @@
   scroll-margin-block-start: 10rem;
 }
 
+.home-controls,
 .home-intro,
+.home-slide,
 .workflow-figure {
   max-width: 1280px;
   margin: 0 auto;
 }
 
-.home-intro {
+.home-controls:not([hidden]) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.home-controls button {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.home-controls button:not([aria-disabled="true"]):hover {
+  background: var(--surface-2);
+}
+
+.home-controls button[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+
+.home-slide-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.home-intro,
+.home-slide {
   margin-bottom: 20px;
   padding: clamp(18px, 3vw, 36px);
   background: var(--surface);
@@ -77,6 +114,96 @@
   margin-inline-start: 0.75rem;
 }
 
+.home-slide > h2 {
+  margin-bottom: 12px;
+  font-size: clamp(1.25rem, 2.5vw, 1.8rem);
+}
+
+.home-slide p:not(.eyebrow):not(.qubo-formula) {
+  color: var(--muted);
+}
+
+.home-slide strong {
+  color: var(--text);
+}
+
+.qubo-variants {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.qubo-variant {
+  padding: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.qubo-variant h3 {
+  margin: 0 0 6px;
+}
+
+.selection-graph {
+  margin: 0 0 12px;
+  text-align: center;
+}
+
+.selection-graph svg {
+  display: block;
+  width: 100%;
+  max-width: 280px;
+  margin: 0 auto;
+}
+
+.graph-edges {
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+
+.graph-node circle {
+  fill: var(--surface);
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+
+.graph-node text {
+  fill: var(--text);
+  text-anchor: middle;
+  dominant-baseline: middle;
+  font-weight: 700;
+}
+
+.graph-node .graph-weight {
+  fill: var(--muted);
+  font-size: 13px;
+}
+
+.graph-node.is-selected circle {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+.graph-node.is-selected text:not(.graph-weight) {
+  fill: #05231e;
+}
+
+.selection-graph figcaption {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.qubo-formula {
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+.home-slide > p:last-child,
+.qubo-variant > p:last-child {
+  margin-bottom: 0;
+}
+
 .workflow-figure img {
   display: block;
   width: 100%;
@@ -85,7 +212,17 @@
   border-radius: 16px;
 }
 
-.index-nav a:focus-visible {
+.catalog-card--preview {
+  border-color: var(--warning);
+  border-inline-start-width: 4px;
+}
+
+.catalog-card--preview .eyebrow {
+  color: var(--warning);
+}
+
+.index-nav a:focus-visible,
+.home-controls button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }

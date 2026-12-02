@@ -84,6 +84,17 @@
       ]
     },
 
+    aws_braket_hybrid: {
+      title: "AWS Braket Hybrid: Portfolio MV PTF12 canonico",
+      type: "warning",
+      items: [
+        "SV1 è un simulatore gestito; una QPU è hardware. Sono dispositivi dello stesso solver <code>aws_braket_hybrid</code>.",
+        "Il comando dedicato <code>portfolio_mv braket</code> usa solo il PTF12 canonico, non le impostazioni del portafoglio generico.",
+        "La UIX non contatta AWS. Esegui il preflight nel terminale e verifica disponibilità, compatibilità e budget prima di confermare l'invio.",
+        "Per una QPU serve un run SV1 validato. Non è previsto un dispositivo di fallback."
+      ]
+    },
+
     pasqal_local: {
       title: "Pasqal locale: requisiti e limitazioni",
       type: "warning",

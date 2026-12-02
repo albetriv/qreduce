@@ -83,7 +83,7 @@ def test_trace_distinguishes_evaluations_from_final_sampling():
 
 def test_notebook_defaults_and_presentation_only_cells():
     root = Path(__file__).resolve().parents[1]
-    notebook = json.loads((root / "notebooks/experiments/portfolio_mv/003_mwis_qpu.ipynb").read_text())
+    notebook = json.loads((root / "notebooks/experiments/portfolio_mv/ptf_12_ibm_fez.ipynb").read_text())
     sources = []
     for cell in notebook["cells"]:
         source = "".join(cell["source"])
@@ -95,10 +95,21 @@ def test_notebook_defaults_and_presentation_only_cells():
                        for node in ast.walk(tree))
         assert not any(output.get("output_type") == "error" for output in cell["outputs"])
     source = "\n".join(sources)
+    headings = [text.splitlines()[0] for text in sources if text.startswith("## ")]
+    assert headings[:4] == [
+        "## Selezione del run e del confronto",
+        "## Job e traccia QAOA",
+        "## Grafo, QUBO e campioni MWIS",
+        "## Dominio residuo e allocazioni finali: FEZ vs baseline classica",
+    ]
     assert 'RUN_ID = "ptf_12_reduce_qpu"' in source
-    assert "BASELINE_RUN_ID = None" in source
+    assert 'BASELINE_RUN_ID = "ptf_12_classic"' in source
+    assert "plot_allocations(view, baseline)" in source
     assert "ibm_qpu_summary(view)" in source
     assert "plot_ibm_qaoa_trace(view)" in source
     assert "exact_diagnostic(view, EXACT_MAX_NODES)" in source
+    assert "plot_incompatibilities(view)" in source
+    assert "candidate_domain_item_records" in source
+    assert "portfolio_mv_braket" not in source
     assert "IBMRuntimeClient" not in source
     assert "run_portfolio_experiment" not in source

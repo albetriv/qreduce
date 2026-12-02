@@ -16,16 +16,17 @@ class CloudTLSConfigurationError(RuntimeError):
 
 
 @contextmanager
-def cloud_ca_environment(primary: str, *fallbacks: str) -> Iterator[None]:
+def cloud_ca_environment(primary: str, *fallbacks: str, explicit_bundle: bool = False) -> Iterator[None]:
     """Temporarily supply a combined CA bundle to an SDK via its environment.
 
-    Keep the SDK's explicit bundle settings and default behavior when no Cato
-    CA exists. Scope the automatic setting and bundle to the cloud operation.
+    Keep the SDK's explicit bundle settings (including profile settings when
+    ``explicit_bundle`` is true) and default behavior when no Cato CA exists.
+    Scope the automatic setting and bundle to the cloud operation.
     """
     # Serialize scopes that change process-wide environment, including nested callers.
     with _CA_ENV_LOCK:
         ca_path = Path.home() / ".cato" / "cato-ca.pem"
-        if any(os.environ.get(name) for name in (primary, *fallbacks)) or not ca_path.exists():
+        if explicit_bundle or any(os.environ.get(name) for name in (primary, *fallbacks)) or not ca_path.exists():
             yield
             return
 

@@ -8,6 +8,21 @@
   "use strict";
 
   var C = QReduceCommon;
+  var CLI = "poetry run python -m qreduce.experiments.portfolio_mv";
+  var BRAKET_PRESETS = {
+    sv1: "arn:aws:braket:::device/quantum-simulator/amazon/sv1",
+    ionq: "arn:aws:braket:us-east-1::device/qpu/ionq/Forte-Enterprise-1",
+  };
+  var IONQ_REGION = "us-east-1";
+  var braketNumbers = {
+    braketReps: "--reps",
+    braketMaxEvaluations: "--max-evaluations",
+    braketEvaluationShots: "--evaluation-shots",
+    braketFinalShots: "--final-shots",
+    braketLocalWaitSeconds: "--local-wait-seconds",
+    braketRemoteRuntimeSeconds: "--remote-runtime-seconds",
+  };
+  var previousPreflight = null;
 
   // Default values for reset
   var defaults = {
@@ -49,6 +64,21 @@
     ibmQaoaReps: "",
     modelExport: false,
     modelExportPath: "",
+    braketDevice: "",
+    braketCustomArn: "",
+    braketRegion: "",
+    braketRoleArn: "",
+    braketBucket: "",
+    braketProfile: "",
+    braketReps: "1",
+    braketMaxEvaluations: "12",
+    braketEvaluationShots: "128",
+    braketFinalShots: "1024",
+    braketLocalWaitSeconds: "180",
+    braketRemoteRuntimeSeconds: "600",
+    braketSv1Run: "",
+    braketQpuBudgetNote: "",
+    braketBudgetConfirmed: false,
   };
 
   /**
@@ -67,6 +97,91 @@
   function isReductionActive() {
     var maxRounds = C.number("maxRounds");
     return maxRounds !== null && maxRounds > 0;
+  }
+
+  function isBraketActive() {
+    return isReductionActive() && C.value("misSolver") === "aws_braket_hybrid";
+  }
+
+  function braketTarget() {
+    var preset = C.value("braketDevice");
+    return {
+      preset: preset,
+      qpu: preset === "ionq" || preset === "custom",
+      arn: preset === "custom" ? C.value("braketCustomArn") : BRAKET_PRESETS[preset],
+      region: preset === "ionq" ? IONQ_REGION : C.value("braketRegion"),
+    };
+  }
+
+  function updateBraketControls(active) {
+    var target = braketTarget();
+    C.$("braketParams").hidden = C.$("braketParams").disabled = !active;
+    C.$("braketPresetArnField").hidden = !BRAKET_PRESETS[target.preset];
+    C.$("braketPresetArn").value = BRAKET_PRESETS[target.preset] || "";
+    C.$("braketIonqRegionField").hidden = target.preset !== "ionq";
+    C.$("braketIonqRegion").value = IONQ_REGION;
+    [["braketCustomArnField", "braketCustomArn", target.preset === "custom"],
+     ["braketRegionField", "braketRegion", !!target.preset && target.preset !== "ionq"]]
+      .forEach(function (field) {
+        C.$(field[0]).hidden = !field[2];
+        C.$(field[1]).disabled = !field[2];
+      });
+    C.$("braketQpuFields").hidden = !target.qpu;
+    C.$("braketSv1Run").disabled = C.$("braketQpuBudgetNote").disabled = !target.qpu;
+  }
+
+  function validateBraket(require) {
+    var target = braketTarget();
+    var qpuArn = /^arn:(aws[a-z-]*):braket:([a-z0-9-]*):\d*:device\/qpu\/[\w.-]+\/[\w.-]+$/.exec(target.arn);
+    var role = /^arn:(aws[a-z-]*):iam::\d{12}:role\/[\w+=,.@/-]+$/.exec(C.value("braketRoleArn"));
+    var partition = qpuArn ? qpuArn[1] : "aws";
+    require("runId", /^[a-zA-Z0-9](?:[a-zA-Z0-9_-]{0,48}[a-zA-Z0-9])?$/.test(C.value("runId")),
+      "Usa da 1 a 50 lettere, cifre, trattini o underscore, con una lettera o cifra alle estremità.");
+    require("braketDevice", !!target.arn || target.preset === "custom", "Seleziona un dispositivo esplicitamente.");
+    if (target.preset === "custom") {
+      require("braketCustomArn", !!qpuArn, "Inserisci un ARN Braket di tipo device/qpu.");
+    }
+    if (target.preset === "sv1" || target.preset === "custom") {
+      require("braketRegion", /^[a-z]{2}(?:-[a-z0-9]+)+-\d+$/.test(target.region) &&
+        (!qpuArn || !qpuArn[2] || qpuArn[2] === target.region), "Indica una regione AWS compatibile con l'ARN.");
+    }
+    require("braketRoleArn", !!role && role[1] === partition, "Inserisci un ARN di ruolo IAM nella stessa partizione del device.");
+    require("braketBucket", /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(C.value("braketBucket")), "Indica il nome del bucket, non un URI S3.");
+    require("braketProfile", !C.value("braketProfile").startsWith("-"), "Il nome del profilo non può iniziare con un trattino.");
+    Object.keys(braketNumbers).forEach(function (id) {
+      var isWait = id === "braketLocalWaitSeconds";
+      var value = C.number(id);
+      require(id, value > 0 && (isWait ? Number.isFinite(value) : Number.isSafeInteger(value)),
+        isWait ? "Inserisci una durata finita e positiva." : "Inserisci un intero positivo.");
+    });
+    require("braketMaxEvaluations", C.number("braketMaxEvaluations") >= 2 * C.number("braketReps") + 2,
+      "COBYLA richiede almeno 2 × profondità + 2 valutazioni.");
+    if (target.qpu) {
+      var sv1 = C.value("braketSv1Run");
+      require("braketSv1Run", !!sv1 && !sv1.startsWith("-"), "Indica il percorso locale del run SV1 validato.");
+      require("braketQpuBudgetNote", !C.value("braketQpuBudgetNote").startsWith("-"), "La nota non può iniziare con un trattino.");
+    }
+  }
+
+  function braketCommand(submit, format) {
+    var target = braketTarget();
+    var args = [
+      { flag: "--run-id", value: C.value("runId") },
+      { flag: "--device-arn", value: target.arn },
+      { flag: "--region", value: target.region },
+      { flag: "--role-arn", value: C.value("braketRoleArn") },
+      { flag: "--bucket", value: C.value("braketBucket") },
+      { flag: "--profile", value: C.value("braketProfile") || null },
+    ];
+    Object.keys(braketNumbers).forEach(function (id) {
+      args.push({ flag: braketNumbers[id], value: C.number(id) });
+    });
+    if (target.qpu) {
+      args.push({ flag: "--sv1-run", value: C.value("braketSv1Run") });
+      args.push({ flag: "--qpu-budget-note", value: C.value("braketQpuBudgetNote") || null });
+    }
+    if (submit) args.push({ flag: "--confirm-budget", value: true, isFlag: true });
+    return C.buildCommand(CLI + " braket " + (submit ? "submit" : "preflight"), args, format);
   }
 
   /**
@@ -124,6 +239,11 @@
         C.setError(id, message);
         valid = false;
       }
+    }
+
+    if (isBraketActive()) {
+      validateBraket(require);
+      return valid;
     }
 
     var reductionActive = isReductionActive();
@@ -437,7 +557,7 @@
    * @returns {string}
    */
   function generateCommand() {
-    var base = "poetry run python -m qreduce.experiments.portfolio_mv";
+    var base = CLI;
     var format = C.getFormat();
     var reductionActive = isReductionActive();
 
@@ -784,11 +904,20 @@
    */
   function update() {
     updateEnabled();
+    var braketActive = isBraketActive();
+    updateBraketControls(braketActive);
     var isValid = validate();
+    var preflight = braketActive && isValid ? braketCommand(false, "inline") : null;
+    var confirm = C.$("braketBudgetConfirmed");
+    if (!preflight || preflight !== previousPreflight) confirm.checked = false;
+    previousPreflight = preflight;
+    confirm.disabled = !preflight;
 
     // Update preview
     const chain = C.chainStrengthState(isReductionActive(), isDwaveSolver());
-    C.$("cliPreview").textContent = !chain.valid
+    C.$("cliPreview").textContent = braketActive
+      ? (preflight ? braketCommand(confirm.checked, C.getFormat()) : "Completa la configurazione Braket per generare il preflight.")
+      : !chain.valid
       ? "Configurazione non valida: correggere la forza delle catene."
       : generateCommand();
 
@@ -807,6 +936,15 @@
     var reductionActive = isReductionActive();
     C.$("summaryMis").textContent = reductionActive ? C.value("misSolver") : "(non usato)";
     C.$("summaryClassical").textContent = C.value("classicalSolver");
+    if (braketActive) {
+      C.$("summaryAssets").textContent = "12 (PTF12)";
+      C.$("summaryMode").textContent = "Braket PTF12";
+      C.$("summaryReduction").textContent = "1 round";
+      C.$("summaryClassical").textContent = "cplex (PTF12)";
+    }
+    C.$("copyCommand").textContent = braketActive
+      ? (confirm.checked ? "Copia comando di invio" : "Copia comando preflight")
+      : "Copia comando CLI";
 
     // Update validation display
     C.updateValidationBadge(isValid);
@@ -852,7 +990,14 @@
     C.initTooltips();
 
     C.$("copyCommand").addEventListener("click", function () {
-      if (validate()) C.copy(generateCommand(), "Comando CLI copiato negli appunti.");
+      var command;
+      if (isBraketActive()) {
+        update();
+        if (!C.$("copyCommand").disabled) command = C.$("cliPreview").textContent;
+      } else if (validate()) {
+        command = generateCommand();
+      }
+      if (command) C.copy(command, "Comando CLI copiato negli appunti.");
     });
 
     C.$("resetDefaults").addEventListener("click", resetDefaults);

@@ -79,10 +79,8 @@ In entrambe le modalità la correlazione assoluta deve raggiungere la soglia. In
 
 ### 4.4 Solver
 
-**IBM Aer:** per installazione, `--ibm-shots`, `--ibm-seed` e limiti del
-simulatore locale, vedere [IBM Aer negli esperimenti](README.md#ibm-aer-negli-esperimenti).
-
-**Stato Pasqal:** `pasqal_local` e `pasqal_cloud_emulator` implementano la compilazione pesata DMM e la verifica di fedeltà alla QUBO canonica prima del campionamento; il cloud usa solo `EMU_FREE`, senza fallback non pesato. La verifica è limitata alle istanze enumerabili e non garantisce campioni ottimi. Il percorso hardware è stato rimosso. Le prove di migrazione non dimostrano un'esecuzione remota end-to-end del backend QReduce. Vedere i [dettagli di integrazione](../implementation/pasqal-integration.md).
+Per il replay del caso fisso PTF12 con `aws_braket_hybrid` usare il sottocomando
+`braket`, non il generatore sintetico: vedere la [guida PTF12](../aws_braket_ptf12.md).
 
 | Opzione | Significato, valori e default |
 |---|---|

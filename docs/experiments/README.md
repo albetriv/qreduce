@@ -174,12 +174,14 @@ vengono sovrascritte.
 
 ## Relazione tra runner e notebook
 
-Il notebook `notebooks/experiments/portfolio_mv/003_mwis_qpu.ipynb` visualizza
+Il notebook `notebooks/experiments/portfolio_mv/ptf_12_ibm_fez.ipynb` visualizza
 la run salvata `ptf_12_reduce_qpu` senza contattare IBM o inviare job.
 Mostra limite di valutazioni e stato dell'ottimizzatore, tabella dei job, andamento del costo
 QUBO con campionamento finale separato, grafo, campioni e allocazioni.
-Il confronto con una baseline è opzionale (`BASELINE_RUN_ID = None` di default)
-e richiede lo stesso problema originale. La diagnostica exact è classica e
+Le allocazioni finali includono per default la baseline `ptf_12_classic` e il
+confronto richiede lo stesso problema originale. Se gli artefatti della baseline
+non sono disponibili, impostare `BASELINE_RUN_ID = None` per mostrare solo il
+run QPU. La diagnostica exact è classica e
 limitata al grafo MWIS del round. I metadati mancanti dei run storici non
 vengono ricostruiti; la logica riutilizzabile risiede in
 `src/qreduce/notebooks/portfolio_mv.py`, non nel notebook.
@@ -229,8 +231,9 @@ da filesystem senza server.
 | [experiment_portfolio_sr.html](../../uix/experiment_portfolio_sr.html) | portfolio_sr |
 | [experiment_facility_location.html](../../uix/experiment_facility_location.html) | facility_location |
 
-La home [`uix/index.html`](../../uix/index.html) mostra lo schema operativo di
-QReduce. La scheda [Configuratore](../../uix/index.html#configuratore) raccoglie
+La home [`uix/index.html`](../../uix/index.html) presenta in tre slide i
+fondamenti di QReduce, il confronto grafico tra MIS e MWIS e lo schema operativo.
+La scheda [Configuratore](../../uix/index.html#configuratore) raccoglie
 i configuratori disponibili e le anteprime con la rispettiva documentazione.
 I collegamenti alla documentazione aprono i file Markdown: a seconda del browser
 e dell'ambiente possono mostrare il testo sorgente o scaricare il file, anziché
