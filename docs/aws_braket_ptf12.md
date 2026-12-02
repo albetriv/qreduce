@@ -1,7 +1,7 @@
 # PTF12 con Amazon Braket Hybrid Jobs
 
-Installare le dipendenze opzionali nell'ambiente del repository (`poetry install
--E braket --with experiments,notebooks`). Il comando rilegge problema e policy
+Installare le dipendenze nell'ambiente del repository con
+`poetry install --with experiments,notebooks`. Il comando rilegge problema e policy
 salvati di PTF12: 12 asset, 120 osservazioni, seed 42, avversione al rischio 0.1,
 pesi tra 0.04 e 0.30 per gli asset selezionati, cardinalità da 4 a 7, soglia di
 correlazione 0.88, un round con dominio residuo massimo di 7 e penalità QUBO 2.
@@ -28,9 +28,10 @@ comando azzera la conferma; recupero e cancellazione restano operazioni CLI.
 
 ## Preflight SV1, poi invio
 
-Impostare un profilo autorizzato, una regione, un bucket S3 esistente nella
-regione e il ruolo IAM di esecuzione. Le credenziali locali non entrano nel
-container. L'override esplicito `AWS_CA_BUNDLE` o `ca_bundle` del profilo
+Impostare un profilo autorizzato e una regione. Ruolo IAM e bucket S3 non
+sono parametri della CLI né della UIX: QReduce usa i default dell'SDK Braket.
+Le credenziali locali non entrano nel container. L'override esplicito
+`AWS_CA_BUNDLE` o `ca_bundle` del profilo
 prevale sul bundle pubblico + Cato di QReduce.
 
 ```bash
@@ -38,7 +39,6 @@ braket_args=(
   --run-id ptf_12_aws_braket_sv1
   --device-arn arn:aws:braket:::device/quantum-simulator/amazon/sv1
   --region "$BRAKET_REGION" --profile "$BRAKET_PROFILE"
-  --role-arn "$BRAKET_ROLE_ARN" --bucket "$BRAKET_BUCKET"
   --reps 1 --max-evaluations 12 --evaluation-shots 128 --final-shots 1024
   --local-wait-seconds 180 --remote-runtime-seconds 600
 )
@@ -46,8 +46,10 @@ python -m qreduce.experiments.portfolio_mv braket preflight "${braket_args[@]}"
 ```
 
 Preflight è in sola lettura: verifica identità PTF12, STS, device, capacità,
-shot, regione del bucket e visibilità del ruolo. Non dimostra `iam:PassRole`,
-trust del ruolo, scrittura S3, quota o compilazione del circuito su una QPU.
+shot e visibilità del ruolo predefinito (`iam:ListRoles` e `iam:GetRole`).
+Riporta `bucket_verified: false`: l'SDK risolve il bucket solo durante il
+submit confermato e può crearlo se manca. Il preflight non dimostra
+`iam:PassRole`, trust del ruolo, accesso S3, quota o compilazione sulla QPU.
 Per prezzi aggiornati consultare la [pagina AWS](https://aws.amazon.com/braket/pricing/).
 Per SV1, stimare separatamente il tempo fatturato del simulatore e dell'istanza
 classica; il numero di shot da solo non determina il costo. Per la QPU verificare
@@ -93,7 +95,7 @@ iniziale; se cambiano budget di valutazioni o shot, spiegare il motivo con
 Per il nuovo tentativo usare `--run-id ptf_12_aws_braket_ionq_forte_enterprise_1`,
 `--device-arn arn:aws:braket:us-east-1::device/qpu/ionq/Forte-Enterprise-1`,
 `--region us-east-1` e `--sv1-run outputs/portfolio_mv/ptf_12_aws_braket_sv1`.
-Usare un bucket nella stessa regione. Il worker usa su IonQ una decomposizione
+L'SDK risolve il bucket dalla sessione del job. Il worker usa su IonQ una decomposizione
 equivalente del circuito logico; il preflight controlla i gate dichiarati,
 non l'esito della compilazione hardware. Verificare finestra, coda e budget
 prima di autorizzare il submit. Nessun run IonQ è ancora documentato.

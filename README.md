@@ -124,13 +124,15 @@ Per opzioni e limiti dei tre esperimenti disponibili, vedere la
 
 ### Amazon Braket Hybrid Jobs per PTF12
 
-L'extra `braket` abilita `aws_braket_hybrid`. Il comando `portfolio_mv braket`
+Il gruppo `experiments` include l'SDK necessario per `aws_braket_hybrid`.
+Il comando `portfolio_mv braket`
 ricostruisce PTF12 dal problema e dalle policy dei run locali di riferimento,
 verifica l'identità di problema, grafo e QUBO ed esegue QAOA in un
 unico Hybrid Job. Preflight, invio, recupero e cancellazione sono operazioni
 distinte. Il timeout locale non cancella il job. I notebook leggono soltanto
 gli artefatti locali. Nella UIX di Portfolio MV, **AWS Braket Hybrid** genera
-il preflight e, dopo conferma esplicita, il comando di invio. SV1 è validato;
+il preflight e, dopo conferma esplicita, il comando di invio. Ruolo IAM e
+bucket S3 sono risolti dall'SDK Braket; il bucket solo al submit. SV1 è validato;
 AQT è evidenza parziale e il prossimo target è IonQ Forte Enterprise 1, non ancora
 validato. Vedere la [guida operativa PTF12](docs/aws_braket_ptf12.md).
 

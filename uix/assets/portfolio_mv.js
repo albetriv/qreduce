@@ -67,8 +67,6 @@
     braketDevice: "",
     braketCustomArn: "",
     braketRegion: "",
-    braketRoleArn: "",
-    braketBucket: "",
     braketProfile: "",
     braketReps: "1",
     braketMaxEvaluations: "12",
@@ -133,8 +131,6 @@
   function validateBraket(require) {
     var target = braketTarget();
     var qpuArn = /^arn:(aws[a-z-]*):braket:([a-z0-9-]*):\d*:device\/qpu\/[\w.-]+\/[\w.-]+$/.exec(target.arn);
-    var role = /^arn:(aws[a-z-]*):iam::\d{12}:role\/[\w+=,.@/-]+$/.exec(C.value("braketRoleArn"));
-    var partition = qpuArn ? qpuArn[1] : "aws";
     require("runId", /^[a-zA-Z0-9](?:[a-zA-Z0-9_-]{0,48}[a-zA-Z0-9])?$/.test(C.value("runId")),
       "Usa da 1 a 50 lettere, cifre, trattini o underscore, con una lettera o cifra alle estremità.");
     require("braketDevice", !!target.arn || target.preset === "custom", "Seleziona un dispositivo esplicitamente.");
@@ -145,8 +141,6 @@
       require("braketRegion", /^[a-z]{2}(?:-[a-z0-9]+)+-\d+$/.test(target.region) &&
         (!qpuArn || !qpuArn[2] || qpuArn[2] === target.region), "Indica una regione AWS compatibile con l'ARN.");
     }
-    require("braketRoleArn", !!role && role[1] === partition, "Inserisci un ARN di ruolo IAM nella stessa partizione del device.");
-    require("braketBucket", /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(C.value("braketBucket")), "Indica il nome del bucket, non un URI S3.");
     require("braketProfile", !C.value("braketProfile").startsWith("-"), "Il nome del profilo non può iniziare con un trattino.");
     Object.keys(braketNumbers).forEach(function (id) {
       var isWait = id === "braketLocalWaitSeconds";
@@ -169,8 +163,6 @@
       { flag: "--run-id", value: C.value("runId") },
       { flag: "--device-arn", value: target.arn },
       { flag: "--region", value: target.region },
-      { flag: "--role-arn", value: C.value("braketRoleArn") },
-      { flag: "--bucket", value: C.value("braketBucket") },
       { flag: "--profile", value: C.value("braketProfile") || null },
     ];
     Object.keys(braketNumbers).forEach(function (id) {

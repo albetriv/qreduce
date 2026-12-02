@@ -903,27 +903,32 @@ var QReduceCommon = (function () {
         }
         if (names.has(normalized(item.name))) throw new Error("Nomi duplicati nell'archivio.");
         names.add(normalized(item.name));
+        var savedFields = Object.assign(Object.create(null), item.fields);
+        if (family === "portfolio_mv") {
+          delete savedFields.braketRoleArn;
+          delete savedFields.braketBucket;
+        }
         var missingAllowed = fields.filter(function (field) {
-          return !Object.prototype.hasOwnProperty.call(item.fields, field.id) &&
+          return !Object.prototype.hasOwnProperty.call(savedFields, field.id) &&
             (field.hasAttribute("data-favorite-default") ||
               (family === "portfolio_mv" && field.id === "numSourceMisCandidates"));
         });
-        if (Object.keys(item.fields).length !== fields.length - missingAllowed.length) {
+        if (Object.keys(savedFields).length !== fields.length - missingAllowed.length) {
           throw new Error("Campi incompatibili con questa versione del configuratore.");
         }
         fields.forEach(function (field) {
           if (missingAllowed.includes(field)) return;
-          if (!Object.prototype.hasOwnProperty.call(item.fields, field.id)) {
+          if (!Object.prototype.hasOwnProperty.call(savedFields, field.id)) {
             throw new Error("Campo mancante: " + field.id);
           }
-          var saved = item.fields[field.id];
+          var saved = savedFields[field.id];
           if (typeof saved !== (field.type === "checkbox" ? "boolean" : "string") ||
               (field.tagName === "SELECT" && !Array.from(field.options).some(function (o) { return o.value === saved; })) ||
               (field.readOnly && saved !== field.value)) {
             throw new Error("Valore incompatibile: " + field.id);
           }
         });
-        return { name: item.name.trim(), format: item.format, command: item.command, fields: item.fields };
+        return { name: item.name.trim(), format: item.format, command: item.command, fields: savedFields };
       });
     }
     function refresh() {

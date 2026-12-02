@@ -26,11 +26,11 @@ def test_braket_presets_and_transient_budget_consent():
         {"set": {"misSolver": BACKEND}, "verify": {
             "braketParams": {"visible": True}, "copyCommand": {"disabled": True},
             "braketBudgetConfirmed": {"disabled": True},
+            "css:#braketRoleArn, #braketBucket": {"count": 0},
         }},
         {"set": {"braketDevice": "sv1", "runId": "ptf12_new", "assetCount": "1",
                  "maxRounds": "3", "classicalSolver": "scip", "braketRegion": "us-west-2",
-                 "braketBucket": "braket-bucket", "braketProfile": "my profile",
-                 "braketRoleArn": "arn:aws:iam::123456789012:role/BraketExecution"},
+                 "braketProfile": "my profile"},
          "verify": {"copyCommand": {"disabled": False}, "braketQpuFields": {"visible": False}}},
         {"set": {"braketBudgetConfirmed": True}, "verify": {"cliPreview": {"includes": "braket submit"}}},
         {"set": {"braketDevice": "ionq"}, "verify": {
@@ -70,8 +70,7 @@ def test_braket_presets_and_transient_budget_consent():
             assert tokens.pop() == "--confirm-budget"
         assert dict(zip(tokens[7::2], tokens[8::2], strict=True)) == {
             "--run-id": "ptf12_new", "--device-arn": arn, "--region": region,
-            "--role-arn": "arn:aws:iam::123456789012:role/BraketExecution",
-            "--bucket": "braket-bucket", "--profile": "my profile", "--reps": "1",
+            "--profile": "my profile", "--reps": "1",
             "--max-evaluations": "12", "--evaluation-shots": "128", "--final-shots": final,
             "--local-wait-seconds": "180", "--remote-runtime-seconds": "600",
             **({"--sv1-run": sv1_run, "--qpu-budget-note": note} if hardware else {}),

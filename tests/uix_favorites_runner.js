@@ -153,6 +153,37 @@ async function main() {
   }
   if (family === "portfolio_mv" || family === "portfolio_sr") await verifyLegacyChainStrength();
   if (family === "portfolio_mv") {
+    const source = launch();
+    source.set("misSolver", "aws_braket_hybrid");
+    source.set("braketDevice", "sv1");
+    source.set("braketRegion", "us-east-1");
+    source.set("braketProfile", "user-virginia");
+    source.save("Braket precedente");
+    const archive = JSON.parse(source.store.get(key));
+    const entry = archive.entries[0];
+    entry.fields.braketRoleArn = "arn:aws:iam::123456789012:role/OldRole";
+    entry.fields.braketBucket = "old-bucket";
+    entry.command += " --role-arn " + entry.fields.braketRoleArn + " --bucket " + entry.fields.braketBucket;
+    source.dom.window.close();
+    for (const imported of [false, true]) {
+      const restored = launch(imported ? new Map() : new Map([[key, JSON.stringify(archive)]]));
+      if (imported) {
+        await restored.importData(archive);
+        assert.match(restored.$("favoritesMessage").textContent, /Importati 1 preferiti/);
+        const saved = JSON.parse(restored.store.get(key)).entries[0];
+        assert.equal(saved.command, entry.command);
+        assert.equal("braketRoleArn" in saved.fields, false);
+        assert.equal("braketBucket" in saved.fields, false);
+      }
+      restored.select(entry.name);
+      restored.$("loadFavorite").click();
+      const command = restored.$("cliPreview").textContent;
+      assert.match(command, /braket preflight.*--profile user-virginia/);
+      assert.doesNotMatch(command, /--role-arn|--bucket/);
+      assert.deepEqual(restored.errors, []);
+      await new Promise(resolve => restored.w.setTimeout(resolve, 0));
+      restored.dom.window.close();
+    }
     const qpu = launch();
     qpu.set("maxRounds", "1");
     qpu.set("misSolver", "ibm_cloud_qpu");

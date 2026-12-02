@@ -32,15 +32,52 @@ $$
 - **Problema ridotto.** Per ogni asset escluso, sia il peso sia la selezione
   sono fissati a zero.
 
-## 3. CLI unificata
+## 3. Generazione dei dati sintetici
+
+La CLI non usa dati di mercato storici. Il [generatore](../../src/qreduce/experiments/portfolio_mv/generator.py)
+costruisce una matrice $R$ con $T$ osservazioni (righe) e $n$ asset (colonne),
+usando la politica `synthetic_factor_model` (versione `1`). Per l'asset $i$
+all'osservazione $t$, il rendimento è:
+
+$$
+R_{ti} = \alpha_i + \beta_i^{\mathrm{m}} M_t
+         + \beta_i^{\mathrm{c}} C_{g(i),t} + \varepsilon_{ti}.
+$$
+
+- $M_t$ è il fattore di mercato, condiviso da tutti gli asset;
+  $C_{g(i),t}$ è il fattore del gruppo a cui appartiene l'asset $i$;
+  $\varepsilon_{ti}$ è il rumore specifico dell'asset. Le tre componenti
+  sono campionate da distribuzioni normali a media zero, con deviazioni
+  standard predefinite rispettivamente pari a `0.15`, `0.10` e `0.05`.
+  I fattori condivisi introducono correlazione tra gli asset.
+- Il numero di gruppi è `max(1, n // 5)` e gli asset vi sono assegnati
+  ciclicamente, in ordine di indice. L'intercetta $\alpha_i$ e l'esposizione
+  al mercato $\beta_i^{\mathrm{m}}$ variano linearmente con l'indice dell'asset,
+  rispettivamente da `0.05` a `0.15` e da `0.8` a `1.2`. L'esposizione al
+  gruppo $\beta_i^{\mathrm{c}}$ varia da `0.3` a `0.7` con l'indice del gruppo
+  ed è `0.5` quando c'è un solo gruppo.
+
+Dalla stessa matrice si ricavano i rendimenti attesi $\mu_i$ come medie per
+colonna e la covarianza campionaria $\Sigma$ con denominatore $T-1$. Per la
+riduzione, il punteggio di conservazione di ciascun asset parte dal rapporto
+$\max(\mu_i,0)/\Sigma_{ii}$ ed è normalizzato rispetto al massimo tra gli
+asset; se tale massimo non supera `1e-12`, tutti i punteggi valgono `1`.
+
+Il generatore NumPy `PCG64` è inizializzato con `--generation-seed`. Per
+rigenerare gli stessi dati con la stessa politica, si mantengono invariati
+il seed, `--asset-count` e `--observation-count` (vedere [§ 5.1](#51-generali-e-generazione)).
+L'avversione al rischio, i limiti sui pesi e la cardinalità configurano il
+problema di ottimizzazione, non la matrice dei rendimenti.
+
+## 4. CLI unificata
 
 ```bash
 poetry run python -m qreduce.experiments.portfolio_mv --help
 ```
 
-## 4. Parametri
+## 5. Parametri
 
-### 4.1 Generali e generazione
+### 5.1 Generali e generazione
 
 | Opzione | Significato, valori e default |
 |---|---|
@@ -55,7 +92,7 @@ poetry run python -m qreduce.experiments.portfolio_mv --help
 | `--generation-seed` | Seed intero non negativo della generazione; default 42. |
 | `--observation-count` | Intero almeno 10 volte il numero di asset; default il massimo tra 100 e 10 volte il numero di asset. |
 
-### 4.2 Limiti e cardinalità
+### 5.2 Limiti e cardinalità
 
 | Opzione | Significato, valori e default |
 |---|---|
@@ -66,7 +103,7 @@ poetry run python -m qreduce.experiments.portfolio_mv --help
 
 I limiti e la cardinalità devono anche permettere di soddisfare il budget di investimento. Il numero di asset nel dominio candidato non coincide necessariamente con la cardinalità finale.
 
-### 4.3 Grafo di riduzione
+### 5.3 Grafo di riduzione
 
 | Opzione | Significato, valori e default |
 |---|---|
@@ -77,7 +114,7 @@ I limiti e la cardinalità devono anche permettere di soddisfare il budget di in
 
 In entrambe le modalità la correlazione assoluta deve raggiungere la soglia. In `near_duplicate` devono inoltre essere rispettate entrambe le soglie relative: la differenza assoluta dei rendimenti è divisa per il massimo dei loro valori assoluti e `1e-12`; quella delle varianze per il massimo delle due varianze e `1e-12`.
 
-### 4.4 Solver
+### 5.4 Solver
 
 Per il replay del caso fisso PTF12 con `aws_braket_hybrid` usare il sottocomando
 `braket`, non il generatore sintetico: vedere la [guida PTF12](../aws_braket_ptf12.md).
@@ -171,7 +208,7 @@ QPU sono identici; gli obiettivi finali del portafoglio sono rispettivamente
 percorso variazionale. Per la CA Cato e la precedenza delle variabili TLS,
 vedere il [README](../../README.md#ibm-aer-e-ibm-runtime-su-qpu).
 
-### 4.5 Politica di riduzione
+### 5.5 Politica di riduzione
 
 | Opzione | Significato, valori e default |
 |---|---|
@@ -188,7 +225,7 @@ vedere il [README](../../README.md#ibm-aer-e-ibm-runtime-su-qpu).
 
 Il recovery richiede riduzione attiva. Il numero di round è un massimo, non una promessa che vengano tutti eseguiti.
 
-## 5. Directory degli artifact
+## 6. Directory degli artifact
 
 La radice predefinita è `outputs/portfolio_mv`; `--output-root` la sostituisce interamente.
 
@@ -267,11 +304,11 @@ il 50% restano visibili. Non si misurano interazioni tra
 assi, robustezza statistica, vantaggio temporale o quantistico; non si
 generalizza a Portfolio SR.
 
-## 6. Note specifiche
+## 7. Note specifiche
 
 Il grafo è ausiliario: correlazione o quasi duplicazione sono criteri euristici di ridondanza, non vincoli di incompatibilità del portafoglio originario. La riduzione non garantisce la conservazione dell'ottimo. La covarianza campionaria generata è semidefinita positiva per costruzione; l'interpretazione dell'avversione al rischio dipende dalla scala temporale e numerica dei dati.
 
-## 7. Riferimenti
+## 8. Riferimenti
 
 - H. Markowitz, [Portfolio Selection](https://doi.org/10.1111/j.1540-6261.1952.tb01525.x), 1952: formulazione media-varianza.
 - R. Yalovetzky et al., [Quantum-Informed Portfolio Selection: An End-to-End Pipeline Validated on Trapped-Ion Hardware with Real Market Data](https://arxiv.org/abs/2607.01037), 2026: selezione di portafoglio tramite insiemi indipendenti su grafi di correlazione e riduzione ibrida quantistico-classica; approccio distinto dal modello media-varianza qui descritto.

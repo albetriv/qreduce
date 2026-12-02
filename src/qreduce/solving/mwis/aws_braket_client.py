@@ -22,6 +22,7 @@ _SOURCE_FILES = ("aws_braket_worker.py", "qaoa_core.py")
 _TAG = "qreduce-correlation-id"
 _DEVICE_ARN = re.compile(r"arn:(aws[a-z-]*):braket:([a-z0-9-]*):[0-9]*:device/.+")
 _ROLE_ARN = re.compile(r"arn:(aws[a-z-]*):iam::([0-9]{12}):role/[\w+=,.@/-]+", re.ASCII)
+_BUCKET_NAME = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
 _JOB_ARN = re.compile(r"arn:(aws[a-z-]*):braket:([a-z0-9-]+):([0-9]{12}):job/[^\s]+")
 _DEVICE_TYPES = ("QPU", "SIMULATOR")
 _JOB_STATES = ("QUEUED", "RUNNING", "COMPLETED", "FAILED", "CANCELLING", "CANCELLED")
@@ -32,11 +33,11 @@ _PARTIAL_PARAMETER = "qreduce_partial_s3_uri"
 
 @dataclass(frozen=True)
 class BraketJobOptions:
-    """Hold the explicit AWS resource choices and one stable local journal path."""
+    """Hold job settings; omitted resources use the SDK defaults."""
 
     device_arn: str
-    role_arn: str
-    bucket: str
+    role_arn: str | None
+    bucket: str | None
     job_name: str
     journal_path: str | Path
     region: str | None = None
@@ -48,13 +49,13 @@ class BraketJobOptions:
 
     def __post_init__(self):
         device = _DEVICE_ARN.fullmatch(self.device_arn)
-        role = _ROLE_ARN.fullmatch(self.role_arn)
-        if not device or not role or device[1] != role[1]:
+        role = _ROLE_ARN.fullmatch(self.role_arn or "")
+        if not device or (self.role_arn is not None and (not role or device[1] != role[1])):
             raise ValueError("device_arn and role_arn must be Braket and IAM ARNs in the same partition")
         if self.region and device[2] and self.region != device[2]:
             raise ValueError("region does not match the device ARN")
-        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", self.bucket):
-            raise ValueError("bucket must be an explicit S3 bucket name, not a URI")
+        if self.bucket is not None and not _BUCKET_NAME.fullmatch(self.bucket):
+            raise ValueError("bucket must be an S3 bucket name, not a URI")
         if not re.fullmatch(r"(?!-)[A-Za-z0-9-]{1,50}(?<!-)", self.job_name):
             raise ValueError("job_name is not a valid Braket job name")
         if not all(re.fullmatch(r"[A-Za-z0-9_.-]+", part) and part not in {".", ".."}
@@ -277,26 +278,34 @@ class BraketJobClient:
                 CREATE TABLE IF NOT EXISTS braket_job (
                     id INTEGER PRIMARY KEY CHECK(id = 1), options_hash TEXT NOT NULL,
                     fingerprint TEXT NOT NULL, correlation TEXT NOT NULL,
-                    region TEXT NOT NULL, account TEXT NOT NULL, arn TEXT, payload_hash TEXT
+                    region TEXT NOT NULL, account TEXT NOT NULL, arn TEXT, payload_hash TEXT,
+                    resource_binding TEXT
                 )
             """)
             yield db
 
     @staticmethod
-    def _has_payload_hash(db):
-        return any(column[1] == "payload_hash" for column in db.execute("PRAGMA table_info(braket_job)"))
+    def _journal_columns(db):
+        return {column[1] for column in db.execute("PRAGMA table_info(braket_job)")}
 
     def _get(self, db):
-        payload_column = "payload_hash" if self._has_payload_hash(db) else "NULL"
-        row = db.execute(f"SELECT options_hash, fingerprint, correlation, region, account, arn, {payload_column} "
+        columns = self._journal_columns(db)
+        payload_column = "payload_hash" if "payload_hash" in columns else "NULL"
+        binding_column = "resource_binding" if "resource_binding" in columns else "NULL"
+        row = db.execute(f"SELECT fingerprint, correlation, region, account, arn, {payload_column}, "
+                         f"{binding_column}, options_hash "
                          "FROM braket_job WHERE id=1").fetchone()
-        if row and row[0] != self._options_hash:
+        # Older journals hashed the explicit resources. An automatic client can
+        # verify that hash once it obtains the original binding from the job.
+        legacy = "resource_binding" not in columns and self.options.role_arn is None and self.options.bucket is None
+        if row and row[7] != self._options_hash and not legacy:
             raise BraketClientError("journal is already bound to different Braket options")
-        return row[1:] if row else None
+        return row
 
-    @staticmethod
-    def _reuse(row, fingerprint):
-        prior_hash, correlation, _, _, arn, _ = row
+    def _reuse(self, row, fingerprint):
+        prior_hash, correlation, _, _, arn, _, _, options_hash = row
+        if options_hash != self._options_hash:
+            raise BraketClientError("legacy journal requires recovery before reuse; no new job was submitted")
         if prior_hash != fingerprint:
             raise BraketClientError("journal is already bound to a different payload or worker")
         if not arn:
@@ -320,9 +329,24 @@ class BraketJobClient:
 
     def _caller(self, aws):
         identity = aws.boto_session.client("sts").get_caller_identity()
-        if identity["Account"] != _ROLE_ARN.fullmatch(self.options.role_arn)[2]:
+        if self.options.role_arn is not None and identity["Account"] != _ROLE_ARN.fullmatch(self.options.role_arn)[2]:
             raise BraketClientError("caller and execution role must belong to the same AWS account")
         return identity
+
+    def _validate_role(self, role_arn, account):
+        role = _ROLE_ARN.fullmatch(role_arn or "")
+        if not role or role[1] != _DEVICE_ARN.fullmatch(self.options.device_arn)[1] or role[2] != account:
+            raise BraketClientError("execution role must match the AWS partition and caller account")
+
+    def _execution_role(self, aws, account):
+        role_arn = self.options.role_arn
+        if role_arn is None:
+            try:
+                role_arn = aws.get_default_jobs_role()
+            except RuntimeError as error:
+                raise BraketClientError("no default Hybrid Jobs execution role found by the Braket SDK") from error
+        self._validate_role(role_arn, account)
+        return role_arn
 
     def preflight(self, *, qubit_count=None, shots=None) -> dict:
         """Check AWS resources and optional gate-model requirements without sending a job.
@@ -346,20 +370,24 @@ class BraketJobClient:
                 device = self._device(aws)
                 device_type = _device_type(device)
                 capabilities = _preflight_capabilities(device, qubit_count, shots)
-                step = "S3 bucket"
-                response = aws.s3_client.get_bucket_location(Bucket=self.options.bucket)
-                location = response["LocationConstraint"] or "us-east-1"
-                if location == "EU":
-                    location = "eu-west-1"
-                if location != aws.region:
-                    raise BraketClientError(f"bucket region {location} does not match job region {aws.region}")
+                # The SDK's default_bucket() may create a bucket. Never call it in preflight.
+                if self.options.bucket is not None:
+                    step = "S3 bucket"
+                    response = aws.s3_client.get_bucket_location(Bucket=self.options.bucket)
+                    location = response["LocationConstraint"] or "us-east-1"
+                    if location == "EU":
+                        location = "eu-west-1"
+                    if location != aws.region:
+                        raise BraketClientError(f"bucket region {location} does not match job region {aws.region}")
                 step = "IAM execution role"
-                role = aws.boto_session.client("iam").get_role(RoleName=self.options.role_arn.rsplit("/", 1)[-1])
-                if role["Role"]["Arn"] != self.options.role_arn:
+                role_arn = self._execution_role(aws, identity["Account"])
+                role = aws.boto_session.client("iam").get_role(RoleName=role_arn.rsplit("/", 1)[-1])
+                if role["Role"]["Arn"] != role_arn:
                     raise BraketClientError("IAM did not return the configured execution role ARN")
                 return {"region": aws.region, "account_id": identity["Account"],
                         "device_arn": device["deviceArn"], "device_status": device["deviceStatus"],
-                        "device_type": device_type, "bucket": self.options.bucket, "role_arn": self.options.role_arn,
+                        "device_type": device_type, "bucket": self.options.bucket, "role_arn": role_arn,
+                        "bucket_verified": self.options.bucket is not None,
                         **capabilities}
         except Exception as error:
             category = str(error) if isinstance(error, BraketClientError) else aws_error_category(error)
@@ -398,12 +426,21 @@ class BraketJobClient:
             with self._aws() as (aws, job_class, configs):
                 self._device(aws)  # Prevent SDK auto-discovery in a different region.
                 account = self._caller(aws)["Account"]
+                try:
+                    role = self._execution_role(aws, account)
+                    bucket = self.options.bucket if self.options.bucket is not None else aws.default_bucket()
+                    if not isinstance(bucket, str) or not _BUCKET_NAME.fullmatch(bucket):
+                        raise BraketClientError("Braket SDK did not return a valid S3 bucket name")
+                except BraketClientError:
+                    raise
+                except Exception as error:
+                    raise BraketClientError(f"Braket resource resolution failed: {aws_error_category(error)}") from error
                 correlation = uuid4().hex
-                prefix = f"s3://{self.options.bucket}/{self.options.s3_prefix}/{self.options.job_name}/{correlation}"
+                prefix = f"s3://{bucket}/{self.options.s3_prefix}/{self.options.job_name}/{correlation}"
                 checkpoint, instance, output, stopping = configs
                 kwargs = {
                     "device": self.options.device_arn, "source_module": str(package), "entry_point": _ENTRY,
-                    "role_arn": self.options.role_arn, "job_name": self.options.job_name,
+                    "role_arn": role, "job_name": self.options.job_name,
                     "image_uri": self.options.image_uri, "wait_until_complete": False, "aws_session": aws,
                     "hyperparameters": {_PARTIAL_PARAMETER: f"{prefix}/partial-evaluations.json"},
                     "code_location": f"{prefix}/script", "input_data": {"payload": str(inputs)},
@@ -417,28 +454,79 @@ class BraketJobClient:
                     db.execute("BEGIN IMMEDIATE")
                     if row := self._get(db):
                         return self._reuse(row, fingerprint)
-                    if not self._has_payload_hash(db):  # An empty legacy journal can be upgraded safely.
+                    columns = self._journal_columns(db)
+                    if "payload_hash" not in columns:  # An empty legacy journal can be upgraded safely.
                         db.execute("ALTER TABLE braket_job ADD COLUMN payload_hash TEXT")
+                    if "resource_binding" not in columns:
+                        db.execute("ALTER TABLE braket_job ADD COLUMN resource_binding TEXT")
                     db.execute("INSERT INTO braket_job (id, options_hash, fingerprint, correlation, region, account, "
-                               "payload_hash) VALUES (1, ?, ?, ?, ?, ?, ?)",
-                               (self._options_hash, fingerprint, correlation, aws.region, account, payload_hash))
+                               "payload_hash, resource_binding) VALUES (1, ?, ?, ?, ?, ?, ?, ?)",
+                               (self._options_hash, fingerprint, correlation, aws.region, account, payload_hash,
+                                json.dumps({"role_arn": role, "bucket": bucket})))
 
                 arn = None
                 try:
                     arn = job_class.create(**kwargs).arn
-                    self._validate_arn(arn, aws.region)
+                    self._validate_arn(arn, aws.region, account)
                     self._record_arn(correlation, arn)
                 except Exception as error:
                     raise BraketUncertainSubmission(correlation, job_arn=arn) from error
                 return arn
 
-    def _validate_arn(self, arn, region=None):
+    def _validate_arn(self, arn, region=None, account=None):
         match = _JOB_ARN.fullmatch(arn) if isinstance(arn, str) else None
-        role = _ROLE_ARN.fullmatch(self.options.role_arn)
-        expected_region = region or self.options.region or _DEVICE_ARN.fullmatch(self.options.device_arn)[2]
-        if not match or match[1] != role[1] or match[3] != role[2] or (expected_region and match[2] != expected_region):
+        device = _DEVICE_ARN.fullmatch(self.options.device_arn)
+        role = _ROLE_ARN.fullmatch(self.options.role_arn or "")
+        expected_region = region or self.options.region or device[2]
+        expected_account = account or (role[2] if role else None)
+        if (not match or match[1] != device[1] or (expected_account and match[3] != expected_account)
+                or (expected_region and match[2] != expected_region)):
             raise ValueError("job ARN must match the configured AWS partition, account, and region")
         return match[2]
+
+    def _adopt_legacy_binding(self, aws, row, arn):
+        """Recover the originally selected resources, never today's SDK defaults."""
+        _, correlation, region, account, _, _, _, old_hash = row
+        self._validate_arn(arn, region, account)
+        job = aws.braket_client.get_job(jobArn=arn)
+        role = job.get("roleArn")
+        self._validate_role(role, account)
+        location = (job.get("outputDataConfig") or {}).get("s3Path")
+        bucket, _, key = (location or "").removeprefix("s3://").partition("/")
+        if (job.get("jobArn") != arn or (job.get("deviceConfig") or {}).get("device") != self.options.device_arn
+                or (job.get("tags") or {}).get(_TAG) != correlation or not (location or "").startswith("s3://")
+                or not _BUCKET_NAME.fullmatch(bucket)
+                or key != f"{self.options.s3_prefix}/{self.options.job_name}/{correlation}/data"):
+            raise BraketClientError("legacy job metadata does not match the submission journal")
+        binding = {"role_arn": role, "bucket": bucket}
+        if sha256(_json_bytes({**self._settings, **binding})).hexdigest() != old_hash:
+            raise BraketClientError("legacy journal is already bound to different Braket options")
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if "resource_binding" not in self._journal_columns(db):
+                db.execute("ALTER TABLE braket_job ADD COLUMN resource_binding TEXT")
+            db.execute("UPDATE braket_job SET options_hash=?, resource_binding=? "
+                       "WHERE id=1 AND options_hash=? AND correlation=?",
+                       (self._options_hash, json.dumps(binding), old_hash, correlation))
+
+    @contextmanager
+    def _job_aws(self, arn):
+        region = self._validate_arn(arn)
+        account = _JOB_ARN.fullmatch(arn)[3]
+        with self._aws(region=region) as (aws, job_class, configs):
+            if self._caller(aws)["Account"] != account:
+                raise BraketClientError("caller account differs from the job ARN")
+            yield aws, job_class, configs
+
+    def _bound_bucket(self, row, arn):
+        if row and row[4] == arn and row[6] is not None:
+            self._validate_arn(arn, row[2], row[3])
+            bucket = json.loads(row[6])["bucket"]
+            if isinstance(bucket, str) and _BUCKET_NAME.fullmatch(bucket):
+                return bucket
+        if self.options.bucket is not None:
+            return self.options.bucket
+        raise BraketClientError("job has no verified S3 binding in the submission journal")
 
     def recover(self, *, payload: Mapping | None = None) -> str | None:
         """Recover the existing ARN or search by name and correlation without submitting.
@@ -453,7 +541,8 @@ class BraketJobClient:
             row = self._get(db)
         if not row:
             return None
-        _, correlation, region, account, arn, payload_hash = row
+        _, correlation, region, account, arn, payload_hash, _, options_hash = row
+        legacy = options_hash != self._options_hash
         if payload is not None:
             if not isinstance(payload, Mapping):
                 raise TypeError("payload must be a JSON-compatible mapping")
@@ -462,6 +551,10 @@ class BraketJobClient:
             if sha256(_json_bytes(dict(payload))).hexdigest() != payload_hash:
                 raise BraketClientError("journal is already bound to a different payload")
         if arn:
+            self._validate_arn(arn, region, account)
+            if legacy:
+                with self._job_aws(arn) as (aws, _, _):
+                    self._adopt_legacy_binding(aws, row, arn)
             return arn
 
         with self._aws(region=region) as (aws, _, _):
@@ -477,19 +570,21 @@ class BraketJobClient:
                         and job.get("device") == self.options.device_arn
                         and job.get("tags", {}).get(_TAG) == correlation):
                         arn = job.get("jobArn")
-                        self._validate_arn(arn, region)
+                        self._validate_arn(arn, region, account)
                         matches.add(arn)
             if len(matches) > 1:
                 raise BraketClientError("multiple Braket jobs matched the journal correlation ID")
             if matches:
                 arn = matches.pop()
+                if legacy:
+                    self._adopt_legacy_binding(aws, row, arn)
                 self._record_arn(correlation, arn)
                 return arn
             return None
 
     def state(self, job_arn: str) -> str:
         """Fetch the current Braket job status once, without waiting or resubmitting."""
-        with self._aws(region=self._validate_arn(job_arn)) as (aws, job_class, _):
+        with self._job_aws(job_arn) as (aws, job_class, _):
             return job_class(job_arn, aws_session=aws).state()
 
     def describe_job(self, job_arn: str) -> dict:
@@ -509,12 +604,12 @@ class BraketJobClient:
 
     def cancel(self, job_arn: str) -> str:
         """Explicitly cancel the specified Hybrid Job; never called automatically."""
-        with self._aws(region=self._validate_arn(job_arn)) as (aws, job_class, _):
+        with self._job_aws(job_arn) as (aws, job_class, _):
             return job_class(job_arn, aws_session=aws).cancel()
 
     def partial_evaluations(self, job_arn: str) -> dict | None:
         """Read an optional bounded checkpoint from this journal's exact S3 destination."""
-        region = self._validate_arn(job_arn)
+        self._validate_arn(job_arn)
         if not self._journal.exists():
             raise BraketClientError("partial checkpoint requires a submission journal")
         with self._db() as db:
@@ -522,9 +617,10 @@ class BraketJobClient:
         if not row or row[4] != job_arn or not re.fullmatch(r"[a-f0-9]{32}", row[1]):
             raise BraketClientError("partial checkpoint does not match the submission journal")
         key = f"{self.options.s3_prefix}/{self.options.job_name}/{row[1]}/partial-evaluations.json"
-        with self._aws(region=region) as (aws, _, _):
+        bucket = self._bound_bucket(row, job_arn)
+        with self._job_aws(job_arn) as (aws, _, _):
             try:
-                response = aws.s3_client.get_object(Bucket=self.options.bucket, Key=key)
+                response = aws.s3_client.get_object(Bucket=bucket, Key=key)
             except Exception as error:
                 if _error_code(error) in {"NoSuchKey", "404"}:
                     return None
@@ -543,18 +639,25 @@ class BraketJobClient:
 
     def result(self, job_arn: str) -> dict:
         """Load a completed job's plaintext result without polling, extracting, or unpickling."""
-        with self._aws(region=self._validate_arn(job_arn)) as (aws, job_class, _):
+        self._validate_arn(job_arn)
+        row = None
+        if self._journal.exists():
+            with self._db() as db:
+                row = self._get(db)
+        bucket = self._bound_bucket(row, job_arn)
+        with self._job_aws(job_arn) as (aws, job_class, _):
             metadata = job_class(job_arn, aws_session=aws).metadata()
             if metadata["status"] != "COMPLETED":
                 raise BraketClientError(f"job result requires COMPLETED state; current state is {metadata['status']}")
             location = metadata["outputDataConfig"]["s3Path"]
-            expected_prefix = f"s3://{self.options.bucket}/{self.options.s3_prefix}/{self.options.job_name}/"
-            if not isinstance(location, str) or not re.fullmatch(re.escape(expected_prefix) + r"[a-f0-9]{32}/data", location):
+            expected_prefix = f"s3://{bucket}/{self.options.s3_prefix}/{self.options.job_name}/"
+            correlation = re.escape(row[1]) if row and row[4] == job_arn else r"[a-f0-9]{32}"
+            if not isinstance(location, str) or not re.fullmatch(re.escape(expected_prefix) + correlation + "/data", location):
                 raise BraketClientError("job result location is outside the configured output path")
-            key = location.removeprefix(f"s3://{self.options.bucket}/") + "/output/model.tar.gz"
+            key = location.removeprefix(f"s3://{bucket}/") + "/output/model.tar.gz"
             with TemporaryDirectory(prefix="qreduce-braket-result-") as temporary:
                 archive = Path(temporary) / "model.tar.gz"
-                aws.s3_client.download_file(self.options.bucket, key, str(archive))
+                aws.s3_client.download_file(bucket, key, str(archive))
                 return _read_result(archive)
 
 

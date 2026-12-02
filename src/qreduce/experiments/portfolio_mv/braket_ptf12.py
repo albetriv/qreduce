@@ -237,7 +237,7 @@ def braket_main(argv):
     parser.add_argument("--output-root", default=DEFAULT_PORTFOLIO_OUTPUT_ROOT)
     parser.add_argument("--reference-root", default=DEFAULT_PORTFOLIO_OUTPUT_ROOT,
                         help="Local directory containing the four canonical PTF12 reference runs.")
-    for name in ("device-arn", "region", "role-arn", "bucket"):
+    for name in ("device-arn", "region"):
         parser.add_argument(f"--{name}", required=True)
     parser.add_argument("--profile")
     parser.add_argument("--instance-type", default="ml.m5.large")
@@ -266,13 +266,13 @@ def braket_main(argv):
         root = Path(args.output_root)
         client = BraketJobClient(
             BraketJobOptions(
-                args.device_arn,
-                args.role_arn,
-                args.bucket,
-                args.run_id.replace("_", "-"),
-                root / ".braket-jobs" / f"{args.run_id}.sqlite3",
-                args.region,
-                args.profile,
+                device_arn=args.device_arn,
+                role_arn=None,
+                bucket=None,
+                job_name=args.run_id.replace("_", "-"),
+                journal_path=root / ".braket-jobs" / f"{args.run_id}.sqlite3",
+                region=args.region,
+                profile=args.profile,
                 s3_prefix=args.s3_prefix,
                 instance_type=args.instance_type,
                 max_runtime_seconds=args.remote_runtime_seconds,

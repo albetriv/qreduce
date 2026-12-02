@@ -7,6 +7,7 @@ import pytest
 from qreduce.experiments.artifacts import load_experiment_run
 from qreduce.experiments.portfolio_mv.braket_ptf12 import (
     _check_target,
+    braket_main,
     build_braket_ptf12_inputs,
     run_ptf12_braket,
 )
@@ -89,6 +90,27 @@ def test_saved_references_preserve_historical_braket_identity():
     assert identity.problem_sha256 == "6b6809864511b4d5f562af9d0b0b4fbf124640243c2c36e663e50bf4c391df37"
     assert identity.graph_sha256 == "cb5c00431e8c548ae77a97c3a6f8ec406bad6b2a67dba99026d95f93b4a2f530"
     assert identity.qubo_sha256 == "7ae0291ab3ea4678220b0fd2ef7cf9f06bd16f25b0fe0e29b58780218ef3c415"
+
+
+def test_cli_uses_sdk_defaults_without_resource_flags(monkeypatch, capsys):
+    from qreduce.solving.mwis.aws_braket_client import BraketJobClient
+
+    def preflight(client, *, qubit_count, shots):
+        assert client.options.role_arn is None and client.options.bucket is None
+        assert qubit_count == 12 and shots == (128, 1024)
+        return {"bucket_verified": False}
+
+    monkeypatch.setattr(BraketJobClient, "preflight", preflight)
+    args = ["--run-id", "sv1_preflight", "--device-arn", SV1_ARN, "--region", "us-east-1",
+            "--reps", "1", "--max-evaluations", "12", "--evaluation-shots", "128",
+            "--final-shots", "1024", "--local-wait-seconds", "180", "--remote-runtime-seconds", "600"]
+    assert braket_main(["preflight", *args]) == 0
+    assert '"bucket_verified": false' in capsys.readouterr().out
+    for flag in ("--role-arn", "--bucket"):
+        with pytest.raises(SystemExit) as error:
+            braket_main(["preflight", *args, flag, "unused"])
+        assert error.value.code == 2
+        assert f"unrecognized arguments: {flag}" in capsys.readouterr().err
 
 
 def test_missing_references_block_submission(tmp_path):

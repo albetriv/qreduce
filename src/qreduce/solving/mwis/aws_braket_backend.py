@@ -242,7 +242,7 @@ class AWSBraketHybridMISBackend:
             ),
             diagnostic_message=None
             if available
-            else "Install the braket extra and bind an explicit Braket job client.",
+            else "Install the experiments dependency group and bind an explicit Braket job client.",
         )
 
     def compile(self, problem, request):

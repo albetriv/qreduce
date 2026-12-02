@@ -924,7 +924,10 @@ suoi artefatti locali; i confronti offline non bloccano l'analisi del run.
 La UIX Portfolio MV genera solo comandi: preflight come impostazione iniziale,
 submit con `--confirm-budget` dopo conferma per quella configurazione. Il preset
 IonQ blocca ARN e regione; per una QPU serve il riferimento SV1 locale.
-Il journal precede l'invio e collega
+UIX e CLI non espongono il ruolo IAM o il bucket S3 come parametri: usano i
+default dell'SDK Braket. Il preflight risolve il ruolo in sola lettura e non
+verifica il bucket, che l'SDK può creare al submit confermato. Il journal
+registra ruolo e bucket effettivi prima della creazione del job e collega
 il recupero alla stessa richiesta senza nuova creazione. Il limite di attesa
 locale non cancella il job e non sostituisce il limite remoto. Un run hardware
 PTF12 richiede un precedente SV1 validato, inizializzazione e profondità uguali,

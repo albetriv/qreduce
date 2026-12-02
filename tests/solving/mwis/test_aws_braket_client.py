@@ -41,6 +41,8 @@ def aws(monkeypatch, options):
     iam.get_role.return_value = {"Role": {"Arn": ROLE}}
     boto.client.side_effect = {"sts": sts, "iam": iam}.__getitem__
     session = Mock(region=REGION, boto_session=boto)
+    session.get_default_jobs_role.return_value = ROLE
+    session.default_bucket.return_value = options.bucket
     session.braket_client.get_device.return_value = {
         "deviceArn": DEVICE, "deviceStatus": "ONLINE", "deviceType": "SIMULATOR",
     }
@@ -171,13 +173,64 @@ def test_preflight_is_read_only(aws, options):
     summary = braket.BraketJobClient(options).preflight()
     assert summary == {"region": REGION, "account_id": ACCOUNT, "device_arn": DEVICE,
                        "device_status": "ONLINE", "device_type": "SIMULATOR",
-                       "bucket": options.bucket, "role_arn": ROLE, "qubit_count": None,
+                       "bucket": options.bucket, "bucket_verified": True, "role_arn": ROLE, "qubit_count": None,
                        "shots_range": None, "connectivity": None, "hybrid_jobs_supported": None,
                        "execution_windows": None, "required_gates": None}
     aws.iam.get_role.assert_called_once_with(RoleName="BraketExecution")
     aws.session.s3_client.get_bucket_location.assert_called_once_with(Bucket=options.bucket)
     aws.jobs.create.assert_not_called()
     assert not options.journal_path.exists()
+
+
+def test_sdk_defaults_and_recovery_keep_original_bucket(aws, options):
+    automatic = replace(options, role_arn=None, bucket=None)
+    client = braket.BraketJobClient(automatic)
+    report = client.preflight()
+    assert (report["role_arn"], report["bucket"], report["bucket_verified"]) == (ROLE, None, False)
+    aws.session.get_default_jobs_role.assert_called_once()
+    aws.session.default_bucket.assert_not_called()
+    aws.session.s3_client.get_bucket_location.assert_not_called()
+    aws.jobs.create.assert_not_called()
+    assert not options.journal_path.exists()
+
+    assert client.submit(PAYLOAD) == ARN
+    kwargs = aws.jobs.create.call_args.kwargs
+    assert kwargs["role_arn"] == ROLE
+    assert kwargs["output_data_config"].s3Path.startswith(f"s3://{options.bucket}/")
+    aws.session.default_bucket.assert_called_once()
+    aws.session.default_bucket.side_effect = AssertionError("must not resolve defaults during recovery")
+    aws.session.get_default_jobs_role.side_effect = AssertionError("must not resolve defaults during recovery")
+    restored = braket.BraketJobClient(automatic)
+    assert restored.recover(payload=PAYLOAD) == ARN
+    aws.session.s3_client.get_object.return_value = {"Body": io.BytesIO(b"{}"), "ContentLength": 2}
+    assert restored.partial_evaluations(ARN) == {}
+    assert aws.session.s3_client.get_object.call_args.kwargs["Bucket"] == options.bucket
+    aws.sts.get_caller_identity.return_value = {"Account": "000000000000"}
+    with pytest.raises(braket.BraketClientError, match="caller account differs"):
+        restored.cancel(ARN)
+    aws.jobs.return_value.cancel.assert_not_called()
+
+
+def test_legacy_journal_recovers_verified_job_binding(aws, options):
+    assert braket.BraketJobClient(options).submit(PAYLOAD) == ARN
+    kwargs = aws.jobs.create.call_args.kwargs
+    with sqlite3.connect(options.journal_path) as db:
+        db.execute("ALTER TABLE braket_job DROP COLUMN resource_binding")
+    client = braket.BraketJobClient(replace(options, role_arn=None, bucket=None))
+    with pytest.raises(braket.BraketClientError, match="legacy journal requires recovery"):
+        client.submit(PAYLOAD)
+    job = {"jobArn": ARN, "roleArn": ROLE, "deviceConfig": {"device": DEVICE},
+           "tags": kwargs["tags"], "outputDataConfig": {"s3Path": kwargs["output_data_config"].s3Path}}
+    aws.session.braket_client.get_job.return_value = {**job, "outputDataConfig": {
+        "s3Path": job["outputDataConfig"]["s3Path"].replace(options.bucket, "another-bucket")}}
+    with pytest.raises(braket.BraketClientError, match="different Braket options"):
+        client.recover(payload=PAYLOAD)
+    aws.session.braket_client.get_job.return_value = job
+    assert client.recover(payload=PAYLOAD) == ARN
+    assert client.submit(PAYLOAD) == ARN
+    aws.jobs.create.assert_called_once()
+    aws.session.default_bucket.assert_not_called()
+    aws.session.get_default_jobs_role.assert_not_called()
 
 
 @pytest.fixture

@@ -465,22 +465,10 @@
                     <label for="braketIonqRegion">Regione del preset</label>
                     <input id="braketIonqRegion" type="text" value="us-east-1" readonly data-favorite-ignore>
                   </div>
-                  <!-- PARAM_DESC: Regione AWS esplicita del job. Deve corrispondere al bucket e alla regione dell’ARN quando presente. -->
+                  <!-- PARAM_DESC: Regione AWS del job. Deve corrispondere alla regione dell’ARN quando presente. -->
                   <div class="field" id="braketRegionField">
                     <label for="braketRegion">Regione AWS</label>
                     <input id="braketRegion" type="text" data-favorite-default="">
-                    <p class="error"></p>
-                  </div>
-                  <!-- PARAM_DESC: Ruolo IAM assunto dal container dell’Hybrid Job. Non inserire credenziali AWS. -->
-                  <div class="field">
-                    <label for="braketRoleArn">ARN del ruolo IAM di esecuzione</label>
-                    <input id="braketRoleArn" type="text" data-favorite-default="">
-                    <p class="error"></p>
-                  </div>
-                  <!-- PARAM_DESC: Nome, non URI, di un bucket S3 esistente nella regione del job. -->
-                  <div class="field">
-                    <label for="braketBucket">Bucket S3 (nome)</label>
-                    <input id="braketBucket" type="text" data-favorite-default="">
                     <p class="error"></p>
                   </div>
                   <!-- PARAM_DESC: Nome del profilo AWS già configurato nel terminale. Se omesso, la CLI usa la configurazione predefinita. -->
@@ -488,6 +476,7 @@
                     <label for="braketProfile">Profilo AWS locale (opzionale)</label>
                     <input id="braketProfile" type="text" data-favorite-default="">
                     <p class="error"></p>
+                    <p class="help">L’SDK Braket risolve il ruolo IAM predefinito già al preflight e il bucket S3 solo al submit. Non inserire credenziali AWS.</p>
                   </div>
                   <!-- PARAM_DESC: Numero di strati logici QAOA. Per una QPU deve coincidere con il run SV1 di riferimento. -->
                   <div class="field">
