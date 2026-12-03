@@ -124,7 +124,6 @@ Per il replay del caso fisso PTF12 con `aws_braket_hybrid` usare il sottocomando
 | Opzione | Significato, valori e default |
 |---|---|
 | `--mis-solver-id` | Obbligatorio con riduzione attiva: `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`, `ibm_local_simulator`, `ibm_cloud_qpu`. Omettere per la baseline. Il sottocomando `braket` seleziona direttamente il proprio backend. |
-| `--max-distinct-samples` | Intero positivo, solo con riduzione attiva. Limita le bitstring distinte elaborate dalla pipeline, non quelle restituite dal backend. Se omesso, usa il budget finale di campionamento. |
 | `--classical-solver-id` | Solver classico: `scip` (default) o `cplex`. |
 | `--classical-time-limit-seconds` | Limite per singola risoluzione classica, reale finito non negativo; default 60.0 secondi, 0 senza limite per singola risoluzione. Resta applicabile il limite temporale complessivo. |
 | `--ibm-shots` | Numero intero da `1` a `100000` inclusi; default `100` per Aer, `1024` per QPU. Shot per ogni valutazione e, separatamente, per il campionamento finale. Il dispositivo può imporre limiti inferiori. |

@@ -16,8 +16,7 @@ storici privi di questo parametro.
 `--evaluation-shots` imposta le letture di ciascuna valutazione QAOA;
 `--final-shots` imposta separatamente il budget di campionamento finale.
 Solo quest'ultimo produce gli esiti MIS: tutte le bitstring logiche distinte
-con le occorrenze. L'override positivo `--max-distinct-samples` limita quante
-la pipeline elabora (default `--final-shots`), senza cambiare il budget.
+con le occorrenze. La pipeline le elabora tutte prima di scegliere le candidate.
 
 Esempio CLI con 20 asset, al massimo tre round e SCIP per il solve residuo:
 

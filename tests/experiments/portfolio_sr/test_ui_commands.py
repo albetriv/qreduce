@@ -17,7 +17,7 @@ from qreduce.experiments.portfolio_sr.__main__ import _build_parser, _validate_a
     {"csvPath": "/data/prices with spaces.csv", "maxRounds": "0", "classicalTimeout": "0",
      "minSelectedAssets": "1", "maxPositions": "2", "modelExport": True,
      "modelExportPath": "/data/model export.lp"},
-    {"misSolver": "dwave_simulated_annealing", "misNumReads": "100", "misNumSweeps": "200", "maxDistinctSamples": "7"},
+    {"misSolver": "dwave_simulated_annealing", "misNumReads": "100", "misNumSweeps": "200"},
     {"lowerBound": "0.05", "misSolver": "dwave_simulated_annealing"},
 ])
 def test_actual_generator_preserves_cli_values(fields):
@@ -101,7 +101,6 @@ console.log(JSON.stringify(vm.runInContext('generateCommand()', context)));
     if "misNumReads" in fields:
         assert args.mis_num_reads == 100
         assert args.mis_num_sweeps == 200
-        assert args.max_distinct_samples == 7
 
 
 def run_ui(fields):
@@ -130,6 +129,7 @@ def test_invalid_ticker_list_blocks_copy(tickers):
 def test_explicit_tickers_and_exponent_values_reach_cli():
     result = run_ui({
         "selectionMode": "explicit", "explicitTickers": " AAPL , MSFT ",
+        "misSolver": "dwave_simulated_annealing",
         "maxPositions": "2", "targetBinary": "1e1", "numSourceMisCandidates": "1e1",
     })
     assert not result["copyDisabled"], result

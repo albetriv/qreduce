@@ -39,7 +39,7 @@ def test_ibm_local_cli_end_to_end(experiment, tmp_path):
     assert execution["effective_execution_parameters"]["seed_simulator"] == 123
     assert execution["samples"]
     config = json.loads((output / "aer" / "config_used.json").read_text())
-    assert config["mis_execution"]["max_distinct_samples"] == 23
+    assert config["mis_execution"]["provider_parameters"]["shots"] == 23
     assert sum(sample["occurrence_count"] for sample in execution["samples"]) == 23
     assert round_result["classical_result"] is not None
     run_result = json.loads((output / "aer" / "run_result.json").read_text())["run_result"]
@@ -67,8 +67,8 @@ def test_facility_api_rejects_invalid_effective_aer_seed():
         run("missing-instance", "invalid", mis_solver="ibm_local_simulator", seed=-1)
 
 
-def test_aer_pipeline_ranks_before_distinct_limit(tmp_path, monkeypatch):
-    """The cap keeps the best feasible measurement, not the most frequent one."""
+def test_aer_pipeline_processes_all_distinct_samples(tmp_path, monkeypatch):
+    """Process all measurements and select by canonical rank, not frequency."""
     from dataclasses import replace
     from types import SimpleNamespace
 
@@ -81,9 +81,9 @@ def test_aer_pipeline_ranks_before_distinct_limit(tmp_path, monkeypatch):
     instance.write_text("3 1 20 1 20 2 20 3 10 1 2 3", encoding="ascii")
     original_runner = facility.run_experiment
 
-    def limited_runner(experiment_id, problem, adapter, config, **kwargs):
+    def repair_runner(experiment_id, problem, adapter, config, **kwargs):
         config = replace(config, mis_execution=replace(
-            config.mis_execution, max_distinct_samples=1,
+            config.mis_execution,
             repair_enabled=True, repair_max_iterations=3,
         ))
         return original_runner(experiment_id, problem, adapter, config, **kwargs)
@@ -100,31 +100,32 @@ def test_aer_pipeline_ranks_before_distinct_limit(tmp_path, monkeypatch):
         counts = {"111": 12, "000": 7, "100": 2, "010": 1, "001": 1}
         return SimpleNamespace(result=lambda: SimpleNamespace(get_counts=lambda: counts))
 
-    monkeypatch.setattr(facility, "run_experiment", limited_runner)
+    monkeypatch.setattr(facility, "run_experiment", repair_runner)
     monkeypatch.setattr(ibm_local_backend, "_optimize_qaoa", optimized_circuit)
     monkeypatch.setattr(qiskit_aer.AerSimulator, "run", run_aer)
-    experiment = facility.run(instance, "limited", output_root=tmp_path, rounds=1,
+    experiment = facility.run(instance, "all-samples", output_root=tmp_path, rounds=1,
                               mis_solver="ibm_local_simulator", ibm_shots=23)
     assert experiment.result.run_result.run_status.value == "success"
-    result = json.loads((tmp_path / "limited" / "round_00_result.json").read_text())
+    result = json.loads((tmp_path / "all-samples" / "round_00_result.json").read_text())
     records = {tuple(record["raw_delta"]): record for record in result["candidate_records"]}
-    assert {delta: record["occurrence_count"] for delta, record in records.items()} == {
+    assert {tuple(sample["delta"]): sample["occurrence_count"]
+            for sample in result["mis_execution_result"]["samples"]} == {
         (1, 1, 1): 12, (0, 0, 0): 7, (0, 0, 1): 2, (0, 1, 0): 1, (1, 0, 0): 1,
     }
     winner = records.pop((1, 0, 0))
     assert winner["selection_status"] == "selected"
     assert winner["repair_status"] == "valid_without_repair"
     assert winner["rejection_reason"] is None
+    assert winner["occurrence_count"] == 13  # Direct and repaired outcomes coalesce.
     assert records[(1, 1, 1)]["num_violated_edges_before_repair"] == 3
-    for record in records.values():
-        assert record["selection_status"] == "discarded"
-        assert record["rejection_reason"] == "max_distinct_samples_limit"
-        assert record["repair_status"] == "not_processed_after_deduplication"
-        assert record["repaired_delta"] is None
-    metrics = json.loads((tmp_path / "limited" / "run_result.json").read_text())["metrics"]
-    assert metrics["unique_sample_count"] == 5
-    assert metrics["processed_unique_sample_count"] == 1
-    assert metrics["repaired_candidate_count"] == 0
+    assert all(record["selection_status"] == "not_selected" for record in records.values())
+    assert records[(1, 1, 1)]["repair_status"] == "repaired"
+    metrics = result["metrics"]
+    assert metrics["effective_mis_reads"] == 23
+    assert metrics["received_distinct_sample_count"] == 5
+    assert metrics["processed_unique_sample_count"] == 5
+    assert metrics["aggregated_candidate_count"] == 1
+    assert metrics["repaired_candidate_count"] == 1
 
 
 @pytest.mark.parametrize("experiment", ["portfolio_mv", "portfolio_sr", "facility_location"])

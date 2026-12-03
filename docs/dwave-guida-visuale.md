@@ -76,9 +76,8 @@ Il simulatore restituisce i campioni del modello embedded; è **qreduce** a eseg
 L'adapter restituisce tutte le bitstring logiche distinte osservate, anche
 quelle con conflitti, e somma le occorrenze delle righe equivalenti dopo
 il decoding. Le statistiche sulle catene restano separate. La pipeline
-ordina gli esiti e applica `--max-distinct-samples` prima di repair e
-completamento: il limite non cambia `num_reads` né tronca gli esiti
-grezzi. `num_source_mis_candidates` controlla invece quante candidate
+ordina ed elabora tutti gli esiti distinti. `num_source_mis_candidates`
+controlla quante candidate
 contribuiscono al dominio residuo.
 
 ## Scheda rapida dei parametri

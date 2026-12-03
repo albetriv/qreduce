@@ -1,7 +1,6 @@
 """Validation helpers for immutable resolved run configuration."""
 
 import math
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from qreduce.models import MISExecutionOptions, ResolvedRunConfig
@@ -24,30 +23,21 @@ DEFAULT_IBM_QPU_SHOTS = 1024
 
 
 def resolve_mis_sampling(config: ResolvedRunConfig) -> ResolvedRunConfig:
-    """Resolve built-in sampling budgets and default the processing cap to final reads."""
+    """Resolve the default sampling budgets for built-in backends."""
     execution = config.mis_execution
     if execution is None or config.reduction.max_reduction_rounds == 0:
         return config
     params = dict(execution.provider_parameters)
     match config.mis_solver_id:
         case "dwave_simulated_annealing":
-            budget = params.setdefault("num_reads", DEFAULT_DWAVE_NUM_READS)
+            params.setdefault("num_reads", DEFAULT_DWAVE_NUM_READS)
         case "ibm_cloud_qpu":
-            budget = params.setdefault("shots", DEFAULT_IBM_QPU_SHOTS)
+            params.setdefault("shots", DEFAULT_IBM_QPU_SHOTS)
         case "ibm_local_simulator" | "pasqal_local" | "pasqal_cloud_emulator":
-            budget = params.setdefault("shots", DEFAULT_MIS_SHOTS)
-        case "aws_braket_hybrid":
-            qaoa = params.get("qaoa")
-            budget = qaoa.get("final_shots") if isinstance(qaoa, Mapping) else None
+            params.setdefault("shots", DEFAULT_MIS_SHOTS)
         case _:
-            budget = next((params[key] for key in ("final_shots", "shots", "num_reads")
-                           if key in params), None)
-    limit = execution.max_distinct_samples
-    if limit is None and type(budget) is int and budget > 0:
-        limit = budget
-    return replace(config, mis_execution=replace(
-        execution, max_distinct_samples=limit, provider_parameters=params,
-    ))
+            return config
+    return replace(config, mis_execution=replace(execution, provider_parameters=params))
 
 
 def validate_chain_strength(
@@ -392,10 +382,6 @@ def validate_resolved_run_config(config: ResolvedRunConfig) -> ValidationResult:
 
 
 def _validate_mis_execution(issues: list[ValidationIssue], execution: MISExecutionOptions) -> None:
-    if execution.max_distinct_samples is not None:
-        _require_int_at_least(
-            issues, "mis_execution.max_distinct_samples", execution.max_distinct_samples, 1
-        )
     _require_int_at_least(
         issues,
         "mis_execution.repair_max_iterations",

@@ -26,7 +26,6 @@
     solver: "scip",
     misSolver: "",
     numReads: "",
-    maxDistinctSamples: "",
     modelExport: false,
     alpha: "0.5",
     epsilon: "0.01",
@@ -276,7 +275,6 @@
 
     if (isReductionActive()) {
       args.push({ flag: "--mis-solver", value: C.value("misSolver") });
-      C.appendMaxDistinctSamples(args);
     }
     if (usesDwaveReads() && C.number("numReads") !== null) {
       args.push({ flag: "--mis-num-reads", value: C.number("numReads") });
@@ -390,7 +388,6 @@
     if (misSolverSelect) {
       misSolverSelect.disabled = !reductionActive;
     }
-    C.$("maxDistinctSamples").disabled = !reductionActive;
 
     // MIS params card: show appropriate section based on solver and mode
     var dwaveParamsSection = C.$("dwaveParams");

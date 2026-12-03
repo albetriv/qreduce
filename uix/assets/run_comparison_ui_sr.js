@@ -241,7 +241,7 @@
     details('Differenze di configurazione significative', parent => {
       const fields = [
         ['Solver MIS richiesto', 'mis_solver_id'], ['Penalità archi', 'lambda_edge'],
-        ['Limite bitstring distinte elaborate', 'mis_execution.max_distinct_samples'], ['Seed MIS', 'mis_execution.random_seed'],
+        ['Seed MIS', 'mis_execution.random_seed'],
         ['Riparazione abilitata', 'mis_execution.repair_enabled'], ['Letture', 'mis_execution.provider_parameters.num_reads'],
         ['Sweep', 'mis_execution.provider_parameters.num_sweeps'], ['Solver classico', 'classical_solve.classical_solver_id'],
         ['Limite tempo solver configurato', 'classical_solve.time_limit_seconds'], ['Seed solver', 'classical_solve.random_seed']

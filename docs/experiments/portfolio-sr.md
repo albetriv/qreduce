@@ -141,7 +141,6 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 | Parametro | Significato, valori e default |
 |---|---|
 | `--mis-solver-id` | Obbligatorio con riduzione attiva: `dwave_simulated_annealing`, `pasqal_local` o `ibm_local_simulator`. Omettere per la baseline. `pasqal_local` richiede esplicitamente `--max-end-to-end-runtime-seconds 0`, perché l'emulatore locale non applica deadline. |
-| `--max-distinct-samples` | Intero positivo, solo con riduzione attiva. Limita le bitstring distinte elaborate, non l'output grezzo. Se omesso, usa il budget finale di campionamento. |
 | `--classical-solver-id` | Solver classico: `scip` (default) o `cplex`. |
 | `--classical-time-limit-seconds` | Limite in secondi per solve classico; default 60.0, zero disabilita il limite. |
 | `--ibm-shots` | Numero intero di shot IBM Aer da `1` a `100000` inclusi; default `100`. Ammesso solo con `ibm_local_simulator`. |

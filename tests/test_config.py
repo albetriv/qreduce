@@ -50,7 +50,6 @@ def make_config(**changes: object) -> ResolvedRunConfig:
         mis_solver_id="test_mis",
         mis_execution=MISExecutionOptions(
             random_seed=17,
-            max_distinct_samples=4,
             repair_enabled=True,
             repair_max_iterations=3,
             minimum_candidate_jaccard_distance=0.25,
@@ -113,22 +112,20 @@ def test_zero_reduction_rounds_baseline_is_valid() -> None:
 
 
 @pytest.mark.parametrize(("solver", "parameters", "expected"), [
-    ("dwave_simulated_annealing", {}, 1),
-    ("ibm_local_simulator", {}, 1),
-    ("ibm_cloud_qpu", {}, 1024),
-    ("pasqal_local", {"shots": 23}, 23),
-    ("aws_braket_hybrid", {"qaoa": {"evaluation_shots": 4, "final_shots": 19}}, 19),
-    ("external_backend", {}, None),
-    ("external_backend", {"num_reads": 99}, 99),
+    ("dwave_simulated_annealing", {}, {"num_reads": 1}),
+    ("ibm_local_simulator", {}, {"shots": 1}),
+    ("ibm_cloud_qpu", {}, {"shots": 1024}),
+    ("pasqal_local", {"shots": 23}, {"shots": 23}),
+    ("aws_braket_hybrid", {"qaoa": {"evaluation_shots": 4, "final_shots": 19}},
+     {"qaoa": {"evaluation_shots": 4, "final_shots": 19}}),
+    ("external_backend", {}, {}),
+    ("external_backend", {"num_reads": 99}, {"num_reads": 99}),
 ])
-def test_processing_default_uses_only_declared_final_budget(solver, parameters, expected):
+def test_sampling_defaults_preserve_explicit_and_external_budgets(solver, parameters, expected):
     config = make_config(mis_solver_id=solver)
-    execution = replace(config.mis_execution, provider_parameters=parameters, max_distinct_samples=None)
+    execution = replace(config.mis_execution, provider_parameters=parameters)
     resolved = resolve_mis_sampling(replace(config, mis_execution=execution))
-    assert resolved.mis_execution.max_distinct_samples == expected
-    override = resolve_mis_sampling(replace(config, mis_execution=replace(execution, max_distinct_samples=2)))
-    assert override.mis_execution.max_distinct_samples == 2
-    assert override.mis_execution.provider_parameters == resolved.mis_execution.provider_parameters
+    assert resolved.mis_execution.provider_parameters == expected
 
 
 @pytest.mark.parametrize(("value", "profile", "solver", "rounds", "valid"), [

@@ -1,5 +1,9 @@
 # Piano: uniformare l’output MIS e rimuovere `local_greedy`
 
+> Piano originale. Una decisione successiva ha rimosso `max_distinct_samples`:
+> la pipeline elabora tutte le bitstring distinte ricevute. Per il contratto
+> corrente, fanno fede le [specifiche](docs/specifications.md).
+
 La modifica separa tre decisioni: **quante letture esegue il backend**, **quante bitstring valuta qreduce** e **quanti candidati usa per costruire il dominio ridotto**. Il backend non sceglierà più il candidato al posto della pipeline.
 
 **Perimetro:** la rimozione di `local_greedy` è incompatibile, senza alias, fallback, migrazioni o supporto dedicato. La cartella `outputs` resta intatta: nessuna cancellazione, modifica o rigenerazione di run, baseline o cataloghi. `ptf_12_classic` non ha eseguito alcuna riduzione MIS e non è un bersaglio della modifica.

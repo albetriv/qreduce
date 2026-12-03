@@ -206,7 +206,6 @@ Examples:
         default="aws_braket_hybrid" if braket else None,
         help="Required for active reduction. For AWS Braket use the 'braket' subcommand.",
     )
-    solver_group.add_argument("--max-distinct-samples", type=int, help="Positive MIS processing limit (defaults to the final sampling budget).")
     solver_group.add_argument(
         "--classical-solver-id",
         choices=("cplex", "scip"),
@@ -379,11 +378,6 @@ def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         parser.error("--max-reduction-rounds must be non-negative")
     if args.mis_solver_id is None and args.max_reduction_rounds != 0:
         parser.error("--mis-solver-id is required when reduction is active")
-    if args.max_distinct_samples is not None:
-        if args.max_distinct_samples < 1:
-            parser.error("--max-distinct-samples must be a positive integer")
-        if args.max_reduction_rounds == 0:
-            parser.error("--max-distinct-samples requires active reduction")
 
     # D-Wave parameters require D-Wave solver
     if (args.mis_num_reads is not None or args.mis_num_sweeps is not None) and args.mis_solver_id != "dwave_simulated_annealing":
@@ -689,7 +683,6 @@ def _portfolio_run_kwargs(args):
         "graph_policy": graph_policy,
         "reduction_policy": _build_reduction_policy(args),
         "mis_solver_id": args.mis_solver_id,
-        "max_distinct_samples": args.max_distinct_samples,
         "classical_solver_id": args.classical_solver_id,
         "classical_time_limit_seconds": args.classical_time_limit_seconds,
         "mis_num_reads": args.mis_num_reads,

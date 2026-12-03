@@ -167,8 +167,8 @@ def test_diversity_audit_records_the_observed_rejection_reason() -> None:
     assert rejection_reasons == {"too-close": "insufficient_jaccard_distance"}
 
 
-def test_candidate_records_retain_repair_and_distinct_sample_cap_outcomes() -> None:
-    """Every processed or distinct-sample-cap discard remains visible in the candidate audit."""
+def test_candidate_records_retain_repair_and_rejection_outcomes() -> None:
+    """Repaired and invalid samples remain visible in the candidate audit."""
     problem = make_problem()
     config = make_selection_config()
     invalid = RawMISSample(
@@ -186,8 +186,7 @@ def test_candidate_records_retain_repair_and_distinct_sample_cap_outcomes() -> N
 
     records = _candidate_records(
         problem,
-        (invalid,),
-        (RawMISSample("discarded", problem.graph.node_ids, (0, 0, 1)),),
+        (invalid, RawMISSample("unrepairable", problem.graph.node_ids, (0, 0, 1))),
         (repaired,),
         (repaired,),
         {},
@@ -198,8 +197,8 @@ def test_candidate_records_retain_repair_and_distinct_sample_cap_outcomes() -> N
     assert records[0].repair_actions == ("removed_item:b",)
     assert records[0].num_violated_edges_before_repair == 1
     assert records[0].selection_status == "selected"
-    assert records[1].repair_status == "not_processed_after_deduplication"
-    assert records[1].rejection_reason == "max_distinct_samples_limit"
+    assert records[1].repair_status == "repair_failed"
+    assert records[1].rejection_reason == "repair_failed"
 
 
 def test_best_effort_protection_can_be_excluded_by_the_candidate_domain_cap() -> None:

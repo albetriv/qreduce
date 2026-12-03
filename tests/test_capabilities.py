@@ -30,7 +30,7 @@ def make_config(**changes: object) -> ResolvedRunConfig:
         allow_noncertifying_penalty=False,
         mis_solver_id="test_mis",
         mis_execution=MISExecutionOptions(
-            2, 17, 4, True, 3, 0.25, 20, provider_parameters={"temperature": 0.5}
+            17, True, 3, 0.25, 20, provider_parameters={"temperature": 0.5}
         ),
         classical_solve=ClassicalSolveOptions(
             "cplex", 30.0, 0.01, 1, False, 1e-6, 1e-6, 1e-7, 1e-7, PostcheckMode.STRICT
@@ -74,7 +74,6 @@ def test_unsupported_backend_parameter_is_rejected() -> None:
     config = make_config(
         mis_execution=MISExecutionOptions(
             random_seed=17,
-            max_distinct_samples=4,
             repair_enabled=True,
             repair_max_iterations=3,
             minimum_candidate_jaccard_distance=0.25,

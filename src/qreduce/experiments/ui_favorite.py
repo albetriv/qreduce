@@ -20,7 +20,6 @@ _COMMON = {
     "model-export": "modelExport",
     "ibm-shots": "ibmShots",
     "ibm-seed": "ibmSeed",
-    "max-distinct-samples": "maxDistinctSamples",
 }
 _PORTFOLIO = {
     "asset-count": "assetCount",
@@ -130,7 +129,6 @@ _DEFAULTS = {
         "infeasibleRecovery": "fail",
         "recoveryAttempts": "",
         "misSolver": "",
-        "maxDistinctSamples": "",
         "classicalSolver": "scip",
         "classicalTimeLimit": "",
         "numReads": "",
@@ -184,7 +182,6 @@ _DEFAULTS = {
         "recoveryInfeasible": "fail",
         "maxRecovery": "0",
         "misSolver": "",
-        "maxDistinctSamples": "",
         "classicalSolver": "scip",
         "classicalTimeout": "60",
         "misNumReads": "",
@@ -219,7 +216,6 @@ _DEFAULTS = {
         "solver": "scip",
         "misSolver": "",
         "numReads": "",
-        "maxDistinctSamples": "",
         "ibmShots": "",
         "ibmSeed": "",
         "modelExport": False,
@@ -344,15 +340,6 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         raise ValueError(f"Unsupported misSolver: {fields['misSolver']}")
     if rounds and not fields["misSolver"]:
         raise ValueError("An explicit MIS solver is required when reduction is active")
-    if "max-distinct-samples" in seen:
-        try:
-            limit = int(fields["maxDistinctSamples"])
-        except ValueError as exc:
-            raise ValueError("--max-distinct-samples must be a positive integer") from exc
-        if limit < 1:
-            raise ValueError("--max-distinct-samples must be a positive integer")
-        if not rounds:
-            raise ValueError("--max-distinct-samples requires active reduction")
     if family == "portfolio_sr" and fields["embeddingProfile"] == "none":
         raise ValueError("The SR UI represents no embedding as an empty value")
     if (

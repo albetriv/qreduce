@@ -329,7 +329,6 @@ def make_classical_only_config(
         mis_solver_id=mis_solver_id if max_rounds else None,
         mis_execution=MISExecutionOptions(
             random_seed=42,
-            max_distinct_samples=5,
             repair_enabled=True,
             repair_max_iterations=5,
             minimum_candidate_jaccard_distance=0.0,

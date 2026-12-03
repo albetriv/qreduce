@@ -49,7 +49,6 @@ from qreduce.solving.mwis.completion import (
     CompletionPolicyId,
     complete_candidate,
 )
-from qreduce.solving.mwis.contracts import DeduplicationResult
 from qreduce.solving.residual import (
     ClassicalSolveRequest,
     ClassicalSolveResult,
@@ -213,10 +212,7 @@ def _execute_reduction_round_with_counts(
     if result.mis_execution_result is not None:
         execution = result.mis_execution_result
         received_count = len({(sample.node_order, sample.delta) for sample in execution.samples})
-        processed = tuple(
-            record for record in result.candidate_records
-            if record.repair_status != "not_processed_after_deduplication"
-        )
+        processed = result.candidate_records
         result = replace(result, metrics={
             **result.metrics,
             "effective_mis_reads": execution.effective_execution_parameters.get("effective_shots"),
@@ -471,21 +467,15 @@ def _execute_reduction_round(
                 mis_execution_result=execution,
             ),
         )
-    # Deduplicate before applying the processing limit. Lexicographic bit-vector
-    # order can otherwise discard the best feasible sample (notably for Aer).
-    all_distinct = deduplicate_raw_mis_samples(normalized.samples, None)
+    all_distinct = deduplicate_raw_mis_samples(normalized.samples)
     ranked_distinct = tuple(sorted(
-        all_distinct.samples,
+        all_distinct,
         key=lambda sample: (not sample.is_independent_set, _candidate_rank_key(sample)),
     ))
-    limit = config.mis_execution.max_distinct_samples or len(ranked_distinct)
-    deduplicated = DeduplicationResult(
-        samples=ranked_distinct[:limit], discarded_samples=ranked_distinct[limit:]
-    )
     valid_samples = _valid_or_repaired_samples(
-        canonical_problem, deduplicated.samples, config
+        canonical_problem, ranked_distinct, config
     )
-    unique_candidates = deduplicate_raw_mis_samples(valid_samples, None).samples
+    unique_candidates = deduplicate_raw_mis_samples(valid_samples)
     selected_samples, selection_rejection_reasons = _select_diverse_samples_with_audit(
         unique_candidates, config
     )
@@ -497,8 +487,7 @@ def _execute_reduction_round(
     }
     candidate_records = _candidate_records(
         canonical_problem,
-        deduplicated.samples,
-        deduplicated.discarded_samples,
+        ranked_distinct,
         valid_samples,
         selected_samples,
         selection_rejection_reasons,
@@ -516,7 +505,7 @@ def _execute_reduction_round(
             metrics=_run_metrics(
                 started_at,
                 raw_sample_count=len(execution.samples),
-                unique_sample_count=len(deduplicated.samples),
+                unique_sample_count=len(ranked_distinct),
                 valid_candidate_count=len(valid_samples),
                 mis_compilation_result=compilation,
                 mis_execution_result=execution,
@@ -540,7 +529,7 @@ def _execute_reduction_round(
                 started_at,
                 execution,
                 compilation,
-                deduplicated.samples,
+                ranked_distinct,
                 valid_samples,
                 selected_samples,
                 (),
@@ -569,7 +558,7 @@ def _execute_reduction_round(
                 started_at,
                 execution,
                 compilation,
-                deduplicated.samples,
+                ranked_distinct,
                 valid_samples,
                 selected_samples,
                 (),
@@ -593,7 +582,7 @@ def _execute_reduction_round(
                 started_at,
                 execution,
                 compilation,
-                deduplicated.samples,
+                ranked_distinct,
                 valid_samples,
                 selected_samples,
                 (),
@@ -629,7 +618,7 @@ def _execute_reduction_round(
             metrics=_run_metrics(
                 started_at,
                 raw_sample_count=len(execution.samples),
-                unique_sample_count=len(deduplicated.samples),
+                unique_sample_count=len(ranked_distinct),
                 valid_candidate_count=len(valid_samples),
                 selected_candidate_count=len(selected_samples),
                 candidate_domain_size=len(retained_item_ids),
@@ -656,7 +645,7 @@ def _execute_reduction_round(
                 started_at,
                 execution,
                 compilation,
-                deduplicated.samples,
+                ranked_distinct,
                 valid_samples,
                 selected_samples,
                 retained_item_ids,
@@ -679,7 +668,7 @@ def _execute_reduction_round(
                 started_at,
                 execution,
                 compilation,
-                deduplicated.samples,
+                ranked_distinct,
                 valid_samples,
                 selected_samples,
                 retained_item_ids,
@@ -705,7 +694,7 @@ def _execute_reduction_round(
                 started_at,
                 execution,
                 compilation,
-                deduplicated.samples,
+                ranked_distinct,
                 valid_samples,
                 selected_samples,
                 retained_item_ids,
@@ -739,7 +728,7 @@ def _execute_reduction_round(
                 started_at,
                 execution,
                 compilation,
-                deduplicated.samples,
+                ranked_distinct,
                 valid_samples,
                 selected_samples,
                 retained_item_ids,
@@ -765,7 +754,7 @@ def _execute_reduction_round(
                 started_at,
                 execution,
                 compilation,
-                deduplicated.samples,
+                ranked_distinct,
                 valid_samples,
                 selected_samples,
                 retained_item_ids,
@@ -793,7 +782,7 @@ def _execute_reduction_round(
                 started_at,
                 execution,
                 compilation,
-                deduplicated.samples,
+                ranked_distinct,
                 valid_samples,
                 selected_samples,
                 retained_item_ids,
@@ -821,7 +810,7 @@ def _execute_reduction_round(
                 started_at,
                 execution,
                 compilation,
-                deduplicated.samples,
+                ranked_distinct,
                 valid_samples,
                 selected_samples,
                 retained_item_ids,
@@ -844,7 +833,7 @@ def _execute_reduction_round(
                 started_at,
                 execution,
                 compilation,
-                deduplicated.samples,
+                ranked_distinct,
                 valid_samples,
                 selected_samples,
                 retained_item_ids,
@@ -887,7 +876,7 @@ def _execute_reduction_round(
                 protection_declaration=protection_declaration,
                 mis_compilation_result=compilation, mis_execution_result=execution,
                 metrics=_candidate_metrics(started_at, execution, compilation,
-                                           deduplicated.samples, valid_samples,
+                                           ranked_distinct, valid_samples,
                                            selected_samples, retained_item_ids),
             )
     if not classical_result.solver_claimed_feasible:
@@ -909,7 +898,7 @@ def _execute_reduction_round(
                 started_at,
                 execution,
                 compilation,
-                deduplicated.samples,
+                ranked_distinct,
                 valid_samples,
                 selected_samples,
                 retained_item_ids,
@@ -941,7 +930,7 @@ def _execute_reduction_round(
                 protection_declaration=protection_declaration,
                 mis_compilation_result=compilation, mis_execution_result=execution,
                 metrics=_candidate_metrics(
-                    started_at, execution, compilation, deduplicated.samples,
+                    started_at, execution, compilation, ranked_distinct,
                     valid_samples, selected_samples, retained_item_ids, classical_result,
                 ),
             )
@@ -973,7 +962,7 @@ def _execute_reduction_round(
                 started_at,
                 execution,
                 compilation,
-                deduplicated.samples,
+                ranked_distinct,
                 valid_samples,
                 selected_samples,
                 retained_item_ids,
@@ -1012,7 +1001,7 @@ def _execute_reduction_round(
             started_at,
             execution,
             compilation,
-            deduplicated.samples,
+            ranked_distinct,
             valid_samples,
             selected_samples,
             retained_item_ids,
@@ -1320,7 +1309,6 @@ def _complete_sample(
 def _candidate_records(
     problem: CanonicalMWISProblem,
     unique_samples: tuple[RawMISSample, ...],
-    discarded_samples: tuple[RawMISSample, ...],
     valid_samples: tuple[RawMISSample, ...],
     selected_samples: tuple[RawMISSample, ...],
     selection_rejection_reasons: Mapping[str, str],
@@ -1346,19 +1334,6 @@ def _candidate_records(
                 rejection_reason=_candidate_rejection_reason(
                     processed, selection_rejection_reasons, config
                 ),
-            )
-        )
-    offset = len(records)
-    for index, sample in enumerate(discarded_samples, start=offset):
-        records.append(
-            _candidate_record(
-                f"candidate:{index:04d}",
-                problem,
-                sample,
-                None,
-                config,
-                selection_status="discarded",
-                rejection_reason="max_distinct_samples_limit",
             )
         )
     return tuple(records)
@@ -1404,9 +1379,7 @@ def _candidate_record(
         else ()
     )
     repair_status = (
-        "not_processed_after_deduplication"
-        if selection_status == "discarded"
-        else "repaired"
+        "repaired"
         if was_repaired
         else "valid_without_repair"
         if processed_sample is not None

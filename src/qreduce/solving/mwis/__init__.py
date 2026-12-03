@@ -26,7 +26,6 @@ from qreduce.solving.mwis.completion import (
 from qreduce.solving.mwis.contracts import (
     BackendReportedScoreKind,
     CompiledMISJob,
-    DeduplicationResult,
     MISBackendRequest,
     MISBackendResult,
     MISCompilationRequest,
@@ -90,7 +89,6 @@ __all__ = [
     "CompletionPolicy",
     "CompletionPolicyId",
     "CompletionResult",
-    "DeduplicationResult",
     "EnergyComparison",
     "FinalDomainAudit",
     "GeometryDiagnostics",

@@ -31,7 +31,7 @@ def make_config() -> ResolvedRunConfig:
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
         mis_solver_id="test_mis",
-        mis_execution=MISExecutionOptions(17, 4, True, 3, 0.25, 20),
+        mis_execution=MISExecutionOptions(17, True, 3, 0.25, 20),
         classical_solve=ClassicalSolveOptions(
             "cplex", 30.0, 0.01, 1, False, 1e-6, 1e-6, 1e-7, 1e-7, PostcheckMode.STRICT
         ),

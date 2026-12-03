@@ -398,12 +398,6 @@
                 <select id="misSolver" data-mis-family="portfolio_sr"></select>
                 <p class="error" role="status"></p>
               </div>
-              <!-- PARAM_DESC: Limita le bitstring distinte elaborate per round, non le letture del backend né i campioni grezzi salvati. Se vuoto, usa il budget finale di campionamento, se dichiarato. -->
-              <div class="field">
-                <label for="maxDistinctSamples">Limite bitstring elaborate <span class="param">--max-distinct-samples</span></label>
-                <input id="maxDistinctSamples" type="number" min="1" step="1" placeholder="Automatico" data-favorite-default="">
-                <p class="error" role="status"></p>
-              </div>
               <!-- PARAM_DESC: Solver classico: scip o cplex. -->
               <div class="field">
                 <label for="classicalSolver">Solver classico <span class="param">--classical-solver-id</span></label>
@@ -842,7 +836,7 @@
       $('maxRecovery').disabled = !recoveryEnabled;
 
       // Reduction-specific fields: disabled in baseline mode
-      var reductionFields = ['minItems', 'maxItems', 'minReductionRatio', 'numSourceMisCandidates', 'maxDistinctSamples'];
+      var reductionFields = ['minItems', 'maxItems', 'minReductionRatio', 'numSourceMisCandidates'];
       reductionFields.forEach(function (id) {
         var el = $(id);
         if (el) {
@@ -1241,7 +1235,6 @@
 
         // MIS Solver (only matters if reduction is active)
         args.push({ flag: '--mis-solver-id', value: $('misSolver').value });
-        C.appendMaxDistinctSamples(args);
 
         // D-Wave params (only if D-Wave solver AND reduction active)
         if (isDwaveSolver()) {
@@ -1439,7 +1432,6 @@
       $('targetBinary').value = '';
       $('minReductionRatio').value = '';
       $('numSourceMisCandidates').value = '';
-      $('maxDistinctSamples').value = '';
       $('maxRuntime').value = DEFAULTS.maxRuntime;
       $('recoveryDomainTooSmall').value = DEFAULTS.recoveryDomainTooSmall;
       $('recoveryInfeasible').value = DEFAULTS.recoveryInfeasible;

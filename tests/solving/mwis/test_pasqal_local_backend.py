@@ -314,7 +314,6 @@ def test_portfolio_pasqal_options_keep_all_distinct_samples():
         "test", asset_count=6, mis_solver_id="pasqal_local", pasqal_shots=23
     )
     sr = _build_mis_execution_options(mis_solver_id="pasqal_local", pasqal_shots=23)
-    assert mv.config.mis_execution.max_distinct_samples == 23
     assert mv.config.mis_execution.provider_parameters == sr.provider_parameters == {"shots": 23}
 
 

@@ -30,13 +30,13 @@ Gli artefatti rimangono separati in `.cline-tmp/`.
 ```bash
 poetry run python -m qreduce.experiments.portfolio_mv --run-id mv-local \
   --asset-count 8 --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing \
-  --mis-num-reads 32 --max-distinct-samples 8 --output-root .cline-tmp/docs-mv
+  --mis-num-reads 32 --output-root .cline-tmp/docs-mv
 poetry run python -m qreduce.experiments.portfolio_mv --run-id mv-classic \
   --asset-count 8 --max-reduction-rounds 0 --output-root .cline-tmp/docs-mv
 
 poetry run python -m qreduce.experiments.portfolio_sr --run-id sr-local \
   --asset-count 8 --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing \
-  --mis-num-reads 32 --max-distinct-samples 8 --output-root .cline-tmp/docs-sr
+  --mis-num-reads 32 --output-root .cline-tmp/docs-sr
 poetry run python -m qreduce.experiments.portfolio_sr --run-id sr-classic \
   --asset-count 8 --max-reduction-rounds 0 --output-root .cline-tmp/docs-sr
 
@@ -45,7 +45,7 @@ PERCORSO_ISTANZA=.cline-tmp/docs-facility-instance.txt
 printf '%s\n' '3 1 5 0 5 0 5 0 3 0 0 0' > "$PERCORSO_ISTANZA"
 poetry run python -m qreduce.experiments.facility_location.run "$PERCORSO_ISTANZA" \
   --run-id facility-local --rounds 1 --mis-solver dwave_simulated_annealing \
-  --mis-num-reads 32 --max-distinct-samples 8 --output-root .cline-tmp/docs-facility
+  --mis-num-reads 32 --output-root .cline-tmp/docs-facility
 poetry run python -m qreduce.experiments.facility_location.run "$PERCORSO_ISTANZA" \
   --run-id facility-classic --rounds 0 --output-root .cline-tmp/docs-facility
 ```
@@ -63,10 +63,8 @@ senza round non usa il solver MIS.
 Con riduzione attiva la scelta del backend MIS è obbligatoria: usare
 `--mis-solver-id` per i portfolio o `--mis-solver` per Facility Location;
 il sottocomando MV `braket` seleziona già il backend. Per una baseline con
-zero round omettere l'opzione. Con `--max-distinct-samples` si può impostare
-un limite positivo alle bitstring distinte elaborate, senza cambiare il
-budget di campionamento né troncare gli esiti grezzi. Il default è il
-budget finale risolto, se dichiarato.
+zero round omettere l'opzione. La pipeline elabora tutte le bitstring distinte
+ricevute dal backend e conserva gli esiti grezzi per la diagnostica.
 
 In Aer, `--ibm-shots` accetta interi da 1 a 100000 inclusi (default 100).
 L'opzione `--ibm-seed` (intero tra 0 e 4294967295) è riservata ad Aer. Il seed

@@ -432,11 +432,11 @@ La pipeline single-pass deve seguire questi stadi. Il termine `RawMISSample` ind
 3. Costruire la rappresentazione canonica MWIS: grafo, QUBO e, quando richiesto dalla compilation, BQM e/o Ising.
 4. Validare la configurazione rispetto alle capability del backend MIS configurato.
 5. Compilare la rappresentazione canonica nel formato del backend e registrare il tempo residuo disponibile.
-6. Eseguire il job MIS tramite backend configurato e normalizzare gli esiti in `RawMISSample` secondo il `node_order` canonico.
-7. Deduplicare le sample binarie per vettore delta.
-8. Validare la fattibilita` strutturale delle `RawMISSample` rispetto al grafo e ricalcolare le metriche canoniche disponibili.
-9. Riparare deterministicamente le sample non indipendenti, quando abilitato, e validare di nuovo l'esito.
-10. Trasformare gli esiti validi in `IndependentSetCandidate`, applicare filtri hard, score e ranking dichiarati.
+6. Eseguire il job MIS tramite il backend configurato. Normalizzare gli esiti in `RawMISSample` secondo il `node_order` canonico, ricalcolare le metriche canoniche e verificare l'indipendenza rispetto al grafo.
+7. Deduplicare le sample binarie per vettore delta, sommando le occorrenze.
+8. Ordinare tutte le bitstring distinte con il ranking canonico, dando priorita` agli insiemi indipendenti.
+9. Elaborare tutte le bitstring distinte: riparare quelle non indipendenti e completare gli insiemi validi quando le rispettive opzioni sono abilitate.
+10. Deduplicare gli esiti validi dopo l'elaborazione e ordinarli per la selezione delle candidate.
 11. Selezionare fino a `num_source_mis_candidates` `RankedRetentionCandidate`, soggette alla policy di diversita`.
 12. Aggregare le candidate, applicare la protezione dichiarata, il precheck e il cap per ottenere il candidate domain effettivo `C_effective`; tale dominio e` una proposta di ricerca e non una selezione finale.
 13. Fissare fuori da `C_effective` le decisioni binarie escluse.
@@ -875,7 +875,7 @@ size, topology, geometry or other resource limits, when known
 
 Prima della compilation, il framework deve validare che il problema, i parametri e la modalita` di esecuzione richiesta siano compatibili con le capability dichiarate. Un parametro non supportato deve essere rifiutato per default; puo` essere ignorato solo se la configurazione imposta esplicitamente una policy versionata `unsupported_backend_parameter_policy = ignore_with_warning` e l'adapter registra il warning. Non e` ammesso trasformare implicitamente una richiesta di QPU remota in simulazione locale, o viceversa.
 
-I tre controlli sono indipendenti:
+Il budget di campionamento e la selezione delle candidate sono indipendenti:
 
 - Il budget finale (`num_reads` per D-Wave, `shots` per IBM e Pasqal,
   `final_shots` per Braket) controlla le letture del backend, non il numero
@@ -884,16 +884,11 @@ I tre controlli sono indipendenti:
   IBM QPU. Le CLI degli esperimenti impostano di norma 100 shot per IBM Aer
   e Pasqal e 1024 per IBM QPU; le CLI Braket richiedono `--final-shots`
   esplicito, distinto da `--evaluation-shots`.
-- `MISExecutionOptions.max_distinct_samples` (`mis_execution.max_distinct_samples`)
-  è un limite della pipeline, non un parametro del backend. Con `None` usa
-  il budget finale risolto se dichiarato, altrimenti elabora tutte le
-  bitstring distinte ricevute. Un intero positivo lo sovrascrive; nelle CLI
-  degli esperimenti si usa `--max-distinct-samples`. Il limite non accorcia
-  l'output grezzo salvato.
 - `num_source_mis_candidates` controlla quante candidate selezionate
   contribuiscono al dominio ridotto. Il valore 1 non limita l'output del
   backend e non introduce un retry sulla seconda bitstring se il dominio
-  scelto è inammissibile.
+  scelto è inammissibile. La pipeline elabora tutte le bitstring distinte
+  ricevute e conserva gli esiti grezzi.
 
 ### 11.4 Normalizzazione dei risultati
 
@@ -1312,24 +1307,22 @@ quando disponibile, la durata del round inclusi i tentativi di recovery e la
 ratio di riduzione del dominio di quel round. Il limite temporale end-to-end rimane globale.
 
 Nel single-pass i campioni normalizzati vengono prima deduplicati per vettore
-binario, sommando le occorrenze. Prima di applicare `max_distinct_samples`, la
-pipeline ordina i vettori distinti dando precedenza agli insiemi indipendenti.
+binario, sommando le occorrenze. La pipeline ordina i vettori distinti dando
+precedenza agli insiemi indipendenti.
 All'interno di ciascun gruppo usa, nell'ordine, il peso di selezione decrescente,
 il numero di nodi selezionati decrescente, l'energia QUBO canonica crescente
 (se assente, dopo quelle disponibili) e `raw_sample_id` crescente. Il numero
 di occorrenze non influisce sul ranking.
 
-Solo i campioni entro il limite passano alle fasi successive: eventuale repair,
-eventuale completamento e selezione delle candidate. I campioni oltre il limite
-rimangono nei `candidate_records` con motivo `max_distinct_samples_limit` e
-non vengono riparati. `unique_sample_count` conta tutti i vettori distinti;
-`processed_unique_sample_count` conta quelli entro il limite, anche se poi non
-diventano candidate valide. `repaired_candidate_count` conta i record riparati
-con successo tra quelli elaborati, anche se successivamente non selezionati.
+Tutti i campioni distinti passano alla post-elaborazione e compaiono nei
+`candidate_records`, anche se non diventano candidate valide. `unique_sample_count`
+conta i vettori distinti ricevuti; `processed_unique_sample_count` conta quelli
+per cui la pipeline ha prodotto un record. `repaired_candidate_count` conta
+i record riparati con successo, anche se successivamente non selezionati.
 Le metriche persistite per round distinguono `effective_mis_reads` (letture
 finali effettive, quando dichiarate, zero per il presolve),
 `received_distinct_sample_count` (vettori distinti ricevuti),
-`processed_unique_sample_count` (vettori ammessi all'elaborazione) e
+`processed_unique_sample_count` (vettori elaborati) e
 `aggregated_candidate_count` (candidate selezionate come sorgenti). Le
 metriche a livello di run riflettono l'ultimo round; l'assenza del dato non
 va interpretata come zero. Le ratio
@@ -1536,7 +1529,6 @@ Parametri di execution comuni e parametri condizionali per famiglia di backend:
 execution_time_limit_seconds
 compilation_policy
 provider_parameters
-max_distinct_samples
 
 # annealing/BQM, se supportati
 num_reads

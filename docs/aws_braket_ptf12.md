@@ -20,8 +20,7 @@ job. Nei notebook `ptf_12_classic` è un benchmark opzionale per le allocazioni.
 
 ## Preflight SV1, poi invio
 
-Per i nuovi run, `--max-distinct-samples` sovrascrive il limite di elaborazione
-della pipeline (default `--final-shots`), non gli shot né gli esiti grezzi.
+La pipeline elabora tutte le bitstring distinte del campionamento finale.
 Gli shot di valutazione non contribuiscono ai conteggi dei campioni finali.
 Gli artefatti storici restano invariati.
 

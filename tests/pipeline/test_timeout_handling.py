@@ -61,7 +61,7 @@ def make_config(
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
         mis_solver_id="dwave_simulated_annealing",
-        mis_execution=MISExecutionOptions(17, 1, False, 0, 0.0, 20),
+        mis_execution=MISExecutionOptions(17, False, 0, 0.0, 20),
         classical_solve=ClassicalSolveOptions(
             classical_solver_id="test_backend",
             time_limit_seconds=time_limit_seconds,

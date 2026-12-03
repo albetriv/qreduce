@@ -108,7 +108,6 @@ def test_capability_mismatch_stops_pipeline_before_backend_compilation() -> None
         mis_solver_id="compile_must_not_run",
         mis_execution=MISExecutionOptions(
             random_seed=7,
-            max_distinct_samples=1,
             repair_enabled=False,
             repair_max_iterations=0,
             minimum_candidate_jaccard_distance=0.0,
@@ -154,7 +153,6 @@ def test_pipeline_clamps_each_mis_phase_to_its_configured_timeout() -> None:
         mis_solver_id="recording_timeout",
         mis_execution=MISExecutionOptions(
             random_seed=7,
-            max_distinct_samples=1,
             repair_enabled=False,
             repair_max_iterations=0,
             minimum_candidate_jaccard_distance=0.0,
@@ -207,7 +205,6 @@ def test_capability_gate_accepts_zero_timeout_on_backend_without_timeout_support
         mis_solver_id="no_timeout_support",
         mis_execution=MISExecutionOptions(
             random_seed=7,
-            max_distinct_samples=1,
             repair_enabled=False,
             repair_max_iterations=0,
             minimum_candidate_jaccard_distance=0.0,
@@ -246,7 +243,6 @@ def test_capability_gate_rejects_positive_timeout_on_backend_without_timeout_sup
         mis_solver_id="no_timeout_support",
         mis_execution=MISExecutionOptions(
             random_seed=7,
-            max_distinct_samples=1,
             repair_enabled=False,
             repair_max_iterations=0,
             minimum_candidate_jaccard_distance=0.0,

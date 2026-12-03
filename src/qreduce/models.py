@@ -58,7 +58,6 @@ class MISExecutionOptions:
     """Provider-neutral MIS execution options and declared conditional parameters."""
 
     random_seed: int | None
-    max_distinct_samples: int | None
     repair_enabled: bool
     repair_max_iterations: int
     minimum_candidate_jaccard_distance: float

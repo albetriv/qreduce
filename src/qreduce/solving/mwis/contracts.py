@@ -275,17 +275,6 @@ class MISNormalizationResult:
         return redact_metadata(to_primitive(self))  # type: ignore[return-value]
 
 
-@dataclass(frozen=True, slots=True)
-class DeduplicationResult:
-    """Deterministic grouping of samples by their canonical delta vector."""
-
-    samples: tuple[RawMISSample, ...]
-    discarded_samples: tuple[RawMISSample, ...]
-
-    def to_dict(self) -> dict[str, object]:
-        return redact_metadata(to_primitive(self))  # type: ignore[return-value]
-
-
 def _validate_completion(
     completion_status: MISCompletionStatus,
     terminal_reason: TerminalReason | None,

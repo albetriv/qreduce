@@ -48,12 +48,12 @@ def test_completion_has_separate_audit_and_preserves_sources():
                      canonical_qubo_energy=-5., selection_weight=5., num_selected=2),
     )
     processed = _valid_or_repaired_samples(problem, samples, config)
-    unique = deduplicate_raw_mis_samples(processed, 2).samples
+    unique = deduplicate_raw_mis_samples(processed)
     assert len(unique) == 1
     assert set(unique[0].source_raw_sample_ids) == {"s0", "s1"}
     selected, reasons = _select_diverse_samples_with_audit(unique, config)
     reasons = {**reasons, "s1": "duplicate_after_processing"}
-    records = _candidate_records(problem, samples, (), processed, selected, reasons, config)
+    records = _candidate_records(problem, samples, processed, selected, reasons, config)
     first = records[0]
     assert first.repair_status == "valid_without_repair"
     assert first.energy_recomputed_after_repair is None
@@ -68,7 +68,7 @@ def test_repair_and_completion_remain_distinct():
     problem, config = fixtures()
     raw = RawMISSample("s", problem.graph.node_ids, (1, 1, 0), is_independent_set=False)
     processed = _valid_or_repaired_samples(problem, (raw,), config)
-    records = _candidate_records(problem, (raw,), (), processed, processed, {}, config)
+    records = _candidate_records(problem, (raw,), processed, processed, {}, config)
     assert records[0].repair_actions == ("removed_item:b",)
     assert records[0].completion_actions == ("added_item:c",)
     assert records[0].energy_recomputed_after_repair == -2.

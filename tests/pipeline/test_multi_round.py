@@ -346,7 +346,6 @@ def make_multi_round_config(
         mis_solver_id=kwargs.get("mis_solver_id", "dwave_simulated_annealing"),
         mis_execution=MISExecutionOptions(
             random_seed=42,
-            max_distinct_samples=5,
             repair_enabled=True,
             repair_max_iterations=5,
             minimum_candidate_jaccard_distance=0.0,
@@ -411,8 +410,8 @@ class RecordingClassicalSolver:
 # --- Tests ---
 
 
-def test_processing_cap_preserves_raw_samples_and_does_not_retry_rejected_domain():
-    """Change only processing, not the backend output or the chosen domain."""
+def test_all_distinct_samples_are_processed_without_retrying_rejected_domain():
+    """Keep all distinct samples without retrying a rejected domain."""
     class FixtureBackend(DWaveSimulatedAnnealingMISBackend):
         def solve(self, compiled_job, request):
             result = super().solve(compiled_job, request)
@@ -442,26 +441,22 @@ def test_processing_cap_preserves_raw_samples_and_does_not_retry_rejected_domain
     registry = MISSolverRegistry(include_builtins=False)
     registry.register("dwave_simulated_annealing", FixtureBackend)
 
-    for cap, processed in ((1, 1), (None, 3)):
-        adapter = RejectBestDomain()
-        result = run_pipeline(problem, adapter, replace(
-            config, mis_execution=replace(config.mis_execution, max_distinct_samples=cap),
-        ), mis_solver_registry=registry)
-        assert result.resolved_config.mis_execution.max_distinct_samples == (cap or 10)
-        assert adapter.checked == [("a",)]
-        assert result.run_result.terminal_reason is TerminalReason.CANDIDATE_DOMAIN_TOO_SMALL
-        assert result.run_result.adoption_status is AdoptionStatus.NOT_ADOPTED
-        assert result.recovery_attempts == ()
-        round_data = result.to_dict()["round_results"][0]
-        assert len(round_data["mis_execution_result"]["samples"]) == 3
-        assert round_data["selected_mis_samples"][0]["delta"] == [1, 0, 0]
-        expected = {
-            "effective_mis_reads": 10,
-            "received_distinct_sample_count": 3,
-            "processed_unique_sample_count": processed,
-            "aggregated_candidate_count": 1,
-        }
-        assert {key: round_data["metrics"][key] for key in expected} == expected
+    adapter = RejectBestDomain()
+    result = run_pipeline(problem, adapter, config, mis_solver_registry=registry)
+    assert adapter.checked == [("a",)]
+    assert result.run_result.terminal_reason is TerminalReason.CANDIDATE_DOMAIN_TOO_SMALL
+    assert result.run_result.adoption_status is AdoptionStatus.NOT_ADOPTED
+    assert result.recovery_attempts == ()
+    round_data = result.to_dict()["round_results"][0]
+    assert len(round_data["mis_execution_result"]["samples"]) == 3
+    assert round_data["selected_mis_samples"][0]["delta"] == [1, 0, 0]
+    expected = {
+        "effective_mis_reads": 10,
+        "received_distinct_sample_count": 3,
+        "processed_unique_sample_count": 3,
+        "aggregated_candidate_count": 1,
+    }
+    assert {key: round_data["metrics"][key] for key in expected} == expected
 
 
 def test_single_round_behaves_like_single_pass():

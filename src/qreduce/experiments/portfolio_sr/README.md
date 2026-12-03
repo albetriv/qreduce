@@ -227,9 +227,7 @@ Il file contiene prezzi, non rendimenti. Il preprocessing:
 ### CLI
 
 Con riduzione attiva occorre scegliere `--mis-solver-id`; con zero round
-si omette. L'override positivo `--max-distinct-samples` limita le bitstring
-distinte elaborate, non gli esiti grezzi salvati. Se omesso, usa il budget
-finale dichiarato dal backend.
+si omette. La pipeline elabora tutte le bitstring distinte ricevute.
 
 ```bash
 # Single-pass con 50 asset (default)

@@ -30,7 +30,7 @@ def test_braket_presets_and_transient_budget_consent():
         }},
         {"set": {"braketDevice": "sv1", "runId": "portfolio_new", "assetCount": "20",
                  "maxRounds": "3", "classicalSolver": "scip", "riskAversion": "0.25",
-                 "maxItems": "12", "maxDistinctSamples": "8", "braketRegion": "us-west-2",
+                 "maxItems": "12", "braketRegion": "us-west-2",
                  "braketProfile": "my profile"},
          "verify": {"copyCommand": {"disabled": False}, "summaryAssets": {"includes": "20"},
                     "summaryReduction": {"includes": "3 round"}, "summaryClassical": {"includes": "scip"},
@@ -80,7 +80,7 @@ def test_braket_presets_and_transient_budget_consent():
         assert dict(zip(tokens[7::2], tokens[8::2], strict=True)) == {
             "--run-id": "portfolio_new", "--asset-count": "20", "--risk-aversion": "0.25",
             "--candidate-domain-max-items": "12",
-            "--max-reduction-rounds": "3", "--max-distinct-samples": "8",
+            "--max-reduction-rounds": "3",
             "--device-arn": arn, "--region": region,
             "--profile": "my profile", "--reps": "1",
             "--max-evaluations": "12", "--evaluation-shots": "128", "--final-shots": final,
@@ -91,5 +91,4 @@ def test_braket_presets_and_transient_budget_consent():
         options, dedicated = parser.parse_known_args(tokens[7:])
         _validate_args(parser, options)
         assert options.mis_solver_id == BACKEND
-        assert options.max_distinct_samples == 8
         assert "--device-arn" in dedicated

@@ -18,7 +18,12 @@ from datetime import date
 from qreduce.config import validate_chain_strength, validate_timeout_value
 from qreduce.experiments._cli_logging import log_run_command
 from qreduce.experiments.ibm_options import validate_ibm_options
-from qreduce.experiments.portfolio_sr.execution import run_sharpe_portfolio_experiment
+from qreduce.experiments.portfolio_sr.execution import (
+    _build_classical_solve_options,
+    _build_mis_execution_options,
+    _build_resolved_run_config,
+    run_sharpe_portfolio_experiment,
+)
 from qreduce.experiments.portfolio_sr.graph_policy import default_sharpe_graph_policy
 from qreduce.experiments.portfolio_sr.inputs import (
     DEFAULT_OUTPUT_ROOT,
@@ -223,7 +228,6 @@ Examples:
         choices=("dwave_simulated_annealing", "pasqal_local", "ibm_local_simulator"),
         help="MIS solver ID (required when reduction is active).",
     )
-    solver_group.add_argument("--max-distinct-samples", type=int, help="Positive MIS processing limit (defaults to the final sampling budget).")
     solver_group.add_argument(
         "--classical-solver-id",
         choices=("cplex", "scip"),
@@ -383,11 +387,6 @@ def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         parser.error("--max-reduction-rounds must be non-negative")
     if args.mis_solver_id is None and args.max_reduction_rounds > 0:
         parser.error("--mis-solver-id is required when reduction is active")
-    if args.max_distinct_samples is not None:
-        if args.max_distinct_samples < 1:
-            parser.error("--max-distinct-samples must be a positive integer")
-        if args.max_reduction_rounds == 0:
-            parser.error("--max-distinct-samples requires active reduction")
 
     if args.max_selected_assets is not None:
         if args.max_positions is not None and args.max_positions != args.max_selected_assets:
@@ -489,6 +488,33 @@ def _build_reduction_policy(args: argparse.Namespace, asset_count: int) -> Reduc
     return replace(base, **overrides) if overrides else base
 
 
+def _asset_selection_from_args(args):
+    tickers = [ticker.strip() for ticker in args.explicit_tickers.split(",")] if args.explicit_tickers else None
+    count = None if tickers is not None else (args.asset_count if args.asset_count is not None else 50)
+    return tickers, count
+
+
+def _resolved_config_from_args(args):
+    """Resolve replay settings without loading the input dataset or running solvers."""
+    tickers, count = _asset_selection_from_args(args)
+    policy = _build_reduction_policy(args, len(tickers) if tickers is not None else count)
+    mis = _build_mis_execution_options(
+        rounds=policy.max_reduction_rounds, mis_solver_id=args.mis_solver_id,
+        mis_num_reads=args.mis_num_reads, mis_num_sweeps=args.mis_num_sweeps,
+        mis_embedding_profile=args.mis_embedding_profile, mis_chain_strength=args.mis_chain_strength,
+        pasqal_shots=args.pasqal_shots, ibm_shots=args.ibm_shots, ibm_seed=args.ibm_seed,
+    )
+    classical = _build_classical_solve_options(
+        classical_solver_id=args.classical_solver_id,
+        classical_time_limit_seconds=args.classical_time_limit_seconds,
+        model_export_enabled=args.model_export, model_export_path=args.model_export_path,
+    )
+    return _build_resolved_run_config(
+        args.run_id, reduction_policy=policy, mis_solver_id=args.mis_solver_id,
+        mis_execution=mis, classical_solve=classical,
+    )
+
+
 def main() -> int:
     """CLI entry point."""
     parser = _build_parser()
@@ -511,10 +537,7 @@ def main() -> int:
 
     command_line = log_run_command(args.run_id) if __name__ == "__main__" else None
 
-    # Parse explicit tickers
-    explicit_tickers = None
-    if args.explicit_tickers:
-        explicit_tickers = [t.strip() for t in args.explicit_tickers.split(",")]
+    explicit_tickers, effective_asset_count = _asset_selection_from_args(args)
 
     # Parse sector constraints
     try:
@@ -531,23 +554,12 @@ def main() -> int:
         near_duplicate_max_variance_diff=args.near_duplicate_max_variance_diff,
     )
 
-    # Compute effective asset count for reduction policy
-    if explicit_tickers is not None:
-        effective_asset_count_for_policy = len(explicit_tickers)
-    elif args.asset_count is not None:
-        effective_asset_count_for_policy = args.asset_count
-    else:
-        effective_asset_count_for_policy = 50  # default
-
-    # Build reduction policy
-    reduction_policy = _build_reduction_policy(args, effective_asset_count_for_policy)
+    reduction_policy = _build_reduction_policy(
+        args, len(explicit_tickers) if explicit_tickers is not None else effective_asset_count,
+    )
 
     # Run experiment
     try:
-        # Apply default asset_count=50 only when no explicit tickers are provided
-        effective_asset_count = None
-        if explicit_tickers is None:
-            effective_asset_count = args.asset_count if args.asset_count is not None else 50
         run = run_sharpe_portfolio_experiment(
             args.run_id,
             csv_path=args.csv_path,
@@ -565,7 +577,6 @@ def main() -> int:
             min_selected_assets=args.min_selected_assets,
             graph_policy=graph_policy,
             mis_solver_id=args.mis_solver_id,
-            max_distinct_samples=args.max_distinct_samples,
             classical_solver_id=args.classical_solver_id,
             classical_time_limit_seconds=args.classical_time_limit_seconds,
             mis_num_reads=args.mis_num_reads,

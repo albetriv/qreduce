@@ -148,7 +148,6 @@ def build_synthetic_portfolio_inputs(
     graph_policy: PortfolioGraphPolicy | None = None,
     reduction_policy: ReductionPolicy | None = None,
     mis_solver_id: str | None = None,
-    max_distinct_samples: int | None = None,
     classical_solver_id: str = "scip",
     classical_time_limit_seconds: float | None = None,
     mis_num_reads: int | None = None,
@@ -181,7 +180,6 @@ def build_synthetic_portfolio_inputs(
         graph_policy: Optional graph policy. If None, uses default_graph_policy() with near_duplicate.
         reduction_policy: Optional reduction policy; defaults to a single round.
         mis_solver_id: Explicit MIS solver ID when reduction is active.
-        max_distinct_samples: Optional positive limit on distinct samples processed.
         classical_solver_id: Classical solver to use.
         classical_time_limit_seconds: Maximum time per classical solve invocation.
             A value of 0 means no per-solve time limit (solver runs until
@@ -224,7 +222,7 @@ def build_synthetic_portfolio_inputs(
     # Validate risk_aversion - raises TypeError for invalid types, ValueError for invalid values
     validate_risk_aversion(risk_aversion)
     reduction = reduction_policy if reduction_policy is not None else default_reduction_policy(asset_count)
-    validate_mis_selection(reduction.max_reduction_rounds, mis_solver_id, max_distinct_samples)
+    validate_mis_selection(reduction.max_reduction_rounds, mis_solver_id)
     validate_ibm_options(
         mis_solver_id, ibm_shots, ibm_seed,
         device=ibm_device, wait_timeout_seconds=ibm_wait_timeout_seconds,
@@ -272,7 +270,6 @@ def build_synthetic_portfolio_inputs(
         mis_execution=MISExecutionOptions(
             # Pasqal backends don't support random_seed
             random_seed=None if mis_solver_id in {"pasqal_local", "pasqal_cloud_emulator"} else 17,
-            max_distinct_samples=max_distinct_samples,
             repair_enabled=False,
             repair_max_iterations=0,
             minimum_candidate_jaccard_distance=0.0,

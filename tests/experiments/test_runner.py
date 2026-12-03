@@ -50,7 +50,7 @@ def _config(run_id: str) -> ResolvedRunConfig:
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
         mis_solver_id="dwave_simulated_annealing",
-        mis_execution=MISExecutionOptions(17, None, False, 0, 0.0, 20),
+        mis_execution=MISExecutionOptions(17, False, 0, 0.0, 20),
         classical_solve=ClassicalSolveOptions(
             "cplex",
             10.0,

@@ -44,9 +44,8 @@ L'entry point principale e` `qreduce.pipeline.run_pipeline`.
 Per i nuovi run con riduzione serve un backend MIS esplicito; le baseline
 a zero round non ne usano uno. Il backend restituisce tutte le bitstring
 logiche distinte osservate nel campionamento finale, con le occorrenze.
-`--max-distinct-samples` limita quante ne elabora la pipeline senza ridurre
-le letture né troncare gli esiti grezzi. La policy di riduzione decide poi
-quante candidate usare per costruire il dominio residuo.
+La pipeline elabora tutte le bitstring distinte ricevute. La policy di
+riduzione decide poi quante candidate usare per costruire il dominio residuo.
 
 Il contratto residuale corrente supporta MILP e MIQP con vincoli lineari.
 Vincoli quadratici, conici, indicatori o non lineari richiedono una

@@ -53,7 +53,6 @@
     infeasibleRecovery: "fail",
     recoveryAttempts: "",
     misSolver: "",
-    maxDistinctSamples: "",
     classicalSolver: "scip",
     numReads: "",
     numSweeps: "",
@@ -670,7 +669,6 @@
       if (numSourceMisCandidates !== null) {
         args.push({ flag: "--num-source-mis-candidates", value: numSourceMisCandidates });
       }
-      C.appendMaxDistinctSamples(args);
 
       // Recovery policies (only if reduction is active)
       var domainRecovery = C.value("domainRecovery");
@@ -838,7 +836,7 @@
 
     // Reduction-specific policy fields: disabled in baseline mode
     // NOTE: maxEndToEndRuntime is NOT in this list - it stays enabled always
-    var reductionFields = ["minItems", "maxItems", "targetBinary", "minReductionRatio", "numSourceMisCandidates", "maxDistinctSamples"];
+    var reductionFields = ["minItems", "maxItems", "targetBinary", "minReductionRatio", "numSourceMisCandidates"];
     reductionFields.forEach(function (id) {
       var el = C.$(id);
       if (el) {

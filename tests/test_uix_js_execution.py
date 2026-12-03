@@ -81,42 +81,32 @@ def portfolio_parser():
     ("portfolio_sr", "maxRounds", "--mis-solver-id"),
     ("facility_location", "rounds", "--mis-solver"),
 ])
-def test_mis_selection_and_sample_limit(page, rounds, solver_flag, monkeypatch):
+def test_mis_selection_is_required_only_for_reduction(page, rounds, solver_flag, monkeypatch):
     fields = {rounds: "1", "instancePath": "instance.txt", "runId": "uix_mis", "misSolver": ""}
     missing = run_js_generator(page, fields)
     assert missing["copyDisabled"] and "Seleziona un backend MIS" in missing["errors"]["misSolver"]
 
     fields["misSolver"] = "ibm_local_simulator"
-    default = run_js_generator(page, fields)
-    assert default["isValid"], default
-    assert "--max-distinct-samples" not in default["command"]
-    for bad_limit in ("0", "-1", "1.5"):
-        invalid = run_js_generator(page, {**fields, "maxDistinctSamples": bad_limit})
-        assert invalid["copyDisabled"] and invalid["errors"]["maxDistinctSamples"]
-
-    limited = run_js_generator(page, {**fields, "maxDistinctSamples": "7"})
-    assert limited["isValid"], limited
-    tokens = shlex.split(limited["command"])
-    assert tokens[tokens.index(solver_flag) + 1] == "ibm_local_simulator"
-    assert tokens[tokens.index("--max-distinct-samples") + 1] == "7"
-
-    baseline = run_js_generator(page, {**fields, rounds: "0", "maxDistinctSamples": "0"})
+    active = run_js_generator(page, fields)
+    assert active["isValid"], active
+    assert solver_flag in shlex.split(active["command"])
+    assert "--max-distinct-samples" not in active["command"]
+    baseline = run_js_generator(page, {**fields, rounds: "0"})
     assert baseline["isValid"], baseline
     assert solver_flag not in shlex.split(baseline["command"])
-    assert "--max-distinct-samples" not in baseline["command"]
 
     from importlib import import_module
     from types import SimpleNamespace
 
-    for result, expected in ((limited, 7), (baseline, None)):
+    for result, expected in ((active, "ibm_local_simulator"), (baseline, None)):
         tokens = shlex.split(result["command"])
         module = tokens[4]
         if page == "facility_location":
             cli = import_module(module)
             kwargs_seen = []
 
-            def fake_run(*args, **kwargs):
-                kwargs_seen.append(kwargs)
+            def fake_run(*args, seen=kwargs_seen, **kwargs):
+                seen.append(kwargs)
                 return SimpleNamespace(run_directory="fixture", result=SimpleNamespace(
                     run_result=SimpleNamespace(run_status=SimpleNamespace(value="success"))))
 
@@ -124,15 +114,13 @@ def test_mis_selection_and_sample_limit(page, rounds, solver_flag, monkeypatch):
             monkeypatch.setattr(cli, "configure_logging", lambda *_: True)
             monkeypatch.setattr("sys.argv", tokens[4:])
             cli.main()
-            assert kwargs_seen[0]["max_distinct_samples"] == expected
-            assert kwargs_seen[0]["mis_solver"] == ("ibm_local_simulator" if expected else None)
+            assert kwargs_seen[0]["mis_solver"] == expected
         else:
             cli = import_module(module + ".__main__")
             parser = cli._build_parser()
             args = parser.parse_args(tokens[5:])
             cli._validate_args(parser, args)
-            assert args.max_distinct_samples == expected
-            assert args.mis_solver_id == ("ibm_local_simulator" if expected else None)
+            assert args.mis_solver_id == expected
 
 
 @pytest.mark.parametrize("value,expected", [("0", "Illimitato"), ("42", "42 s"), ("", "60 s")])

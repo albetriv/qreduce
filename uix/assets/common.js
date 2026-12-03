@@ -63,19 +63,10 @@ var QReduceCommon = (function () {
         return option.value === solver.value && option.families.includes(solver.dataset.misFamily);
       });
     });
-    const field = $("maxDistinctSamples");
-    const limit = Number(field.value);
-    const limitValid = !field.validity.badInput && (field.value === "" || (Number.isSafeInteger(limit) && limit >= 1));
-    if (reportError) {
-      if (!backendValid) reportError("misSolver", "Seleziona un backend MIS per attivare la riduzione.");
-      if (!limitValid) reportError("maxDistinctSamples", "Inserisci un intero positivo.");
+    if (!backendValid && reportError) {
+      reportError("misSolver", "Seleziona un backend MIS per attivare la riduzione.");
     }
-    return backendValid && limitValid;
-  }
-
-  function appendMaxDistinctSamples(args) {
-    const limit = $("maxDistinctSamples").value;
-    if (limit !== "") args.push({ flag: "--max-distinct-samples", value: Number(limit) });
+    return backendValid;
   }
 
   /**
@@ -1250,7 +1241,6 @@ var QReduceCommon = (function () {
     setError: setError,
     clearErrors: clearErrors,
     validateMisReduction: validateMisReduction,
-    appendMaxDistinctSamples: appendMaxDistinctSamples,
     updateIbmControls: updateIbmControls,
     validateIbmOptions: validateIbmOptions,
     appendIbmOptions: appendIbmOptions,

@@ -1,8 +1,10 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from qreduce.experiments import portfolio_stability as replay
 from qreduce.experiments.artifacts import ExperimentRunArtifacts
 from qreduce.experiments.portfolio_stability import (
     SWEEPS,
@@ -45,6 +47,7 @@ def _arrange(monkeypatch, tmp_path, name, *, wrong_factor=False, wrong_problem=F
         )
 
     monkeypatch.setattr("qreduce.experiments.portfolio_stability.load_experiment_run", load)
+    return load
 
 
 @pytest.mark.parametrize("name", ["mv500", "sr250"])
@@ -98,3 +101,32 @@ def test_command_modifies_only_sweep_factor_and_artifact_location(tmp_path):
     assert command[1:] == ["-m", "qreduce.experiments.portfolio_sr", "--run-id", "new_run",
                            "--output-root", str(output), "--sector-min", "Health Care=0.02",
                            "--correlation-threshold", "0.54"]
+
+
+@pytest.mark.parametrize("name", ["mv500", "sr250"])
+def test_replay_checks_current_config_against_anchor_before_launch(tmp_path, monkeypatch, capsys, name):
+    load = _arrange(monkeypatch, tmp_path, name)
+    case = SWEEPS[name]
+    root = tmp_path / case.family
+    center = root / case.center_id
+    center.mkdir()
+    (center / "command_line.txt").write_text(
+        f"python -m qreduce.experiments.{case.family} --run-id {case.center_id} --asset-count 8 "
+        "--max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing --mis-num-reads 32"
+    )
+    output = root / case.point_directory
+    command = _command(center, case, output, "new_run", case.center)
+    anchor = replace(load(center), config=replay._resolve_replay_config(command).to_dict())
+    replay._check_replay_config(command, anchor)
+
+    legacy = {**anchor.config, "mis_execution": {**anchor.config["mis_execution"], "requested_solution_count": 1}}
+    monkeypatch.setattr(replay, "_load", lambda *_: replace(anchor, config=legacy))
+    monkeypatch.setattr(replay, "load_correlation_sweep", lambda *_: (None, []))
+    monkeypatch.setattr(replay, "_run_point", lambda *_: pytest.fail("must not launch a point"))
+    monkeypatch.setattr("sys.argv", ["portfolio_stability", name, "--outputs", str(tmp_path)])
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    with pytest.raises(SystemExit) as exc:
+        replay.main()
+    assert exc.value.code == 2
+    assert "incompatible replay configuration (mis_execution)" in capsys.readouterr().err
+    assert before == {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}

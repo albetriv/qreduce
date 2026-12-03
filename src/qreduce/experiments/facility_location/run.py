@@ -52,7 +52,6 @@ def run(
     rounds=0,
     solver="scip",
     mis_solver=None,
-    max_distinct_samples=None,
     mis_num_reads=None,
     seed=7,
     ibm_shots=None,
@@ -76,7 +75,6 @@ def run(
         rounds: Maximum reduction rounds (0=baseline).
         solver: Classical solver ID ('scip' or 'cplex').
         mis_solver: Explicit MIS solver ID when reduction is active.
-        max_distinct_samples: Optional positive limit on distinct samples processed.
         mis_num_reads: Optional positive D-Wave read count (default: 1).
         seed: Random seed.
         max_end_to_end_runtime_seconds: Pipeline time limit in seconds. 0 means no global limit.
@@ -94,7 +92,7 @@ def run(
     Returns:
         ExperimentRun with the run directory and result.
     """
-    validate_mis_selection(rounds, mis_solver, max_distinct_samples)
+    validate_mis_selection(rounds, mis_solver)
     _validate_dwave_reads(rounds, mis_solver, mis_num_reads)
     validate_ibm_options(mis_solver, ibm_shots, ibm_seed)
     if mis_solver == "ibm_local_simulator":
@@ -134,7 +132,6 @@ def run(
         mis_solver_id=mis_solver if rounds else None,
         mis_execution=MISExecutionOptions(
             random_seed=ibm_seed if mis_solver == "ibm_local_simulator" and ibm_seed is not None else seed,
-            max_distinct_samples=max_distinct_samples,
             repair_enabled=False,
             repair_max_iterations=0,
             minimum_candidate_jaccard_distance=0.0,
@@ -187,7 +184,6 @@ def main():
     parser.add_argument("--rounds", type=int, default=0)
     parser.add_argument("--solver", default="scip")
     parser.add_argument("--mis-solver", help="MIS solver ID (required when reduction is active).")
-    parser.add_argument("--max-distinct-samples", type=int, help="Positive MIS processing limit (defaults to the final sampling budget).")
     parser.add_argument("--mis-num-reads", type=int, help="D-Wave reads with active reduction (default: 1).")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--ibm-shots", type=int, help="IBM Aer shots (default: 100).")
@@ -217,7 +213,7 @@ def main():
     parser.add_argument("--capacity-difference", type=float, default=0.25)
     args = parser.parse_args()
     try:
-        validate_mis_selection(args.rounds, args.mis_solver, args.max_distinct_samples)
+        validate_mis_selection(args.rounds, args.mis_solver)
         _validate_dwave_reads(args.rounds, args.mis_solver, args.mis_num_reads)
         validate_ibm_options(args.mis_solver, args.ibm_shots, args.ibm_seed)
         if args.mis_solver == "ibm_local_simulator":
@@ -273,7 +269,6 @@ def main():
         rounds=args.rounds,
         solver=args.solver,
         mis_solver=args.mis_solver,
-        max_distinct_samples=args.max_distinct_samples,
         mis_num_reads=args.mis_num_reads,
         seed=args.seed,
         ibm_shots=args.ibm_shots,

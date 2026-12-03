@@ -76,10 +76,11 @@ poetry run python -m qreduce.experiments.portfolio_stability sr250 --outputs RAD
 Servono le coppie `ptf_500_{classic,reduce}` e `ptf_250_{classic,reduce}`
 per il caso corrispondente. Il comando usa il `command_line.txt` del centro,
 cambiando soltanto soglia, ID e root di pubblicazione. Per calcolare punti
-mancanti dei casi `mv500` e `mv250`, il centro deve essere già stato prodotto
-con un backend disponibile esplicito; il runner non sostituisce il backend
-registrato negli artefatti storici. Conserva gli artifact pubblicati e
-verifica che problema, provenienza e impostazioni rispettino lo sweep.
+mancanti, la configurazione risolta dalla CLI corrente deve coincidere con quella
+del centro, escluso l'ID del run. Il runner verifica tutti i nuovi comandi prima
+di avviare qualunque punto. In caso di incompatibilità, usare una radice separata
+con ancore prodotte dalla CLI corrente. Non sostituisce il backend e non modifica
+gli artefatti esistenti, che restano consultabili.
 Il watchdog esterno predefinito
 è 150 secondi per nuovo punto (`--timeout`); non modifica i limiti impostati
 nel solver. MV 250 riusa run con limite di pipeline di 120 secondi e limite
@@ -131,9 +132,11 @@ poetry run python -m qreduce.experiments.portfolio_mv.stability_500
 poetry run python -m qreduce.experiments.portfolio_mv.stability_500 --axis cap --axis seed
 ```
 
-Il runner rilegge i comandi degli artifact pubblicati; non rimpiazza un
-backend storico quando deve lanciare un punto mancante. Registra i tentativi senza
-risultato. Il limite esterno è di 150 s per la correlazione e di 240 s per
+Il runner rilegge i comandi dagli artefatti pubblicati e verifica la compatibilità
+delle configurazioni con le rispettive ancore prima di lanciare i punti mancanti.
+Le sole differenze ammesse sono quelle previste dallo sweep, incluso il limite
+SCIP indicato sotto. Il runner non sostituisce il backend e registra i tentativi
+senza risultato. Il limite esterno è di 150 s per la correlazione e di 240 s per
 gli altri assi, modificabile con `--timeout`. Per i nuovi punti di tetto e
 seed SCIP ha un limite interno di 90 s, così da poter pubblicare un
 incumbent se presente; la coppia originale e la correlazione non cambiano.

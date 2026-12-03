@@ -98,7 +98,7 @@ def test_normalization_fails_explicitly_for_incompatible_node_order() -> None:
     assert result.samples == ()
 
 
-def test_deduplication_aggregates_occurrences_and_uses_stable_representative_and_cap() -> None:
+def test_deduplication_aggregates_occurrences_and_uses_stable_representative() -> None:
     """Equal delta vectors are aggregated independently of provider score or insertion order."""
     samples = (
         RawMISSample("z-id", ("a", "b"), (1, 0), occurrence_count=2),
@@ -106,12 +106,9 @@ def test_deduplication_aggregates_occurrences_and_uses_stable_representative_and
         RawMISSample("b-id", ("a", "b"), (0, 1), occurrence_count=1),
     )
 
-    result = deduplicate_raw_mis_samples(samples, max_distinct_samples=1)
+    first, duplicate = deduplicate_raw_mis_samples(samples)
 
-    assert len(result.samples) == 1
-    assert result.samples[0].delta == (0, 1)
-    assert len(result.discarded_samples) == 1
-    discarded = result.discarded_samples[0]
-    assert discarded.raw_sample_id == "a-id"
-    assert discarded.occurrence_count == 5
-    assert discarded.source_raw_sample_ids == ("a-id", "z-id")
+    assert first.delta == (0, 1)
+    assert duplicate.raw_sample_id == "a-id"
+    assert duplicate.occurrence_count == 5
+    assert duplicate.source_raw_sample_ids == ("a-id", "z-id")

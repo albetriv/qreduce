@@ -293,12 +293,6 @@
                 <select id="misSolver" data-mis-family="portfolio_mv"></select>
                 <p class="error" role="status"></p>
               </div>
-              <!-- PARAM_DESC: Limita le bitstring distinte elaborate per round, non le letture del backend né i campioni grezzi salvati. Se vuoto, usa il budget finale di campionamento, se dichiarato. -->
-              <div class="field">
-                <label for="maxDistinctSamples">Limite bitstring elaborate <span class="param">--max-distinct-samples</span></label>
-                <input id="maxDistinctSamples" type="number" min="1" step="1" placeholder="Automatico" data-favorite-default="">
-                <p class="error" role="status"></p>
-              </div>
               <!-- PARAM_DESC: Backend per risolvere il problema residuo dopo la riduzione (o l'intero problema in baseline). scip: solver open-source. cplex: solver commerciale IBM (richiede licenza). Usato sempre, sia in baseline che con riduzione. -->
               <div class="field">
                 <label for="classicalSolver">Backend classico <span class="param">--classical-solver-id</span></label>

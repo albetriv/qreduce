@@ -138,14 +138,12 @@ async function main() {
   delete legacy.entries[0].fields.ibmWaitTimeout;
   delete legacy.entries[0].fields.ibmQaoaMaxiter;
   delete legacy.entries[0].fields.ibmQaoaReps;
-  delete legacy.entries[0].fields.maxDistinctSamples;
   for (const [, values] of expectedGroups) for (const value of values) {
     legacy.entries[0].fields.misSolver = value;
     const restored = launch(new Map([[key, JSON.stringify(legacy)]]));
     restored.select("Archivio precedente");
     restored.$("loadFavorite").click();
     assert.equal(restored.$("misSolver").value, value);
-    assert.equal(restored.$("maxDistinctSamples").value, "");
     if (family === "portfolio_mv" && value === "ibm_cloud_qpu") {
       assert.equal(restored.$("ibmQaoaMaxiter").value, "");
       assert.equal(restored.$("copyCommand").disabled, true);
@@ -336,7 +334,6 @@ async function main() {
   if (family === "facility_location") set("instancePath", "data/example instance.txt");
   set(family === "facility_location" ? "rounds" : "maxRounds", "1");
   set("misSolver", "dwave_simulated_annealing");
-  set("maxDistinctSamples", "7");
   assert.equal($("copyCommand").disabled, false);
   w.document.querySelector('[data-format="multiline"]').click();
   const expected = $("cliPreview").textContent;
@@ -357,7 +354,6 @@ async function main() {
   assert.equal(archive.entries.length, 2);
   assert.equal(archive.entries[0].format, "multiline");
   set("runId", "changed");
-  set("maxDistinctSamples", "9");
   if (family === "portfolio_sr") {
     set("lowerBound", "0");
     set("minSelectedAssets", "");
@@ -380,7 +376,6 @@ async function main() {
   select("Zeta"); $("deleteFavorite").click();
   assert.equal(JSON.parse(app.store.get(key)).entries.length, 1);
   $("resetDefaults").click();
-  assert.equal($("maxDistinctSamples").value, "");
   assert.equal(JSON.parse(app.store.get(key)).entries.length, 1);
   set("runId", "");
   save("Invalid");

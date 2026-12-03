@@ -278,7 +278,6 @@ class TestCompletionInPipeline:
         # Create a minimal resolved config with completion enabled
         mis_options = MISExecutionOptions(
             random_seed=None,
-            max_distinct_samples=10,
             repair_enabled=True,
             repair_max_iterations=5,
             minimum_candidate_jaccard_distance=0.0,
@@ -333,7 +332,6 @@ class TestCompletionInPipeline:
 
         options = MISExecutionOptions(
             random_seed=None,
-            max_distinct_samples=10,
             repair_enabled=True,
             repair_max_iterations=5,
             minimum_candidate_jaccard_distance=0.0,

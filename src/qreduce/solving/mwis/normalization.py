@@ -7,7 +7,6 @@ from qreduce.mwis.graph import CanonicalMWISProblem
 from qreduce.mwis.ising import delta_to_spin
 from qreduce.mwis.validation import MWISValidationError, validate_binary_selection
 from qreduce.solving.mwis.contracts import (
-    DeduplicationResult,
     MISBackendResult,
     MISNormalizationResult,
     RawMISSample,
@@ -65,11 +64,8 @@ def normalize_backend_result(
 
 def deduplicate_raw_mis_samples(
     samples: tuple[RawMISSample, ...],
-    max_distinct_samples: int | None,
-) -> DeduplicationResult:
-    """Aggregate equal delta vectors, choose stable IDs, then enforce a deterministic cap."""
-    if max_distinct_samples is not None and (type(max_distinct_samples) is not int or max_distinct_samples < 1):
-        raise ValueError("max_distinct_samples must be an integer greater than zero.")
+) -> tuple[RawMISSample, ...]:
+    """Aggregate equal delta vectors and choose stable representative IDs."""
     grouped_samples: dict[tuple[int, ...], list[RawMISSample]] = defaultdict(list)
     for sample in samples:
         grouped_samples[sample.delta].append(sample)
@@ -101,8 +97,4 @@ def deduplicate_raw_mis_samples(
                 source_raw_sample_ids=source_ids,
             )
         )
-    ordered_samples = tuple(sorted(aggregate_samples, key=lambda sample: (sample.delta, sample.raw_sample_id)))
-    return DeduplicationResult(
-        samples=ordered_samples[:max_distinct_samples],
-        discarded_samples=ordered_samples[max_distinct_samples:] if max_distinct_samples is not None else (),
-    )
+    return tuple(sorted(aggregate_samples, key=lambda sample: (sample.delta, sample.raw_sample_id)))

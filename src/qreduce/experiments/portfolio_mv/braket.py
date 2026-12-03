@@ -143,7 +143,6 @@ def braket_main(argv, *, build_parser, validate_args, portfolio_run_kwargs, conf
             raise ValueError("AWS Braket requires active reduction (--max-reduction-rounds > 0).")
         execution = replace(
             resolved.mis_execution, random_seed=None,
-            max_distinct_samples=args.max_distinct_samples or qaoa["final_shots"],
             requested_device_id=args.device_arn,
             provider_parameters={"qaoa": qaoa, "local_wait_seconds": wait},
         )

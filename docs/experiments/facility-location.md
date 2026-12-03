@@ -71,7 +71,6 @@ poetry run python -m qreduce.experiments.facility_location.run --help
 | `--solver` | Identificativo del solver classico: `scip` (predefinito) o `cplex`. |
 | `--mis-solver` | Obbligatorio con `--rounds` positivo, senza default; omettere per la baseline. Tra gli ID disponibili: `dwave_simulated_annealing` e `ibm_local_simulator`. Vedere sotto per i limiti di Pasqal. |
 | `--mis-num-reads` | Intero positivo, default `1`. Numero di letture per round, solo con riduzione attiva e `dwave_simulated_annealing`. Più letture possono produrre la stessa bitstring. |
-| `--max-distinct-samples` | Intero positivo, solo con riduzione attiva. Limita le bitstring distinte elaborate, non l'output grezzo. Se omesso, usa il budget finale di campionamento. |
 | `--seed` | Intero, predefinito `7`; seed passato alle opzioni MIS e al solver classico. |
 | `--ibm-shots` | Numero intero di shot IBM Aer da `1` a `100000` inclusi; default `100`. Ammesso solo con `ibm_local_simulator`. |
 | `--ibm-seed` | Seed IBM Aer, intero tra `0` e `4294967295`; default il valore di `--seed`. Ammesso solo con `ibm_local_simulator`. |

@@ -105,18 +105,31 @@ def main() -> None:
     directory = root / CASE.point_directory
     names = tuple(dict.fromkeys(args.axis)) if args.axis else tuple(AXES)
     load_stability_axes(root, names)
+    commands = {}
+    anchors = {}
     for name in names:
         axis = AXES[name]
         timeout = args.timeout or (150 if name == "corr" else 240)
         for value in axis.values:
             baseline_id, reduced_id = _point_ids(name, value)
             for source_id, run_id in ((BASELINE_ID, baseline_id), (CASE.center_id, reduced_id)):
-                if run_id == source_id or (directory / run_id).exists():
+                if run_id == source_id or run_id in commands or (directory / run_id).exists():
                     continue
-                command = replay._replay_command(root / source_id, CASE.family, directory, run_id, axis.flag, value)
-                if name != "corr":
-                    replay._replace_option(command, "--classical-time-limit-seconds", SCIP_LIMIT_SECONDS)
-                replay._run_point(directory, run_id, command, timeout)
+                try:
+                    if source_id not in anchors:
+                        anchors[source_id] = mv._load(root, source_id)
+                    anchor = anchors[source_id]
+                    command = replay._replay_command(anchor.run_directory, CASE.family, directory, run_id, axis.flag, value)
+                    if name != "corr":
+                        replay._replace_option(command, "--classical-time-limit-seconds", SCIP_LIMIT_SECONDS)
+                        anchor = _bounded_anchor(anchor)
+                    override = (axis.field, value) if axis.section == "reduction" and not anchor.is_classical_only else None
+                    replay._check_replay_config(command, anchor, reduction_override=override)
+                except ValueError as exc:
+                    parser.error(str(exc))
+                commands[run_id] = (command, timeout)
+    for run_id, (command, timeout) in commands.items():
+        replay._run_point(directory, run_id, command, timeout)
     for name, rows in load_stability_axes(root, names).items():
         for row in rows:
             print(f"{name}={row['value']} {row['run_id']}: {row['run_status']}; "

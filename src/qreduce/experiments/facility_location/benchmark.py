@@ -11,8 +11,8 @@ from .datasets import load_or_library
 from .run import run
 
 
-def benchmark(instance, prefix, *, mis_solver, output_root="outputs/facility_location", seed=7, max_end_to_end_runtime_seconds=60, solver="scip", max_distinct_samples=None, policy=None, recovery_attempts=15, cap=None):
-    validate_mis_selection(1, mis_solver, max_distinct_samples)
+def benchmark(instance, prefix, *, mis_solver, output_root="outputs/facility_location", seed=7, max_end_to_end_runtime_seconds=60, solver="scip", policy=None, recovery_attempts=15, cap=None):
+    validate_mis_selection(1, mis_solver)
     runtime = max_end_to_end_runtime_seconds
     if not prefix or Path(prefix).name != prefix:
         raise ValueError("prefix must be a single path component")
@@ -48,7 +48,7 @@ def benchmark(instance, prefix, *, mis_solver, output_root="outputs/facility_loc
             checkpoint()
             continue
         try:
-            result = run(instance, f"{prefix}-{name}", output_root=output_root, seed=seed, max_end_to_end_runtime_seconds=runtime, solver=solver, mis_solver=mis_solver if options["rounds"] else None, max_distinct_samples=max_distinct_samples if options["rounds"] else None, policy=policy, cap=scenario_cap, **options)
+            result = run(instance, f"{prefix}-{name}", output_root=output_root, seed=seed, max_end_to_end_runtime_seconds=runtime, solver=solver, mis_solver=mis_solver if options["rounds"] else None, policy=policy, cap=scenario_cap, **options)
         except Exception as error:  # noqa: BLE001 - preserve failure classification in benchmark report
             results[name] = {"execution_error": f"{type(error).__name__}: {error}"}
             checkpoint()
