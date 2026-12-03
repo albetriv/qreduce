@@ -181,11 +181,21 @@ def _validate_saved_identity(view, metadata):
         raise ValueError(
             "Il run non ha la struttura PTF12 attesa (12 nodi, 2 archi, lambda_edge=2)."
         )
-    identity = portfolio_identity(view.analysis.artifacts.run_directory)
-    if metadata.get("problem_identity") != asdict(identity):
+    artifacts = view.analysis.artifacts
+    identity = asdict(portfolio_identity(artifacts.run_directory))
+    recorded = metadata.get("problem_identity")
+    experiment = artifacts.experiment_metadata or {}
+    if recorded is None and experiment.get("braket_run_id"):
+        # Generic Braket publications store the first-round identity at run level.
+        recorded = experiment.get("problem_identity")
+    if recorded is None:
+        raise ValueError("Identità Braket mancante negli artefatti locali.")
+    if recorded != identity:
         raise ValueError(
             "L'identità registrata dal job non coincide con problema, grafo e QUBO locali."
         )
+    if experiment.get("braket_run_id") and experiment.get("problem_identity") != identity:
+        raise ValueError("L'identità dell'esperimento Braket non coincide con gli artefatti locali.")
 
 
 def _same_reduced_policies(view, other):

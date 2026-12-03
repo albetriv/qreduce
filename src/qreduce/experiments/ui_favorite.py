@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import shlex
 from pathlib import Path
@@ -59,6 +60,20 @@ _MV = {
     "ibm-qaoa-reps": "ibmQaoaReps",
     "ibm-qaoa-maxiter": "ibmQaoaMaxiter",
 }
+_BRAKET = {
+    "device-arn": "braketCustomArn",
+    "region": "braketRegion",
+    "profile": "braketProfile",
+    "reps": "braketReps",
+    "max-evaluations": "braketMaxEvaluations",
+    "evaluation-shots": "braketEvaluationShots",
+    "final-shots": "braketFinalShots",
+    "local-wait-seconds": "braketLocalWaitSeconds",
+    "remote-runtime-seconds": "braketRemoteRuntimeSeconds",
+}
+_BRAKET_SOLVER = "aws_braket_hybrid"
+_SV1_ARN = "arn:aws:braket:::device/quantum-simulator/amazon/sv1"
+_IONQ_ARN = "arn:aws:braket:us-east-1::device/qpu/ionq/Forte-Enterprise-1"
 _SR = {
     "csv-path": "csvPath",
     "explicit-tickers": "explicitTickers",
@@ -145,6 +160,16 @@ _DEFAULTS = {
         "ibmQaoaMaxiter": "",
         "modelExport": False,
         "modelExportPath": "",
+        "braketDevice": "",
+        "braketCustomArn": "",
+        "braketRegion": "",
+        "braketProfile": "",
+        "braketReps": "1",
+        "braketMaxEvaluations": "12",
+        "braketEvaluationShots": "128",
+        "braketFinalShots": "1024",
+        "braketLocalWaitSeconds": "180",
+        "braketRemoteRuntimeSeconds": "600",
     },
     "portfolio_sr": {
         "runId": "sr_001",
@@ -241,6 +266,7 @@ _SELECTS = {
 }
 _SOLVERS = {
     "portfolio_mv": {
+        _BRAKET_SOLVER,
         "dwave_simulated_annealing",
         "pasqal_local",
         "pasqal_cloud_emulator",
@@ -259,12 +285,50 @@ _SOLVERS = {
 }
 
 
+def _validate_braket_fields(fields, seen, rounds):
+    required = (set(_BRAKET) - {"profile"}) | {"asset-count"}
+    if missing := required - seen:
+        raise ValueError(f"Missing Braket options: {', '.join(sorted(missing))}")
+    if rounds <= 0 or fields["misSolver"] != _BRAKET_SOLVER:
+        raise ValueError("Braket requires its MIS solver and active reduction")
+    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9_-]{0,48}[A-Za-z0-9])?", fields["runId"]):
+        raise ValueError("Invalid Braket run ID")
+
+    arn, region = fields["braketCustomArn"], fields["braketRegion"]
+    if not re.fullmatch(r"[a-z]{2}(?:-[a-z0-9]+)+-[0-9]+", region):
+        raise ValueError("Invalid Braket region")
+    if arn == _SV1_ARN:
+        fields.update(braketDevice="sv1", braketCustomArn="")
+    elif arn == _IONQ_ARN and region == "us-east-1":
+        fields.update(braketDevice="ionq", braketCustomArn="", braketRegion="")
+    else:
+        qpu = re.fullmatch(r"arn:aws[a-z-]*:braket:([a-z0-9-]*):[0-9]*:device/qpu/[\w.-]+/[\w.-]+", arn, re.ASCII)
+        if not qpu or (qpu[1] and qpu[1] != region):
+            raise ValueError("Braket device ARN or region cannot be represented in the UI")
+        fields["braketDevice"] = "custom"
+    if fields["braketProfile"].startswith("-") or fields["braketProfile"] != fields["braketProfile"].strip():
+        raise ValueError("Invalid Braket profile")
+    for flag in required & _BRAKET.keys() - {"device-arn", "region", "local-wait-seconds"}:
+        value = int(fields[_BRAKET[flag]])
+        if not 1 <= value <= 2**53 - 1:
+            raise ValueError(f"--{flag} must be a positive safe integer")
+        fields[_BRAKET[flag]] = str(value)
+    wait = float(fields["braketLocalWaitSeconds"])
+    if not math.isfinite(wait) or wait <= 0:
+        raise ValueError("Braket local wait must be finite and positive")
+    if int(fields["braketMaxEvaluations"]) < 2 * int(fields["braketReps"]) + 2:
+        raise ValueError("Braket evaluation budget is too small for QAOA depth")
+    if int(fields["numSourceMisCandidates"] or "1") > int(fields["braketFinalShots"]):
+        raise ValueError("Braket final shots must cover the requested MIS candidates")
+
+
 def favorite_from_command(command: str, name: str | None = None) -> dict:
     """Return an importable single-entry archive for a supported shell command.
 
     Only literal POSIX shell words are accepted; shell expansion is not performed.
     """
     words = shlex.split(command, comments=False, posix=True)
+    launcher = words[:2] if words[:2] == ["poetry", "run"] else []
     if words[:2] == ["poetry", "run"]:
         words = words[2:]
     if (
@@ -280,7 +344,17 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
     mapping.update(_FACILITY if family == "facility_location" else _PORTFOLIO)
     if family != "facility_location":
         mapping.update(_MV if family == "portfolio_mv" else _SR)
+    invocation = words[:3]
     words = words[3:]
+    braket_action = None
+    if family == "portfolio_mv" and words[:1] == ["braket"]:
+        if words[1:2] not in (["preflight"], ["submit"]):
+            raise ValueError("Only generic Braket preflight and submit are supported by the UI favorite")
+        braket_action = words[1]
+        words = words[2:]
+        mapping.update(_BRAKET)
+        fields["misSolver"] = _BRAKET_SOLVER
+    favorite_options = []
     if family == "facility_location":
         if not words or words[0].startswith("-"):
             raise ValueError("Facility command requires an instance path")
@@ -294,6 +368,9 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         if flag in seen:
             raise ValueError(f"Duplicate option: --{flag}")
         seen.add(flag)
+        if flag == "confirm-budget" and braket_action == "submit" and not separator:
+            continue  # Consent is never part of a reusable favorite, even as command text.
+        favorite_options.append(token)
         if flag == "pasqal-emulator-service" and family == "portfolio_mv":
             target = None
         elif flag in mapping:
@@ -309,6 +386,7 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
             if not words or words[0].startswith("--"):
                 raise ValueError(f"Missing value for --{flag}")
             value = words.pop(0)
+            favorite_options.append(value)
         if not value:
             raise ValueError(f"Empty value for --{flag}")
         if target is None:
@@ -348,6 +426,11 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
     ):
         raise ValueError("Pasqal emulator service requires the cloud solver")
     solver = fields["misSolver"]
+    if braket_action:
+        _validate_braket_fields(fields, seen, rounds)
+        command = shlex.join([*launcher, *invocation, "braket", "preflight", *favorite_options])
+    elif solver == _BRAKET_SOLVER:
+        raise ValueError("Braket requires its explicit subcommand")
     dwave_options = {
         "mis-num-reads",
         "mis-num-sweeps",

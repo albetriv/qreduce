@@ -9,11 +9,27 @@ import pytest
 from qreduce.experiments.ui_favorite import favorite_from_command
 
 ROOT = Path(__file__).resolve().parents[1]
+BRAKET_COMMAND = (
+    "poetry run python -m qreduce.experiments.portfolio_mv braket submit"
+    " --run-id ptf_12_reduce_aws_sv1 --asset-count 12 --risk-aversion 0.1"
+    " --observation-count 120 --lower-bound 0.04 --upper-bound 0.3"
+    " --min-selected-assets 4 --max-selected-assets 7 --max-end-to-end-runtime-seconds 0"
+    " --classical-time-limit-seconds 0 --graph-edge-mode correlation_only"
+    " --correlation-threshold 0.88 --candidate-domain-min-items 1 --candidate-domain-max-items 7"
+    " --target-binary-variables 3 --min-reduction-ratio 0.1 --num-source-mis-candidates 1"
+    " --classical-solver-id cplex --device-arn arn:aws:braket:::device/quantum-simulator/amazon/sv1"
+    " --region us-east-1 --reps 2 --max-evaluations 25 --evaluation-shots 512"
+    " --final-shots 1024 --local-wait-seconds 600 --remote-runtime-seconds 600 --confirm-budget"
+)
 
 
 @pytest.mark.parametrize(
     ("family", "command", "expected"),
     [
+        (
+            "portfolio_mv", BRAKET_COMMAND,
+            {"misSolver": "aws_braket_hybrid", "braketDevice": "sv1", "braketReps": "2"},
+        ),
         (
             "portfolio_mv",
             "poetry run python -m qreduce.experiments.portfolio_mv --run-id 'my run' --asset-count=12 --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing --mis-embedding-profile pegasus_p16 --mis-chain-strength 2",
@@ -37,7 +53,9 @@ ROOT = Path(__file__).resolve().parents[1]
     ],
 )
 def test_archive_imports_in_actual_ui(family, command, expected):
-    if not shutil.which("node") or not (ROOT / "node_modules" / "jsdom").exists():
+    if not shutil.which("node") or subprocess.run(
+        ["node", "-e", "require.resolve('jsdom')"], cwd=ROOT, capture_output=True, check=False,
+    ).returncode:
         pytest.skip("Node.js and jsdom are required for UI integration")
     archive = favorite_from_command(command)
     assert archive["family"] == family
@@ -70,16 +88,35 @@ setTimeout(() => {
       console.error('restore mismatch', id); process.exitCode=1;
     }
   }
+  if (archive.entries[0].fields.misSolver === 'aws_braket_hybrid') {
+    const get = id => w.document.getElementById(id);
+    if (get('copyCommand').disabled || get('braketBudgetConfirmed').checked) process.exitCode = 1;
+    console.log(get('cliPreview').textContent);
+  }
   dom.window.close();
 }, 100);
 """
-    subprocess.run(
+    result = subprocess.run(
         ["node", "-e", script],
         cwd=ROOT,
         input=json.dumps(archive),
         text=True,
+        capture_output=True,
         check=True,
     )
+    if command == BRAKET_COMMAND:
+        regenerated, = favorite_from_command(result.stdout)["entries"]
+        exported, = archive["entries"]
+        assert regenerated["fields"] == exported["fields"]
+        assert "braket preflight" in result.stdout
+        assert "--confirm-budget" not in result.stdout + exported["command"]
+        assert "braketBudgetConfirmed" not in exported["fields"]
+
+
+@pytest.mark.parametrize("suffix", ["--instance-type ml.m5.xlarge", "--s3-prefix custom"])
+def test_braket_rejects_options_the_ui_cannot_restore(suffix):
+    with pytest.raises(ValueError, match="Option not supported"):
+        favorite_from_command(f"{BRAKET_COMMAND} {suffix}")
 
 
 @pytest.mark.parametrize(

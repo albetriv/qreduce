@@ -182,6 +182,29 @@ def rewrite(directory, filename, mutate, *, rehash=True):
         manifest_path.write_text(json.dumps(manifest))
 
 
+@pytest.mark.parametrize("case", ["missing", "null", "bad_round", "bad_experiment", "legacy"])
+def test_generic_braket_identity_fallback(tmp_path, case):
+    directory = publish(tmp_path, SV1_RUN, metadata=metadata("SIMULATOR"))
+    identity = asdict(portfolio_identity(directory))
+
+    def set_round_identity(row):
+        braket = row["mis_execution_result"]["effective_execution_parameters"]["aws_braket"]
+        braket.pop("problem_identity")
+        if case in {"null", "bad_experiment"}:
+            braket["problem_identity"] = None
+        elif case == "bad_round":
+            braket["problem_identity"] = {**identity, "qubo_sha256": "wrong"}
+
+    rewrite(directory, ROUND_FILE, set_round_identity)
+    rewrite(directory, "experiment_metadata.json", lambda row: row.update({
+        **({"braket_run_id": SV1_RUN} if case != "legacy" else {}),
+        "problem_identity": {**identity, "graph_sha256": "wrong"}
+        if case == "bad_experiment" else identity,
+    }))
+    run = load_braket_ptf12(tmp_path, SV1_RUN, device_type="SIMULATOR")
+    assert run.status == ("validato" if case in {"missing", "null"} else "non validato")
+
+
 def test_missing_and_partial_are_explicit(tmp_path):
     assert (
         load_braket_ptf12(tmp_path, QPU_RUN, device_type="QPU").status == "non eseguito"
@@ -336,7 +359,8 @@ def test_execute_notebook_cells_offline(
     elif state == "incomplete":
         (tmp_path / run_id).mkdir()
     repo = Path(__file__).resolve().parents[1]
-    notebook = repo / "notebooks/experiments/portfolio_mv" / f"{run_id}.ipynb"
+    filename = "ptf_12_reduce_aws_sv1.ipynb" if device_type == "SIMULATOR" else "ptf_12_reduce_aws_ionq.ipynb"
+    notebook = repo / "notebooks/experiments/portfolio_mv" / filename
     code = [
         "".join(c["source"])
         for c in json.loads(notebook.read_text())["cells"]
@@ -357,6 +381,10 @@ def test_execute_notebook_cells_offline(
         exec(compile(code[0], str(notebook), "exec"), namespace)  # noqa: S102 -- checked-in notebook cells
         namespace["OUTPUT_ROOT"] = tmp_path
         for cell in code[1:]:
+            if cell.startswith("RUN_ID = "):
+                # Exercise the historical fixture ID with the current notebook template.
+                _, _, remainder = cell.partition("\n")
+                cell = f"RUN_ID = {run_id!r}\n{remainder}"
             exec(compile(cell, str(notebook), "exec"), namespace)  # noqa: S102 -- checked-in notebook cells
         assert (
             namespace["run"].status
@@ -388,14 +416,17 @@ def test_execute_notebook_cells_offline(
 def test_notebooks_share_the_same_cells_except_run_id_and_title():
     root = Path(__file__).resolve().parents[1] / "notebooks/experiments/portfolio_mv"
 
-    def sources(run_id):
-        cells = json.loads((root / f"{run_id}.ipynb").read_text())["cells"]
+    def sources(device):
+        cells = json.loads((root / f"ptf_12_reduce_aws_{device}.ipynb").read_text())["cells"]
         return [
-            (cell["id"], cell["cell_type"], "".join(cell["source"]).replace(run_id, "RUN"))
+            (cell["id"], cell["cell_type"], "".join(
+                "RUN_ID = RUN\n" if line.startswith("RUN_ID = ") else line
+                for line in cell["source"]
+            ))
             for cell in cells if cell["id"] != "intro"
         ]
 
-    assert sources(SV1_RUN) == sources(QPU_RUN)
+    assert sources("sv1") == sources("ionq")
 
 
 def test_cancelled_qpu_trace_plots_only_historical_evaluations(tmp_path):

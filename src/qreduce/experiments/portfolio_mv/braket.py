@@ -11,6 +11,7 @@ from pathlib import Path
 
 from qreduce.artifacts.metadata import sha256_hex
 from qreduce.config import validate_resolved_run_config
+from qreduce.experiments._cli_logging import log_run_command
 from qreduce.experiments.portfolio_mv.braket_ptf12 import _check_target
 from qreduce.experiments.portfolio_mv.execution import (
     UNIFIED_EXPERIMENT_ID,
@@ -190,10 +191,12 @@ def braket_main(argv, *, build_parser, validate_args, portfolio_run_kwargs, conf
             "identity": identity, "config": binding_config, "options": binding_options,
             "metadata": metadata,
         }), recover=resume)
+        command_line = log_run_command(publish)
         run = run_experiment(
             UNIFIED_EXPERIMENT_ID, inputs.problem, inputs.adapter,
             replace(resolved, run_identity=replace(resolved.run_identity, run_id=publish)),
             output_root=root,
+            command_line=command_line,
             experiment_metadata={**metadata, "problem_identity": identity, "braket_run_id": args.run_id},
             mis_solver_registry=MISSolverRegistry(braket_factory=lambda: AWSBraketHybridMISBackend(
                 client=client, round_client_factory=client_for_round, resume=resume,

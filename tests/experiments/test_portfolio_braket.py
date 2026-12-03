@@ -30,6 +30,9 @@ def invoke(monkeypatch, tmp_path):
 
     def run(action, *extra):
         monkeypatch.setattr("sys.argv", ["portfolio_mv", "braket", action, *args, *extra])
+        monkeypatch.setattr("sys.orig_argv", [
+            "python", "-m", "qreduce.experiments.portfolio_mv", "braket", action, *args, *extra,
+        ])
         return cli.main()
 
     return run
@@ -115,6 +118,13 @@ def test_submit_and_recover_use_configured_inputs(invoke, transport, tmp_path, c
     submissions, calls = transport
     assert invoke("submit", "--confirm-budget") == 0
     saved = load_experiment_run(tmp_path / "custom_20")
+    assert {"command_line.txt", "ui_favorite.json"} <= saved.manifest["files"].keys()
+    command = (saved.run_directory / "command_line.txt").read_text()
+    assert "braket submit" in command and "--confirm-budget" in command
+    entry, = json.loads((saved.run_directory / "ui_favorite.json").read_text())["entries"]
+    assert "braket preflight" in entry["command"] and "--confirm-budget" not in entry["command"]
+    assert entry["fields"]["braketDevice"] == "sv1"
+    assert "braketBudgetConfirmed" not in entry["fields"]
     assert len(saved.problem["asset_ids"]) == 20
     assert saved.problem["risk_aversion"] == 0.25
     assert saved.problem["min_selected_assets"] == 3
@@ -127,6 +137,8 @@ def test_submit_and_recover_use_configured_inputs(invoke, transport, tmp_path, c
     assert len(calls) == 1
     assert invoke("recover", "--local-wait-seconds", "200", "--publish-run-id", "recovered") == 0
     recovered = load_experiment_run(tmp_path / "recovered")
+    assert "command_line.txt" in recovered.manifest["files"]
+    assert "ui_favorite.json" not in recovered.manifest["files"]
     assert recovered.experiment_metadata["problem_identity"] == saved.experiment_metadata["problem_identity"]
     assert calls[-1] == ("recover", "round-0.sqlite3")
     assert invoke("cancel", "--round-index", "0") == 0

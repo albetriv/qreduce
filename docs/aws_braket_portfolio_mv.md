@@ -47,6 +47,13 @@ Dopo aver verificato compatibilità e budget, confermare nella UIX oppure usare:
 poetry run python -m qreduce.experiments.portfolio_mv braket submit "${braket_args[@]}" --confirm-budget
 ```
 
+Le pubblicazioni del flusso generico salvano l'invocazione in
+`command_line.txt`. Per un `submit` rappresentabile nel configuratore Portfolio MV,
+il runner pubblica anche `ui_favorite.json`: importandolo si ripristinano i
+parametri e si ottiene un comando `braket preflight`. Il consenso di spesa non
+viene salvato nel preferito e va confermato di nuovo per l'invio. Un `recover`
+registra il proprio comando, ma non genera un preferito.
+
 ## Recupero e cancellazione
 
 Conservare la configurazione originale e i journal in
