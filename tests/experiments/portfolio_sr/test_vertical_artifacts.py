@@ -53,7 +53,8 @@ def test_minimum_investment_scip_roundtrip(tmp_path: Path, rounds: int, max_posi
                      target_binary_variables=0, candidate_domain_max_items=3)
     config = _build_resolved_run_config(
         f"minimum-{rounds}", reduction_policy=policy,
-        mis_solver_id="local_greedy", mis_execution=_build_mis_execution_options(),
+        mis_solver_id="dwave_simulated_annealing" if rounds else None,
+        mis_execution=_build_mis_execution_options(rounds=rounds, mis_solver_id="dwave_simulated_annealing" if rounds else None),
         classical_solve=_build_classical_solve_options(),
     )
     run = run_experiment("portfolio_sr", problem, adapter, config, output_root=tmp_path)
@@ -112,7 +113,7 @@ def test_selection_minimum_roundtrip_and_screening_rejection(tmp_path: Path):
         "selection-minimum", reduction_policy=replace(
             default_reduction_policy(3, max_reduction_rounds=0), candidate_domain_max_items=1,
         ),
-        mis_solver_id="local_greedy", mis_execution=_build_mis_execution_options(),
+        mis_solver_id=None, mis_execution=None,
         classical_solve=_build_classical_solve_options(),
     )
     run = run_experiment("portfolio_sr", problem, adapter, config, output_root=tmp_path)
@@ -156,7 +157,7 @@ def published_runs(tmp_path: Path):
     config = _build_resolved_run_config(
         "baseline",
         reduction_policy=default_reduction_policy(4, max_reduction_rounds=0, has_cardinality=True),
-        mis_solver_id="local_greedy", mis_execution=_build_mis_execution_options(),
+        mis_solver_id=None, mis_execution=None,
         classical_solve=_build_classical_solve_options(),
     )
     runs = {}

@@ -10,6 +10,7 @@ from qreduce.artifacts.metadata import redact_metadata, to_primitive
 from qreduce.config import (
     ValidationResult,
     effective_timeout,
+    resolve_mis_sampling,
     validate_resolved_run_config,
 )
 from qreduce.domains import (
@@ -83,6 +84,7 @@ class ReductionRoundResult:
     # Round metrics
     runtime_seconds: float | None = None
     round_reduction_ratio: float | None = None
+    metrics: Mapping[str, object] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "selected_mis_samples", tuple(self.selected_mis_samples))
@@ -91,6 +93,7 @@ class ReductionRoundResult:
             self, "candidate_domain_item_records", tuple(self.candidate_domain_item_records)
         )
         object.__setattr__(self, "retained_item_ids", tuple(self.retained_item_ids))
+        object.__setattr__(self, "metrics", MappingProxyType(dict(self.metrics)))
 
     def to_dict(self) -> dict[str, object]:
         """Return the round result for artifact serialization."""
@@ -191,6 +194,7 @@ def run_pipeline(
     path). The backend writes to _model_export_write_path; the runner is responsible
     for moving the file to the final path after successful completion.
     """
+    config = resolve_mis_sampling(config)
     run_id = config.run_identity.run_id
     max_rounds = config.reduction.max_reduction_rounds
 

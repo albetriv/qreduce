@@ -25,4 +25,14 @@ def summary(run_directory):
         row[f"residual_{kind}"] = after
         row[f"reduction_{kind}"] = 1 - after / before if before and after is not None else None
     row.update(domain)
+    row["mis_sampling"] = artifacts.mis_sampling
     return row
+
+
+def mis_sampling_rows(run_summaries):
+    """Return one row per round with recorded sampling diagnostics."""
+    return [
+        {"run_id": run["run_id"], **row}
+        for run in run_summaries
+        for row in run["mis_sampling"]
+    ]

@@ -1,9 +1,10 @@
 """Validation helpers for immutable resolved run configuration."""
 
 import math
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 
-from qreduce.models import ResolvedRunConfig
+from qreduce.models import MISExecutionOptions, ResolvedRunConfig
 from qreduce.status import TerminalReason
 
 # Default timeout for classical solver invocations when not explicitly configured.
@@ -16,12 +17,44 @@ DEFAULT_END_TO_END_RUNTIME_SECONDS: float = 60.0
 
 LOCAL_CHAIN_EMBEDDING_PROFILES = ("pegasus_p16", "zephyr_z12")
 
+# Defaults for low-level requests when an experiment has not provided a budget.
+DEFAULT_MIS_SHOTS = 1
+DEFAULT_DWAVE_NUM_READS = 1
+DEFAULT_IBM_QPU_SHOTS = 1024
+
+
+def resolve_mis_sampling(config: ResolvedRunConfig) -> ResolvedRunConfig:
+    """Resolve built-in sampling budgets and default the processing cap to final reads."""
+    execution = config.mis_execution
+    if execution is None or config.reduction.max_reduction_rounds == 0:
+        return config
+    params = dict(execution.provider_parameters)
+    match config.mis_solver_id:
+        case "dwave_simulated_annealing":
+            budget = params.setdefault("num_reads", DEFAULT_DWAVE_NUM_READS)
+        case "ibm_cloud_qpu":
+            budget = params.setdefault("shots", DEFAULT_IBM_QPU_SHOTS)
+        case "ibm_local_simulator" | "pasqal_local" | "pasqal_cloud_emulator":
+            budget = params.setdefault("shots", DEFAULT_MIS_SHOTS)
+        case "aws_braket_hybrid":
+            qaoa = params.get("qaoa")
+            budget = qaoa.get("final_shots") if isinstance(qaoa, Mapping) else None
+        case _:
+            budget = next((params[key] for key in ("final_shots", "shots", "num_reads")
+                           if key in params), None)
+    limit = execution.max_distinct_samples
+    if limit is None and type(budget) is int and budget > 0:
+        limit = budget
+    return replace(config, mis_execution=replace(
+        execution, max_distinct_samples=limit, provider_parameters=params,
+    ))
+
 
 def validate_chain_strength(
     value: object,
     *,
     embedding_profile: object,
-    solver_id: str = "dwave_simulated_annealing",
+    solver_id: str | None = "dwave_simulated_annealing",
     reduction_active: bool = True,
 ) -> str | None:
     """Validate an explicit chain strength and its compilation context."""
@@ -128,11 +161,11 @@ def validate_resolved_run_config(config: ResolvedRunConfig) -> ValidationResult:
     reduction = config.reduction
     execution = config.mis_execution
     completion_policies = {"disabled", "greedy_by_weight", "greedy_by_degree", "greedy_weight_degree"}
-    if not isinstance(execution.completion_enabled, bool):
+    if execution is not None and not isinstance(execution.completion_enabled, bool):
         _add_issue(issues, "invalid_boolean", "mis_execution.completion_enabled", "Completion flag must be a boolean.")
-    if not isinstance(execution.completion_policy_id, str) or execution.completion_policy_id not in completion_policies:
+    if execution is not None and (not isinstance(execution.completion_policy_id, str) or execution.completion_policy_id not in completion_policies):
         _add_issue(issues, "unknown_policy", "mis_execution.completion_policy_id", "Unknown completion policy.")
-    elif isinstance(execution.completion_enabled, bool) and execution.completion_enabled == (execution.completion_policy_id == "disabled"):
+    elif execution is not None and isinstance(execution.completion_enabled, bool) and execution.completion_enabled == (execution.completion_policy_id == "disabled"):
         _add_issue(issues, "inconsistent_policy", "mis_execution.completion_policy_id", "Completion flag and policy must agree; enable with a non-disabled policy.")
     classical = config.classical_solve
 
@@ -147,8 +180,18 @@ def validate_resolved_run_config(config: ResolvedRunConfig) -> ValidationResult:
 
     _require_nonempty(issues, "schema_version", config.schema_version)
     _require_nonempty(issues, "run_identity.run_id", config.run_identity.run_id)
-    _require_nonempty(issues, "mis_solver_id", config.mis_solver_id)
-    if execution.requested_device_id is not None and (
+    if type(reduction.max_reduction_rounds) is int and reduction.max_reduction_rounds == 0:
+        if config.mis_solver_id is not None or execution is not None:
+            _add_issue(issues, "mis_requires_reduction", "mis_solver_id",
+                       "mis_solver_id and mis_execution must be absent for a classical-only run.")
+    else:
+        if not isinstance(config.mis_solver_id, str) or not config.mis_solver_id.strip():
+            _add_issue(issues, "missing_mis_solver", "mis_solver_id",
+                       "Active reduction requires an explicit MIS backend (mis_solver_id).")
+        if execution is None:
+            _add_issue(issues, "missing_mis_execution", "mis_execution",
+                       "Active reduction requires MIS execution options.")
+    if execution is not None and execution.requested_device_id is not None and (
         not isinstance(execution.requested_device_id, str) or not execution.requested_device_id.strip()
     ):
         _add_issue(
@@ -323,15 +366,36 @@ def validate_resolved_run_config(config: ResolvedRunConfig) -> ValidationResult:
             "A noncertifying penalty policy must declare its intended behavior.",
         )
 
-    _require_int_at_least(
-        issues,
-        "mis_execution.requested_solution_count",
-        execution.requested_solution_count,
-        1,
+    if execution is not None:
+        _validate_mis_execution(issues, execution)
+
+    _require_finite_nonnegative(
+        issues, "classical_solve.time_limit_seconds", classical.time_limit_seconds
     )
-    _require_int_at_least(
-        issues, "mis_execution.max_distinct_samples", execution.max_distinct_samples, 1
-    )
+    if classical.mip_gap_tolerance is not None:
+        _require_finite_at_least(
+            issues,
+            "classical_solve.mip_gap_tolerance",
+            classical.mip_gap_tolerance,
+            0.0,
+        )
+    if classical.threads is not None:
+        _require_int_at_least(issues, "classical_solve.threads", classical.threads, 1)
+    for field in (
+        "primal_feasibility_tolerance", "integrality_tolerance",
+        "objective_recomputation_absolute_tolerance", "objective_recomputation_relative_tolerance",
+    ):
+        _require_finite_at_least(issues, f"classical_solve.{field}", getattr(classical, field), 0.0)
+    if execution is not None:
+        _validate_mis_compilation(issues, config, execution)
+    return ValidationResult.invalid(*issues) if issues else ValidationResult.valid()
+
+
+def _validate_mis_execution(issues: list[ValidationIssue], execution: MISExecutionOptions) -> None:
+    if execution.max_distinct_samples is not None:
+        _require_int_at_least(
+            issues, "mis_execution.max_distinct_samples", execution.max_distinct_samples, 1
+        )
     _require_int_at_least(
         issues,
         "mis_execution.repair_max_iterations",
@@ -368,43 +432,11 @@ def validate_resolved_run_config(config: ResolvedRunConfig) -> ValidationResult:
         execution.compilation_time_limit_seconds,
     )
 
-    _require_finite_nonnegative(
-        issues, "classical_solve.time_limit_seconds", classical.time_limit_seconds
-    )
-    if classical.mip_gap_tolerance is not None:
-        _require_finite_at_least(
-            issues,
-            "classical_solve.mip_gap_tolerance",
-            classical.mip_gap_tolerance,
-            0.0,
-        )
-    if classical.threads is not None:
-        _require_int_at_least(issues, "classical_solve.threads", classical.threads, 1)
-    _require_finite_at_least(
-        issues,
-        "classical_solve.primal_feasibility_tolerance",
-        classical.primal_feasibility_tolerance,
-        0.0,
-    )
-    _require_finite_at_least(
-        issues,
-        "classical_solve.integrality_tolerance",
-        classical.integrality_tolerance,
-        0.0,
-    )
-    _require_finite_at_least(
-        issues,
-        "classical_solve.objective_recomputation_absolute_tolerance",
-        classical.objective_recomputation_absolute_tolerance,
-        0.0,
-    )
-    _require_finite_at_least(
-        issues,
-        "classical_solve.objective_recomputation_relative_tolerance",
-        classical.objective_recomputation_relative_tolerance,
-        0.0,
-    )
 
+def _validate_mis_compilation(
+    issues: list[ValidationIssue], config: ResolvedRunConfig, execution: MISExecutionOptions,
+) -> None:
+    reduction = config.reduction
     # Embedding profile validation
     # Distinguish between: key absent (OK), key=string (validate), key=None (reject)
     compilation_params = execution.compilation_parameters
@@ -466,8 +498,6 @@ def validate_resolved_run_config(config: ResolvedRunConfig) -> ValidationResult:
         )
         if error:
             _add_issue(issues, "invalid_chain_strength", "mis_execution.compilation_parameters.chain_strength", error)
-
-    return ValidationResult.invalid(*issues) if issues else ValidationResult.valid()
 
 
 def effective_timeout(

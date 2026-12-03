@@ -26,7 +26,7 @@ from qreduce.models import (
 )
 from qreduce.pipeline import run_pipeline
 from qreduce.solving.mwis import MISSolverRegistry
-from qreduce.solving.mwis.local_backend import LocalGreedyMISBackend
+from qreduce.solving.mwis.dwave_simulated_annealing_backend import DWaveSimulatedAnnealingMISBackend
 from qreduce.solving.residual import (
     ClassicalSolveResult,
     ClassicalSolverRegistry,
@@ -51,8 +51,8 @@ def make_config() -> ResolvedRunConfig:
         lambda_edge=2.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
-        mis_solver_id="local_greedy",
-        mis_execution=MISExecutionOptions(1, 17, 1, False, 0, 0.0, 20),
+        mis_solver_id="dwave_simulated_annealing",
+        mis_execution=MISExecutionOptions(17, None, False, 0, 0.0, 20),
         classical_solve=ClassicalSolveOptions(
             classical_solver_id="cplex",
             time_limit_seconds=10.0,
@@ -455,9 +455,11 @@ def test_pipeline_retains_declared_protected_items_before_applying_cap(
     monkeypatch.setattr(
         "qreduce.solving.residual.cplex_backend._import_module", raise_missing_binding
     )
+    config = make_config()
     config = replace(
-        make_config(),
-        reduction=replace(make_config().reduction, candidate_domain_max_items=2),
+        config,
+        reduction=replace(config.reduction, candidate_domain_max_items=2),
+        mis_execution=replace(config.mis_execution, provider_parameters={"num_reads": 20}),
     )
 
     result = run_pipeline(
@@ -483,9 +485,11 @@ def test_pipeline_fails_before_fixing_when_protected_items_exceed_cap(
             del problem
             return ("asset-a", "asset-b")
 
+    config = make_config()
     config = replace(
-        make_config(),
-        reduction=replace(make_config().reduction, candidate_domain_max_items=1),
+        config,
+        reduction=replace(config.reduction, candidate_domain_max_items=1),
+        mis_execution=replace(config.mis_execution, provider_parameters={"num_reads": 20}),
     )
 
     result = run_pipeline(
@@ -522,7 +526,7 @@ def test_pipeline_records_best_effort_protection_excluded_by_cap(
         ) -> ProtectionDeclaration:
             del problem
             return ProtectionDeclaration(
-                incumbent_supported_item_ids=("asset-b",),
+                incumbent_supported_item_ids=("asset-a", "asset-b"),
                 incumbent_protection_mode="best_effort",
             )
 
@@ -540,15 +544,13 @@ def test_pipeline_records_best_effort_protection_excluded_by_cap(
         config,
     )
 
-    asset_b_record = next(
-        record
-        for record in result.round_results[0].candidate_domain_item_records
-        if record.item_id == "asset-b"
-    )
-    assert result.round_results[0].protection_declaration.incumbent_supported_item_ids == ("asset-b",)
+    round_result = result.round_results[0]
+    excluded = [record for record in round_result.candidate_domain_item_records
+                if record.item_id in {"asset-a", "asset-b"} and record.decision == "excluded"]
+    assert round_result.protection_declaration.incumbent_supported_item_ids == ("asset-a", "asset-b")
     assert result.to_dict()["round_results"][0]["protection_declaration"] is not None
-    assert asset_b_record.decision == "excluded"
-    assert asset_b_record.reason == "best_effort_protection_excluded_by_cap"
+    assert len(excluded) == 1
+    assert excluded[0].reason == "best_effort_protection_excluded_by_cap"
 
 
 def test_pipeline_rejects_protected_item_outside_reduction_graph(
@@ -688,7 +690,7 @@ def test_pipeline_supports_explicit_extension_registries(
         "qreduce.solving.residual.cplex_backend._import_module", raise_missing_binding
     )
     mis_registry = MISSolverRegistry(include_builtins=False)
-    mis_registry.register("caller_mis", LocalGreedyMISBackend)
+    mis_registry.register("caller_mis", DWaveSimulatedAnnealingMISBackend)
 
     class CallerClassicalBackend(CplexClassicalBackend):
         solver_id = "caller_classical"
@@ -724,7 +726,7 @@ def test_internal_round_index_reaches_backends_and_fixing_manifest(portfolio_pro
 
     observed = {}
 
-    class RecordingMIS(LocalGreedyMISBackend):
+    class RecordingMIS(DWaveSimulatedAnnealingMISBackend):
         def compile(self, problem, request):
             observed["compile"] = request.round_index
             observed["device"] = request.requested_device_id

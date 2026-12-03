@@ -4,6 +4,7 @@ import logging
 from importlib import import_module
 from time import perf_counter
 
+from qreduce.config import DEFAULT_MIS_SHOTS
 from qreduce.capabilities import RuntimeCapabilities
 from qreduce.solving.mwis.compilation import validate_compilation_request
 from qreduce.solving.mwis.contracts import (
@@ -157,7 +158,6 @@ class IBMLocalSimulatorMISBackend:
             runtime_available=available,
             supported_problem_forms=frozenset({ProblemForm.QUBO}),
             supports_random_seed=True,
-            supports_solution_count=True,
             supports_execution_time_limit=False,
             supports_compilation_time_limit=False,
             supports_async_execution=False,
@@ -233,7 +233,7 @@ class IBMLocalSimulatorMISBackend:
         started = perf_counter()
         reason, message, samples = None, None, ()
         params = dict(request.execution_parameters)
-        shots = params.get("shots", request.requested_solution_count)
+        shots = params.get("shots", DEFAULT_MIS_SHOTS)
         params["shots"] = shots
         params["seed_simulator"] = request.random_seed
         reps = params.setdefault("qaoa_reps", DEFAULT_QAOA_REPS)
@@ -300,6 +300,7 @@ class IBMLocalSimulatorMISBackend:
                 samples = decode_counts(counts, compiled_job, self.backend_id, params)
                 if sum(sample.occurrence_count for sample in samples) != shots:
                     raise ValueError("IBM measurement count differs from the requested shots.")
+                params["effective_shots"] = shots
                 logger.info(
                     "QAOA: Aer completed run_id=%s round=%s measured_shots=%d "
                     "distinct_bitstrings=%d elapsed_seconds=%.3f",

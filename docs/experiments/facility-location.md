@@ -69,7 +69,9 @@ poetry run python -m qreduce.experiments.facility_location.run --help
 | --- | --- |
 | `--rounds` | Intero non negativo, massimo numero di round di riduzione; predefinito `0`, ossia baseline senza riduzione. |
 | `--solver` | Identificativo del solver classico: `scip` (predefinito) o `cplex`. |
-| `--mis-solver` | Solver del grafo di riduzione; predefinito `local_greedy`. Identificativi inclusi: `local_greedy`, `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`, `ibm_local_simulator`. Usato nei round di riduzione. |
+| `--mis-solver` | Obbligatorio con `--rounds` positivo, senza default; omettere per la baseline. Tra gli ID disponibili: `dwave_simulated_annealing` e `ibm_local_simulator`. Vedere sotto per i limiti di Pasqal. |
+| `--mis-num-reads` | Intero positivo, default `1`. Numero di letture per round, solo con riduzione attiva e `dwave_simulated_annealing`. Più letture possono produrre la stessa bitstring. |
+| `--max-distinct-samples` | Intero positivo, solo con riduzione attiva. Limita le bitstring distinte elaborate, non l'output grezzo. Se omesso, usa il budget finale di campionamento. |
 | `--seed` | Intero, predefinito `7`; seed passato alle opzioni MIS e al solver classico. |
 | `--ibm-shots` | Numero intero di shot IBM Aer da `1` a `100000` inclusi; default `100`. Ammesso solo con `ibm_local_simulator`. |
 | `--ibm-seed` | Seed IBM Aer, intero tra `0` e `4294967295`; default il valore di `--seed`. Ammesso solo con `ibm_local_simulator`. |
@@ -84,6 +86,9 @@ poetry run python -m qreduce.experiments.facility_location.run --help
 CLI, API Python e report del benchmark usano esclusivamente
 `max_end_to_end_runtime_seconds` (con prefisso `--` e trattini nella CLI).
 I nomi precedenti non sono supportati; i dati storici non vengono modificati.
+Il benchmark Python confronta una baseline e un run ridotto: nella chiamata
+si indica il backend del run ridotto con `mis_solver="dwave_simulated_annealing"`
+o con un altro ID compatibile. La baseline interna non usa MIS.
 
 ### 4.3 Policy del grafo
 
@@ -116,6 +121,8 @@ La directory radice predefinita è `outputs/facility_location`; `--output-root`
 la sostituisce.
 
 ## 6. Note specifiche
+
+[Esempi locali con riduzione e baseline](README.md#prove-cli-locali).
 
 Il grafo ausiliario rappresenta ridondanza euristica tra sedi, non vincoli di
 incompatibilità del problema. Le sedi indispensabili per conservare capacità

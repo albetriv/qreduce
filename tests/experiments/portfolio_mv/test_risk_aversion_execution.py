@@ -50,7 +50,7 @@ def test_risk_aversion_reaches_every_classical_solve(monkeypatch, tmp_path, reco
         recovery_policy_on_infeasible="retry_with_larger_domain",
     )
     run = execution.run_portfolio_experiment(
-        "recording-risk", output_root=tmp_path, asset_count=12, risk_aversion=2.5,
+        "recording-risk", mis_solver_id="dwave_simulated_annealing", output_root=tmp_path, asset_count=12, risk_aversion=2.5,
         graph_policy=default_graph_policy("correlation_only", correlation_threshold=0.8 if recover else 1.0),
         reduction_policy=policy, classical_solver_id="recording",
     )

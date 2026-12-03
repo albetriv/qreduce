@@ -48,6 +48,7 @@ function entry(id, classical, sharpe) {
       {metric_id: 'selected_count', value: 2}, {metric_id: 'position_count', value: 2}
     );
     reducedResult.round_results = [{round_index: 0, terminal_reason: 'no_valid_mis_candidate',
+      metrics: {effective_mis_reads: 0, received_distinct_sample_count: 1, processed_unique_sample_count: 1, aggregated_candidate_count: 0},
       mis_compilation_result: {compiled_job: {effective_compilation_parameters: {
         _chain_strength: 9.618526483406905, _chain_strength_policy: 'uniform_torque_compensation',
       }}}}];
@@ -87,6 +88,10 @@ function entry(id, classical, sharpe) {
     assert.match(report.textContent, /Identità dell’istanza non verificata/);
     assert.match(report.textContent, /Politica forza delle catene\s*uniform_torque_compensation/);
     assert.match(report.textContent, /Forza effettiva delle catene\s*9\.618526483406905/);
+    assert.match(report.textContent, /Letture MIS effettive\s*0/);
+    assert.match(report.textContent, /Bitstring distinte ricevute\s*1/);
+    assert.match(report.textContent, /Bitstring distinte elaborate\s*1/);
+    assert.match(report.textContent, /Candidati aggregati\s*0/);
     const valuesFor = label => Array.from(report.querySelectorAll('tbody tr'))
       .find(row => row.firstElementChild.textContent === label).textContent;
     assert.match(valuesFor('Cardinalità minima portafoglio'), /Nessun minimo\s*2/);

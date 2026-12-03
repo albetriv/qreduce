@@ -13,7 +13,6 @@ from qreduce.experiments.portfolio_sr.__main__ import (
 )
 from qreduce.experiments.portfolio_sr.execution import (
     _build_classical_solve_options,
-    _build_mis_execution_options,
     _build_resolved_run_config,
     _validate_reduction_cardinality,
 )
@@ -38,7 +37,10 @@ from qreduce.solving.residual import (
 ])
 def test_alias_and_minimum_aware_default(flags):
     parser = _build_parser()
-    args = parser.parse_args(["--run-id", "alignment", "--min-selected-assets", "7", *flags])
+    args = parser.parse_args([
+        "--run-id", "alignment", "--mis-solver-id", "dwave_simulated_annealing",
+        "--min-selected-assets", "7", *flags,
+    ])
     _validate_args(parser, args)
     assert args.max_positions == 7
     policy = _build_reduction_policy(args, 10)
@@ -54,7 +56,7 @@ def test_alias_and_minimum_aware_default(flags):
 def test_cli_rejects_conflicting_cardinality(flags):
     parser = _build_parser()
     with pytest.raises(SystemExit):
-        _validate_args(parser, parser.parse_args(["--run-id", "alignment", *flags]))
+        _validate_args(parser, parser.parse_args(["--run-id", "alignment", "--mis-solver-id", "dwave_simulated_annealing", *flags]))
 
 
 def test_baseline_inactive_candidate_cap_does_not_conflict_with_minimum():
@@ -67,8 +69,8 @@ def test_baseline_inactive_candidate_cap_does_not_conflict_with_minimum():
     policy = _build_reduction_policy(args, 10)
     _validate_reduction_cardinality(policy, args.min_selected_assets)
     config = _build_resolved_run_config(
-        "alignment", reduction_policy=policy, mis_solver_id="local_greedy",
-        mis_execution=_build_mis_execution_options(), classical_solve=_build_classical_solve_options(),
+        "alignment", reduction_policy=policy, mis_solver_id=None,
+        mis_execution=None, classical_solve=_build_classical_solve_options(),
     )
     assert validate_resolved_run_config(config).is_valid
     assert policy.candidate_domain_max_items == 2
@@ -76,7 +78,7 @@ def test_baseline_inactive_candidate_cap_does_not_conflict_with_minimum():
 
 def test_default_policy_enables_binary_target_without_cardinality():
     parser = _build_parser()
-    args = parser.parse_args(["--run-id", "alignment"])
+    args = parser.parse_args(["--run-id", "alignment", "--mis-solver-id", "dwave_simulated_annealing"])
     _validate_args(parser, args)
     assert _build_reduction_policy(args, 10).target_binary_variables == 3
 

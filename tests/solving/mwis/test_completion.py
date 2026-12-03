@@ -277,7 +277,6 @@ class TestCompletionInPipeline:
 
         # Create a minimal resolved config with completion enabled
         mis_options = MISExecutionOptions(
-            requested_solution_count=10,
             random_seed=None,
             max_distinct_samples=10,
             repair_enabled=True,
@@ -314,7 +313,7 @@ class TestCompletionInPipeline:
         config = ResolvedRunConfig(
             schema_version="1.0",
             run_identity=RunIdentity(run_id="test"),
-            mis_solver_id="local_greedy",
+            mis_solver_id="test_mis",
             reduction=reduction_policy,
             mis_execution=mis_options,
             classical_solve=classical_options,
@@ -333,7 +332,6 @@ class TestCompletionInPipeline:
         from qreduce.models import MISExecutionOptions
 
         options = MISExecutionOptions(
-            requested_solution_count=10,
             random_seed=None,
             max_distinct_samples=10,
             repair_enabled=True,

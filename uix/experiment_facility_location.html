@@ -242,10 +242,17 @@
                   <option value="cplex">cplex</option>
                 </select>
               </div>
-              <!-- PARAM_DESC: Backend per risolvere il problema MWIS (Maximum Weight Independent Set). local_greedy: algoritmo greedy locale, veloce ma approssimato. dwave_simulated_annealing: simulated annealing D-Wave, più lento ma potenzialmente migliore. Usato solo con riduzione (rounds > 0). -->
+              <!-- PARAM_DESC: Backend MWIS. La scelta è obbligatoria solo con riduzione attiva. -->
               <div class="field">
                 <label for="misSolver">Backend MIS <span class="param">--mis-solver</span></label>
                 <select id="misSolver" data-mis-family="facility_location"></select>
+                <p class="error" role="status"></p>
+              </div>
+              <!-- PARAM_DESC: Limita le bitstring distinte elaborate per round, non le letture del backend né i campioni grezzi salvati. Se vuoto, usa il budget finale di campionamento, se dichiarato. -->
+              <div class="field">
+                <label for="maxDistinctSamples">Limite bitstring elaborate <span class="param">--max-distinct-samples</span></label>
+                <input id="maxDistinctSamples" type="number" min="1" step="1" placeholder="Automatico" data-favorite-default="">
+                <p class="error" role="status"></p>
               </div>
             </div>
 
@@ -253,15 +260,16 @@
             <div class="card" id="misParamsCard" style="margin-top:20px">
               <h3>Parametri backend MIS</h3>
 
-              <!-- D-Wave info (no configurable parameters in facility_location) -->
               <div id="dwaveParams" style="display: none;">
-                <p class="muted" style="font-size: 0.8rem;">
-                  <code>dwave_simulated_annealing</code>: campionamento classico locale via Ocean SDK.
-                  Parametri avanzati (num_reads, num_sweeps, embedding) non disponibili in questo configuratore.
-                </p>
+                <p>Campionamento classico locale via Ocean SDK.</p>
+                <!-- PARAM_DESC: Numero di letture D-Wave per round; intero positivo, default 1. Non è il numero di bitstring distinte. -->
+                <div class="field">
+                  <label for="numReads">Letture <span class="param">--mis-num-reads</span></label>
+                  <input id="numReads" data-favorite-default="" type="number" min="1" step="1" placeholder="1">
+                  <p class="error" role="status"></p>
+                </div>
               </div>
 
-              <!-- Greedy has no configurable parameters -->
               <div id="ibmParams" hidden>
                 <p>Parametri per il simulatore IBM Aer locale.</p>
                 <!-- PARAM_DESC: Numero di misure per il simulatore IBM Aer. Intero da 1 a 100000; default 100. Disponibile solo con riduzione attiva. -->
@@ -276,11 +284,6 @@
                   <input id="ibmSeed" data-favorite-default="" type="number" min="0" max="4294967295" step="1" placeholder="7">
                   <div class="error" role="status"></div>
                 </div>
-              </div>
-              <div id="greedyParams" style="display: none;">
-                <p class="muted" style="font-size: 0.8rem;">
-                  <code>local_greedy</code> non ha parametri configurabili.
-                </p>
               </div>
             </div>
 

@@ -119,7 +119,7 @@ def flow(tmp_path, monkeypatch):
     assert compilation.completion_status == MISCompletionStatus.COMPLETED
     job = compilation.compiled_job
     request = MISBackendRequest(
-        job.run_id, 0, job.compiled_job_id, graph.node_ids, None, 1, 60,
+        job.run_id, 0, job.compiled_job_id, graph.node_ids, None, 60,
         {"shots": 4, "qaoa_reps": 2, "qaoa_maxiter": 3},
     )
     return SimpleNamespace(

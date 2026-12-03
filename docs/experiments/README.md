@@ -21,6 +21,35 @@ universale da modelli MIP generici. Gli esperimenti restano nel repository e
 sono esclusi dal wheel. I benchmark del solo core MWIS sono distinti dagli
 esperimenti end-to-end.
 
+## Prove CLI locali
+
+Con il gruppo Poetry `experiments` installato, i seguenti comandi
+confrontano un round D-Wave locale e una baseline SCIP per ciascuna famiglia.
+Gli artefatti rimangono separati in `.cline-tmp/`.
+
+```bash
+poetry run python -m qreduce.experiments.portfolio_mv --run-id mv-local \
+  --asset-count 8 --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing \
+  --mis-num-reads 32 --max-distinct-samples 8 --output-root .cline-tmp/docs-mv
+poetry run python -m qreduce.experiments.portfolio_mv --run-id mv-classic \
+  --asset-count 8 --max-reduction-rounds 0 --output-root .cline-tmp/docs-mv
+
+poetry run python -m qreduce.experiments.portfolio_sr --run-id sr-local \
+  --asset-count 8 --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing \
+  --mis-num-reads 32 --max-distinct-samples 8 --output-root .cline-tmp/docs-sr
+poetry run python -m qreduce.experiments.portfolio_sr --run-id sr-classic \
+  --asset-count 8 --max-reduction-rounds 0 --output-root .cline-tmp/docs-sr
+
+mkdir -p .cline-tmp
+PERCORSO_ISTANZA=.cline-tmp/docs-facility-instance.txt
+printf '%s\n' '3 1 5 0 5 0 5 0 3 0 0 0' > "$PERCORSO_ISTANZA"
+poetry run python -m qreduce.experiments.facility_location.run "$PERCORSO_ISTANZA" \
+  --run-id facility-local --rounds 1 --mis-solver dwave_simulated_annealing \
+  --mis-num-reads 32 --max-distinct-samples 8 --output-root .cline-tmp/docs-facility
+poetry run python -m qreduce.experiments.facility_location.run "$PERCORSO_ISTANZA" \
+  --run-id facility-classic --rounds 0 --output-root .cline-tmp/docs-facility
+```
+
 ## IBM Aer negli esperimenti
 
 `facility_location`, `portfolio_mv` e `portfolio_sr` espongono il solver MIS
@@ -30,6 +59,14 @@ COBYLA, limitata a grafi da 1 a 20 variabili, senza garanzia di ottimalità.
 Non supporta deadline di compilazione o esecuzione: un limite MIS positivo
 è incompatibile e un limite temporale globale non interrompe il simulatore. La baseline
 senza round non usa il solver MIS.
+
+Con riduzione attiva la scelta del backend MIS è obbligatoria: usare
+`--mis-solver-id` per i portfolio o `--mis-solver` per Facility Location;
+il sottocomando MV `braket` seleziona già il backend. Per una baseline con
+zero round omettere l'opzione. Con `--max-distinct-samples` si può impostare
+un limite positivo alle bitstring distinte elaborate, senza cambiare il
+budget di campionamento né troncare gli esiti grezzi. Il default è il
+budget finale risolto, se dichiarato.
 
 In Aer, `--ibm-shots` accetta interi da 1 a 100000 inclusi (default 100).
 L'opzione `--ibm-seed` (intero tra 0 e 4294967295) è riservata ad Aer. Il seed
@@ -72,6 +109,9 @@ separato usa gli stessi shot, al miglior punto effettivamente valutato:
 jobs_per_round <= maxiter + 1
 total_shots_per_round <= shots * (maxiter + 1)
 ```
+
+Solo il campionamento finale fornisce le bitstring MIS con le occorrenze;
+gli shot di ottimizzazione non entrano in questi conteggi.
 
 Il journal riserva il round una sola volta e registra gli invii con identità
 `<round>/qaoa/eval:N` e `<round>/qaoa/final`: nessun riavvio automatico o

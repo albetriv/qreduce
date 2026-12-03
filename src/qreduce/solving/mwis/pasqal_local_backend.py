@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from importlib.metadata import version
 from time import perf_counter
 
+from qreduce.config import DEFAULT_MIS_SHOTS
 from qreduce.capabilities import RuntimeCapabilities
 from qreduce.solving.mwis.audit import WeightEncodingMode
 from qreduce.solving.mwis.compilation import validate_compilation_request
@@ -58,7 +59,6 @@ class PasqalLocalMISBackend:
             runtime_available=available,
             supported_problem_forms=frozenset({ProblemForm.MIS_GRAPH}),
             supports_random_seed=False,
-            supports_solution_count=True,
             supports_execution_time_limit=False,
             supports_compilation_time_limit=False,
             supports_async_execution=False,
@@ -276,10 +276,17 @@ class PasqalLocalMISBackend:
         start = perf_counter()
         caps = self.capabilities()
         shots = request.execution_parameters.get(
-            "shots", request.requested_solution_count
+            "shots", DEFAULT_MIS_SHOTS
         )
 
         def result(samples, reason=None, message=None):
+            effective_parameters = request.execution_parameters
+            if reason is None:
+                effective_parameters = (
+                    {"requested_shots": shots, "effective_shots": 0, "deterministic_result_count": 1}
+                    if compiled_job.provider_payload_type == "pasqal.presolve"
+                    else {"shots": shots, "effective_shots": shots}
+                )
             return MISBackendResult(
                 samples=tuple(samples),
                 requested_provider_id=compiled_job.requested_provider_id,
@@ -290,9 +297,7 @@ class PasqalLocalMISBackend:
                 execution_mode=ExecutionMode.LOCAL,
                 capabilities_snapshot=caps,
                 runtime_seconds=perf_counter() - start,
-                effective_execution_parameters=({"requested_shots": shots, "effective_shots": 0, "deterministic_result_count": 1} if compiled_job.provider_payload_type == "pasqal.presolve" else {"shots": shots})
-                if reason is None
-                else request.execution_parameters,
+                effective_execution_parameters=effective_parameters,
                 completion_status=MISCompletionStatus.FAILED
                 if reason
                 else MISCompletionStatus.COMPLETED,

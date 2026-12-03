@@ -49,8 +49,8 @@ def _config(run_id: str) -> ResolvedRunConfig:
         lambda_edge=2.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
-        mis_solver_id="local_greedy",
-        mis_execution=MISExecutionOptions(1, 17, 1, False, 0, 0.0, 20),
+        mis_solver_id="dwave_simulated_annealing",
+        mis_execution=MISExecutionOptions(17, None, False, 0, 0.0, 20),
         classical_solve=ClassicalSolveOptions(
             "cplex",
             10.0,
@@ -709,6 +709,7 @@ def test_baseline_export_publishes_logical_path(tmp_path):
 
     config = _config("baseline-export")
     config = replace(config, reduction=replace(config.reduction, max_reduction_rounds=0),
+                     mis_solver_id=None, mis_execution=None,
                      classical_solve=replace(config.classical_solve, model_export_enabled=True))
 
     class ExportingSolver:
@@ -741,6 +742,7 @@ def test_classical_only_baseline_persists_correct_artifacts(tmp_path):
     adapter = MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.5, edge_mode="correlation_only"))
     config = replace(
         _config("classical-only-test"),
+        mis_solver_id=None, mis_execution=None,
         reduction=ReductionPolicy(
             max_reduction_rounds=0,  # Classical-only baseline
             candidate_domain_min_items=1,
@@ -851,7 +853,7 @@ def test_runner_favorite_publication_and_integrity(tmp_path):
         "portfolio-reference", _problem(),
         MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")),
         _config("favorite-run"), output_root=tmp_path,
-        command_line="/opt/venv/bin/python3.12 -m qreduce.experiments.portfolio_mv --run-id favorite-run",
+        command_line="/opt/venv/bin/python3.12 -m qreduce.experiments.portfolio_mv --run-id favorite-run --mis-solver-id dwave_simulated_annealing",
     )
     path = run.run_directory / "ui_favorite.json"
     assert path.is_file()

@@ -13,9 +13,6 @@ var QReduceCommon = (function () {
 
   // Only backends accepted by each experiment's CLI belong in this catalog.
   const misBackendCatalog = [
-    { label: "QReduce", options: [
-      { value: "local_greedy", label: "Greedy locale (predefinito)", families: ["portfolio_mv", "portfolio_sr", "facility_location"] }
-    ] },
     { label: "D-Wave", options: [
       { value: "dwave_simulated_annealing", label: "Simulated annealing locale", families: ["portfolio_mv", "portfolio_sr", "facility_location"] }
     ] },
@@ -36,6 +33,10 @@ var QReduceCommon = (function () {
     document.querySelectorAll("select[data-mis-family]").forEach(function (select) {
       const family = select.getAttribute("data-mis-family");
       select.replaceChildren();
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Seleziona un backend MIS";
+      select.appendChild(placeholder);
       misBackendCatalog.forEach(function (group) {
         const options = group.options.filter(function (option) { return option.families.includes(family); });
         if (!options.length) return;
@@ -53,6 +54,29 @@ var QReduceCommon = (function () {
   }
 
   initMisBackendCatalog();
+
+  function validateMisReduction(active, reportError) {
+    if (!active) return true;
+    const solver = $("misSolver");
+    const backendValid = misBackendCatalog.some(function (group) {
+      return group.options.some(function (option) {
+        return option.value === solver.value && option.families.includes(solver.dataset.misFamily);
+      });
+    });
+    const field = $("maxDistinctSamples");
+    const limit = Number(field.value);
+    const limitValid = !field.validity.badInput && (field.value === "" || (Number.isSafeInteger(limit) && limit >= 1));
+    if (reportError) {
+      if (!backendValid) reportError("misSolver", "Seleziona un backend MIS per attivare la riduzione.");
+      if (!limitValid) reportError("maxDistinctSamples", "Inserisci un intero positivo.");
+    }
+    return backendValid && limitValid;
+  }
+
+  function appendMaxDistinctSamples(args) {
+    const limit = $("maxDistinctSamples").value;
+    if (limit !== "") args.push({ flag: "--max-distinct-samples", value: Number(limit) });
+  }
 
   /**
    * Get element by ID.
@@ -1225,6 +1249,8 @@ var QReduceCommon = (function () {
     quote: quote,
     setError: setError,
     clearErrors: clearErrors,
+    validateMisReduction: validateMisReduction,
+    appendMaxDistinctSamples: appendMaxDistinctSamples,
     updateIbmControls: updateIbmControls,
     validateIbmOptions: validateIbmOptions,
     appendIbmOptions: appendIbmOptions,

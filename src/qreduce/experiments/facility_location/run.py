@@ -13,6 +13,7 @@ from qreduce.config import (
 )
 from qreduce.experiments._cli_logging import log_run_command
 from qreduce.experiments.ibm_options import validate_ibm_options
+from qreduce.experiments.mis_options import validate_mis_selection
 from qreduce.experiments.runner import run_experiment
 from qreduce.logging_config import (
     LoggingConfigError,
@@ -34,6 +35,15 @@ from .datasets import identify_reference, parse_or_library
 from .graph_policy import FacilityLocationGraphPolicy
 
 
+def _validate_dwave_reads(rounds, mis_solver, mis_num_reads):
+    if mis_num_reads is None:
+        return
+    if rounds <= 0 or mis_solver != "dwave_simulated_annealing":
+        raise ValueError("--mis-num-reads requires active reduction with --mis-solver dwave_simulated_annealing.")
+    if type(mis_num_reads) is not int or mis_num_reads < 1:
+        raise ValueError("--mis-num-reads must be a positive integer.")
+
+
 def run(
     instance,
     run_id,
@@ -41,7 +51,9 @@ def run(
     output_root="outputs/facility_location",
     rounds=0,
     solver="scip",
-    mis_solver="local_greedy",
+    mis_solver=None,
+    max_distinct_samples=None,
+    mis_num_reads=None,
     seed=7,
     ibm_shots=None,
     ibm_seed=None,
@@ -63,7 +75,9 @@ def run(
         output_root: Root directory for experiment artifacts.
         rounds: Maximum reduction rounds (0=baseline).
         solver: Classical solver ID ('scip' or 'cplex').
-        mis_solver: MIS solver ID.
+        mis_solver: Explicit MIS solver ID when reduction is active.
+        max_distinct_samples: Optional positive limit on distinct samples processed.
+        mis_num_reads: Optional positive D-Wave read count (default: 1).
         seed: Random seed.
         max_end_to_end_runtime_seconds: Pipeline time limit in seconds. 0 means no global limit.
             If None, uses the default of 60 seconds.
@@ -80,10 +94,16 @@ def run(
     Returns:
         ExperimentRun with the run directory and result.
     """
+    validate_mis_selection(rounds, mis_solver, max_distinct_samples)
+    _validate_dwave_reads(rounds, mis_solver, mis_num_reads)
     validate_ibm_options(mis_solver, ibm_shots, ibm_seed)
     if mis_solver == "ibm_local_simulator":
         validate_ibm_options(mis_solver, None, ibm_seed if ibm_seed is not None else seed)
-    shots = 100 if ibm_shots is None else ibm_shots
+    provider_parameters = {}
+    if mis_solver == "ibm_local_simulator":
+        provider_parameters["shots"] = 100 if ibm_shots is None else ibm_shots
+    if mis_num_reads is not None:
+        provider_parameters["num_reads"] = mis_num_reads
     started = perf_counter()
     data = Path(instance).read_bytes()
     problem = parse_or_library(data.decode("ascii"))
@@ -111,13 +131,16 @@ def run(
         lambda_edge=2.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
-        mis_solver_id=mis_solver,
+        mis_solver_id=mis_solver if rounds else None,
         mis_execution=MISExecutionOptions(
-            1, ibm_seed if mis_solver == "ibm_local_simulator" and ibm_seed is not None else seed,
-            shots if mis_solver == "ibm_local_simulator" else 1,
-            False, 0, 0.0, 20,
-            provider_parameters={"shots": shots} if mis_solver == "ibm_local_simulator" else {},
-        ),
+            random_seed=ibm_seed if mis_solver == "ibm_local_simulator" and ibm_seed is not None else seed,
+            max_distinct_samples=max_distinct_samples,
+            repair_enabled=False,
+            repair_max_iterations=0,
+            minimum_candidate_jaccard_distance=0.0,
+            exact_solver_max_variables=20,
+            provider_parameters=provider_parameters,
+        ) if rounds else None,
         classical_solve=ClassicalSolveOptions(
             classical_solver_id=solver,
             time_limit_seconds=resolved_time_limit,
@@ -163,7 +186,9 @@ def main():
                         help="Path to YAML logging configuration file.")
     parser.add_argument("--rounds", type=int, default=0)
     parser.add_argument("--solver", default="scip")
-    parser.add_argument("--mis-solver", default="local_greedy")
+    parser.add_argument("--mis-solver", help="MIS solver ID (required when reduction is active).")
+    parser.add_argument("--max-distinct-samples", type=int, help="Positive MIS processing limit (defaults to the final sampling budget).")
+    parser.add_argument("--mis-num-reads", type=int, help="D-Wave reads with active reduction (default: 1).")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--ibm-shots", type=int, help="IBM Aer shots (default: 100).")
     parser.add_argument("--ibm-seed", type=int, help="IBM Aer simulator seed (default: --seed).")
@@ -192,6 +217,8 @@ def main():
     parser.add_argument("--capacity-difference", type=float, default=0.25)
     args = parser.parse_args()
     try:
+        validate_mis_selection(args.rounds, args.mis_solver, args.max_distinct_samples)
+        _validate_dwave_reads(args.rounds, args.mis_solver, args.mis_num_reads)
         validate_ibm_options(args.mis_solver, args.ibm_shots, args.ibm_seed)
         if args.mis_solver == "ibm_local_simulator":
             validate_ibm_options(
@@ -246,6 +273,8 @@ def main():
         rounds=args.rounds,
         solver=args.solver,
         mis_solver=args.mis_solver,
+        max_distinct_samples=args.max_distinct_samples,
+        mis_num_reads=args.mis_num_reads,
         seed=args.seed,
         ibm_shots=args.ibm_shots,
         ibm_seed=args.ibm_seed,

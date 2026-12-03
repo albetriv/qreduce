@@ -61,6 +61,20 @@ class ExperimentRunArtifacts:
         return self.reduction_round_count > 0
 
     @property
+    def mis_sampling(self) -> tuple[dict[str, object], ...]:
+        """Recorded MIS sampling counts by round, without inferring legacy values."""
+        keys = (
+            "effective_mis_reads", "received_distinct_sample_count",
+            "processed_unique_sample_count", "aggregated_candidate_count",
+        )
+        rows = []
+        for result in self.round_results:
+            metrics = result.get("metrics")
+            if isinstance(metrics, Mapping) and any(key in metrics for key in keys):
+                rows.append({"round_index": result.get("round_index"), **{key: metrics.get(key) for key in keys}})
+        return tuple(rows)
+
+    @property
     def is_classical_only(self) -> bool:
         """Whether the resolved configuration requested the classical baseline."""
         reduction = self.config.get("reduction")

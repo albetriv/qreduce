@@ -1,4 +1,5 @@
 import json
+import sys
 
 import pytest
 
@@ -9,7 +10,8 @@ from qreduce.notebooks.portfolio_mv_stability import plot_axis, plot_stability
 
 
 def _publish(root, run_id, threshold, *, objective=-1.0, residual=4, status="success",
-             feasible=True, risk=2.5, cap=125, continuous=True, seed=42, data=1, retained=None):
+             feasible=True, risk=2.5, cap=125, continuous=True, seed=42, data=1, retained=None,
+             config=None):
     baseline = run_id.endswith("_classic")
     counts = {"binary_free": 10, "integer_free": 0, "continuous_free": 10}
     residual_counts = {"binary_free": residual, "integer_free": 0, "continuous_free": residual}
@@ -17,7 +19,7 @@ def _publish(root, run_id, threshold, *, objective=-1.0, residual=4, status="suc
         del residual_counts["continuous_free"]
     files = {
         "problem.json": {"risk_aversion": risk, "expected_returns": [data]},
-        "config_used.json": {
+        "config_used.json": config if config is not None else {
             "run_identity": {"run_id": run_id},
             "reduction": {"max_reduction_rounds": 0 if baseline else 1, "candidate_domain_max_items": cap},
         },
@@ -46,6 +48,38 @@ def _publish(root, run_id, threshold, *, objective=-1.0, residual=4, status="suc
     directory.mkdir(exist_ok=True)
     for name, contents in files.items():
         (directory / name).write_text(json.dumps(contents), encoding="utf-8")
+
+
+def test_runner_rejects_incompatible_anchor_without_writing(tmp_path, monkeypatch, capsys):
+    from qreduce.experiments.portfolio_mv.__main__ import (
+        _build_parser,
+        _portfolio_run_kwargs,
+    )
+    from qreduce.experiments.portfolio_mv.inputs import build_synthetic_portfolio_inputs
+
+    args = _build_parser().parse_args(["--run-id", stability.CENTER_ID, *stability._point_args(0.88, None)])
+    assert (args.mis_num_reads, args.mis_num_sweeps) == (1000, 1000)
+    kwargs = _portfolio_run_kwargs(args)
+    kwargs.pop("model_export_enabled")
+    kwargs.pop("model_export_path")
+    config = build_synthetic_portfolio_inputs(stability.CENTER_ID, **kwargs).config.to_dict()
+    _publish(tmp_path, stability.CENTER_ID, 0.88, config=config)
+    stability._check_configs_before_write(tmp_path, {
+        stability.CENTER_ID: (0.88, None), stability.BASELINE_ID: (None, None),
+    })
+    config["mis_execution"]["provider_parameters"]["num_reads"] = 1
+    _publish(tmp_path, stability.CENTER_ID, 0.88, config=config)
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    monkeypatch.setattr(sys, "argv", ["stability", "--output-root", str(tmp_path), "--axis", "corr"])
+    monkeypatch.setattr(stability.subprocess, "run", lambda *a, **kw: pytest.fail("must not launch a run"))
+
+    with pytest.raises(SystemExit) as exc:
+        stability.main()
+    assert exc.value.code == 2
+    error = capsys.readouterr().err
+    assert stability.CENTER_ID in error and "mis_execution" in error and "separate --output-root" in error
+    assert list(tmp_path.iterdir()) == [tmp_path / stability.CENTER_ID]
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
 
 
 def test_sweep_uses_postcheck_counts_and_an_empirical_reference(tmp_path):

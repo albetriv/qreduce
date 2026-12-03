@@ -8,12 +8,16 @@ scale direttamente confrontabili. Per MV 500, il notebook dedicato aggiunge
 uno sweep del tetto del residuo e un'appendice sui seed. Lo sweep SR resta
 esplorativo e non è esteso a un secondo asse.
 
-## Configurazioni e criteri
+## Configurazioni storiche e criteri
+
+Le tabelle riportano gli artefatti già pubblicati. I due centri MV usavano
+un backend storico non più disponibile; i valori non sono misure di nuovi
+run D-Wave e non attestano la conformità al contratto MIS corrente.
 
 | Caso | Istanza e vincoli | Configurazione ridotta al centro | Soglie |
 | --- | --- | --- | --- |
-| MV 500 | 5000 osservazioni sintetiche, seed 42, avversione al rischio 1, pesi condizionati 0.05–0.25, cardinalità 15–30 | `local_greedy`, `correlation_only`, cap 500 asset | 0.88, 0.89, **0.90**, 0.91, 0.92 |
-| MV 250 | 2500 osservazioni sintetiche, seed 42, avversione al rischio 2.5, pesi condizionati 0.02–0.20, cardinalità 10–20 | `local_greedy`, `near_duplicate`, tolleranze relative 0.30 per rendimento e varianza, cap 125 | 0.84, 0.86, **0.88**, 0.90, 0.92 |
+| MV 500 | 5000 osservazioni sintetiche, seed 42, avversione al rischio 1, pesi condizionati 0.05–0.25, cardinalità 15–30 | `correlation_only`, cap 500 asset | 0.88, 0.89, **0.90**, 0.91, 0.92 |
+| MV 250 | 2500 osservazioni sintetiche, seed 42, avversione al rischio 2.5, pesi condizionati 0.02–0.20, cardinalità 10–20 | `near_duplicate`, tolleranze relative 0.30 per rendimento e varianza, cap 125 | 0.84, 0.86, **0.88**, 0.90, 0.92 |
 | SR 250 (esplorativo) | `data/yahoo/SP500.csv`, 250 asset selezionati casualmente (seed 42), pesi condizionati 0.01–0.20, cardinalità 11–25, quote settoriali 0.02–0.25, rendimenti log annualizzati a 252, tasso privo di rischio 0 | `dwave_simulated_annealing` locale, 1000 letture e 1000 sweep, `near_duplicate`, tolleranze 0.70 per rendimento e 0.30 per varianza, cap 250 | 0.51, 0.52, **0.53**, 0.54, 0.55 |
 
 I casi usano SCIP (seed configurato 7, un thread), un round di riduzione e
@@ -62,23 +66,21 @@ Non sono quindi disponibili due configurazioni SR favorevoli per questo piano.
 ## Riproduzione e visualizzazione
 
 Dalla radice del repository, con i gruppi Poetry `experiments` e `notebooks`,
-usare i seguenti comandi (la prima coppia di artifact è un input, non viene
-sovrascritta):
+usare il runner di correlazione su una radice separata. Il centro e la
+baseline sono input, non vengono sovrascritti:
 
 ```bash
-poetry run python -m qreduce.experiments.portfolio_stability mv500
-poetry run python -m qreduce.experiments.portfolio_stability mv250
-poetry run python -m qreduce.experiments.portfolio_stability sr250
+poetry run python -m qreduce.experiments.portfolio_stability sr250 --outputs RADICE_SWEEP
 ```
 
 Servono le coppie `ptf_500_{classic,reduce}` e `ptf_250_{classic,reduce}`
-nella famiglia corrispondente; con `--outputs` è possibile puntare a un'altra
-radice contenente queste coppie. Il comando usa il `command_line.txt` del
-centro, cambiando soltanto soglia, ID e root di pubblicazione. Conserva gli
-artifact pubblicati e verifica che problema, provenienza e impostazioni
-rispettino lo sweep. I nuovi punti sono in `outputs/portfolio_mv/stability_500/`
-e `outputs/portfolio_sr/stability_250/`; per MV 250 si riusano i run
-`004_ptf_250_corr_*` nella radice di famiglia. Il watchdog esterno predefinito
+per il caso corrispondente. Il comando usa il `command_line.txt` del centro,
+cambiando soltanto soglia, ID e root di pubblicazione. Per calcolare punti
+mancanti dei casi `mv500` e `mv250`, il centro deve essere già stato prodotto
+con un backend disponibile esplicito; il runner non sostituisce il backend
+registrato negli artefatti storici. Conserva gli artifact pubblicati e
+verifica che problema, provenienza e impostazioni rispettino lo sweep.
+Il watchdog esterno predefinito
 è 150 secondi per nuovo punto (`--timeout`); non modifica i limiti impostati
 nel solver. MV 250 riusa run con limite di pipeline di 120 secondi e limite
 SCIP di 60 secondi nei ridotti. Non servono servizi cloud o QPU.
@@ -94,9 +96,17 @@ del notebook o un sottoinsieme con `--axis` ripetibile:
 
 ```bash
 poetry run python -m qreduce.experiments.portfolio_mv.stability \
-  --axis corr --axis cap --axis return --axis variance --axis seed
-poetry run python -m qreduce.experiments.portfolio_mv.stability --axis cap --axis variance
+  --output-root .cline-tmp/mv250-stability --axis corr --axis cap --axis return --axis variance --axis seed
+poetry run python -m qreduce.experiments.portfolio_mv.stability \
+  --output-root .cline-tmp/mv250-stability --axis cap --axis variance
 ```
+
+Per i nuovi comandi costruiti da questo runner, il percorso ridotto usa
+esplicitamente `dwave_simulated_annealing` con 1.000 letture e 1.000 sweep;
+quello classico non usa MIS. Prima di scrivere punti mancanti, il runner
+confronta le configurazioni esistenti con quelle del preset corrente. Se
+sono incompatibili, usare una radice separata con `--output-root`: il runner
+non aggiorna gli artefatti storici, che restano consultabili dal notebook.
 
 ### Notebook MV da 500 asset
 
@@ -121,7 +131,8 @@ poetry run python -m qreduce.experiments.portfolio_mv.stability_500
 poetry run python -m qreduce.experiments.portfolio_mv.stability_500 --axis cap --axis seed
 ```
 
-Il runner riusa gli artifact pubblicati e registra i tentativi senza
+Il runner rilegge i comandi degli artifact pubblicati; non rimpiazza un
+backend storico quando deve lanciare un punto mancante. Registra i tentativi senza
 risultato. Il limite esterno è di 150 s per la correlazione e di 240 s per
 gli altri assi, modificabile con `--timeout`. Per i nuovi punti di tetto e
 seed SCIP ha un limite interno di 90 s, così da poter pubblicare un

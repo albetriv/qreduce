@@ -5,6 +5,8 @@ import shlex
 import pytest
 from test_uix_solver_context import run_steps
 
+from qreduce.experiments.portfolio_mv.__main__ import _build_parser, _validate_args
+
 SV1 = "arn:aws:braket:::device/quantum-simulator/amazon/sv1"
 IONQ = "arn:aws:braket:us-east-1::device/qpu/ionq/Forte-Enterprise-1"
 CUSTOM = "arn:aws:braket:us-west-2::device/qpu/example/chip"
@@ -28,7 +30,7 @@ def test_braket_presets_and_transient_budget_consent():
         }},
         {"set": {"braketDevice": "sv1", "runId": "portfolio_new", "assetCount": "20",
                  "maxRounds": "3", "classicalSolver": "scip", "riskAversion": "0.25",
-                 "maxItems": "12", "braketRegion": "us-west-2",
+                 "maxItems": "12", "maxDistinctSamples": "8", "braketRegion": "us-west-2",
                  "braketProfile": "my profile"},
          "verify": {"copyCommand": {"disabled": False}, "summaryAssets": {"includes": "20"},
                     "summaryReduction": {"includes": "3 round"}, "summaryClassical": {"includes": "scip"},
@@ -54,7 +56,7 @@ def test_braket_presets_and_transient_budget_consent():
          "verify": {"braketParams": {"visible": False, "disabled": True}, "braketBudgetConfirmed": False,
                     "cliPreview": {"excludes": ["braket", "--mis-solver-id"]}}},
         {"set": {"maxRounds": "1"}, "verify": {"cliPreview": {"includes": "braket preflight"}}},
-        {"set": {"braketBudgetConfirmed": True, "misSolver": "local_greedy"},
+        {"set": {"braketBudgetConfirmed": True, "misSolver": "ibm_local_simulator"},
          "verify": {"braketParams": {"visible": False}, "braketBudgetConfirmed": False}},
         {"set": {"misSolver": BACKEND, "assetCount": "1"},
          "verify": {"copyCommand": {"disabled": True}, "braketBudgetConfirmed": {"disabled": True}}},
@@ -78,9 +80,16 @@ def test_braket_presets_and_transient_budget_consent():
         assert dict(zip(tokens[7::2], tokens[8::2], strict=True)) == {
             "--run-id": "portfolio_new", "--asset-count": "20", "--risk-aversion": "0.25",
             "--candidate-domain-max-items": "12",
-            "--max-reduction-rounds": "3", "--mis-solver-id": BACKEND,
+            "--max-reduction-rounds": "3", "--max-distinct-samples": "8",
             "--device-arn": arn, "--region": region,
             "--profile": "my profile", "--reps": "1",
             "--max-evaluations": "12", "--evaluation-shots": "128", "--final-shots": final,
             "--local-wait-seconds": "180", "--remote-runtime-seconds": "600",
         }
+        # Exercise the real portfolio parser without invoking Braket preflight or submission.
+        parser = _build_parser(braket=True)
+        options, dedicated = parser.parse_known_args(tokens[7:])
+        _validate_args(parser, options)
+        assert options.mis_solver_id == BACKEND
+        assert options.max_distinct_samples == 8
+        assert "--device-arn" in dedicated

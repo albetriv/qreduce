@@ -79,6 +79,11 @@ class SharpePortfolioAnalysis:
     artifacts: ExperimentRunArtifacts
 
     @property
+    def mis_sampling(self) -> tuple[dict[str, object], ...]:
+        """MIS sampling counts by round, when present in the artifacts."""
+        return self.artifacts.mis_sampling
+
+    @property
     def sharpe_ratio(self) -> float | None:
         """Convenience accessor for Sharpe ratio."""
         return self.solution.sharpe_ratio if self.solution else None

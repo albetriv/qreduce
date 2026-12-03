@@ -220,10 +220,10 @@ Examples:
     solver_group = parser.add_argument_group("Solver options")
     solver_group.add_argument(
         "--mis-solver-id",
-        choices=("local_greedy", "dwave_simulated_annealing", "pasqal_local", "ibm_local_simulator"),
-        default="local_greedy",
-        help="MIS solver ID. Default: local_greedy.",
+        choices=("dwave_simulated_annealing", "pasqal_local", "ibm_local_simulator"),
+        help="MIS solver ID (required when reduction is active).",
     )
+    solver_group.add_argument("--max-distinct-samples", type=int, help="Positive MIS processing limit (defaults to the final sampling budget).")
     solver_group.add_argument(
         "--classical-solver-id",
         choices=("cplex", "scip"),
@@ -381,6 +381,13 @@ def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
 
     if args.max_reduction_rounds < 0:
         parser.error("--max-reduction-rounds must be non-negative")
+    if args.mis_solver_id is None and args.max_reduction_rounds > 0:
+        parser.error("--mis-solver-id is required when reduction is active")
+    if args.max_distinct_samples is not None:
+        if args.max_distinct_samples < 1:
+            parser.error("--max-distinct-samples must be a positive integer")
+        if args.max_reduction_rounds == 0:
+            parser.error("--max-distinct-samples requires active reduction")
 
     if args.max_selected_assets is not None:
         if args.max_positions is not None and args.max_positions != args.max_selected_assets:
@@ -558,6 +565,7 @@ def main() -> int:
             min_selected_assets=args.min_selected_assets,
             graph_policy=graph_policy,
             mis_solver_id=args.mis_solver_id,
+            max_distinct_samples=args.max_distinct_samples,
             classical_solver_id=args.classical_solver_id,
             classical_time_limit_seconds=args.classical_time_limit_seconds,
             mis_num_reads=args.mis_num_reads,

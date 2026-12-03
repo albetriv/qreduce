@@ -44,6 +44,7 @@ function launch(store = new Map(), mode = "normal") {
     field.dispatchEvent(new w.Event("input", { bubbles: true }));
     field.dispatchEvent(new w.Event("change", { bubbles: true }));
   }
+  if (family !== "facility_location") set("misSolver", "dwave_simulated_annealing");
   function save(name) { set("favoriteName", name); $("saveFavorite").click(); }
   function select(name) { set("favoritesList", name); }
   async function importData(data) {
@@ -111,7 +112,7 @@ async function main() {
     ibm.set("ibmShots", shots);
     assert.match(ibm.$("ibmShots").closest(".field").querySelector(".error").textContent, /intero tra 1 e 100000/);
   }
-  ibm.set("misSolver", "local_greedy");
+  ibm.set("misSolver", "dwave_simulated_annealing");
   assert.equal(ibm.$("ibmShots").disabled, true);
   assert.doesNotMatch(ibm.$("cliPreview").textContent, /--ibm-(shots|seed)/);
   await new Promise(resolve => ibm.w.setTimeout(resolve, 0));
@@ -119,13 +120,13 @@ async function main() {
   // Old archives store flat option IDs; grouped options must remain restorable.
   const catalogApp = launch();
   const expectedGroups = {
-    portfolio_mv: [["QReduce", ["local_greedy"]], ["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator", "ibm_cloud_qpu"]], ["Pasqal", ["pasqal_local", "pasqal_cloud_emulator"]], ["AWS", ["aws_braket_hybrid"]]],
-    portfolio_sr: [["QReduce", ["local_greedy"]], ["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator"]], ["Pasqal", ["pasqal_local"]]],
-    facility_location: [["QReduce", ["local_greedy"]], ["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator"]]],
+    portfolio_mv: [["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator", "ibm_cloud_qpu"]], ["Pasqal", ["pasqal_local", "pasqal_cloud_emulator"]], ["AWS", ["aws_braket_hybrid"]]],
+    portfolio_sr: [["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator"]], ["Pasqal", ["pasqal_local"]]],
+    facility_location: [["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator"]]],
   }[family];
   const solver = catalogApp.$("misSolver");
-  assert.deepEqual(Array.from(solver.children, group => [group.label, Array.from(group.children, option => option.value)]), expectedGroups);
-  assert.equal(solver.value, "local_greedy");
+  assert.deepEqual(Array.from(solver.querySelectorAll("optgroup"), group => [group.label, Array.from(group.children, option => option.value)]), expectedGroups);
+  assert.equal(solver.options[0].value, "");
   if (family === "facility_location") catalogApp.set("instancePath", "instance.txt");
   catalogApp.save("Archivio precedente");
   const legacy = JSON.parse(catalogApp.store.get(key));
@@ -137,12 +138,14 @@ async function main() {
   delete legacy.entries[0].fields.ibmWaitTimeout;
   delete legacy.entries[0].fields.ibmQaoaMaxiter;
   delete legacy.entries[0].fields.ibmQaoaReps;
+  delete legacy.entries[0].fields.maxDistinctSamples;
   for (const [, values] of expectedGroups) for (const value of values) {
     legacy.entries[0].fields.misSolver = value;
     const restored = launch(new Map([[key, JSON.stringify(legacy)]]));
     restored.select("Archivio precedente");
     restored.$("loadFavorite").click();
     assert.equal(restored.$("misSolver").value, value);
+    assert.equal(restored.$("maxDistinctSamples").value, "");
     if (family === "portfolio_mv" && value === "ibm_cloud_qpu") {
       assert.equal(restored.$("ibmQaoaMaxiter").value, "");
       assert.equal(restored.$("copyCommand").disabled, true);
@@ -249,7 +252,7 @@ async function main() {
     assert.equal(qpu.$("ibmQaoaMaxiter").disabled, true);
     assert.equal(qpu.$("ibmQaoaReps").disabled, true);
     assert.doesNotMatch(preview.textContent, /--ibm-(device|wait-timeout-seconds|qaoa-)/);
-    qpu.set("misSolver", "local_greedy");
+    qpu.set("misSolver", "dwave_simulated_annealing");
     assert.equal(qpu.$("ibmQpuFields").hidden, true);
     assert.equal(qpu.$("ibmQaoaMaxiter").disabled, true);
     assert.doesNotMatch(preview.textContent, /--ibm-/);
@@ -331,6 +334,9 @@ async function main() {
   }
   if (family === "portfolio_mv") set("numSourceMisCandidates", "5");
   if (family === "facility_location") set("instancePath", "data/example instance.txt");
+  set(family === "facility_location" ? "rounds" : "maxRounds", "1");
+  set("misSolver", "dwave_simulated_annealing");
+  set("maxDistinctSamples", "7");
   assert.equal($("copyCommand").disabled, false);
   w.document.querySelector('[data-format="multiline"]').click();
   const expected = $("cliPreview").textContent;
@@ -351,6 +357,7 @@ async function main() {
   assert.equal(archive.entries.length, 2);
   assert.equal(archive.entries[0].format, "multiline");
   set("runId", "changed");
+  set("maxDistinctSamples", "9");
   if (family === "portfolio_sr") {
     set("lowerBound", "0");
     set("minSelectedAssets", "");
@@ -373,6 +380,7 @@ async function main() {
   select("Zeta"); $("deleteFavorite").click();
   assert.equal(JSON.parse(app.store.get(key)).entries.length, 1);
   $("resetDefaults").click();
+  assert.equal($("maxDistinctSamples").value, "");
   assert.equal(JSON.parse(app.store.get(key)).entries.length, 1);
   set("runId", "");
   save("Invalid");
@@ -398,6 +406,7 @@ async function main() {
     { ...archive, entries: [{ ...archive.entries[0], name: "x".repeat(161) }] },
     { ...archive, entries: [archive.entries[0], archive.entries[0]] },
     { ...archive, entries: [{ ...archive.entries[0], fields: {} }] },
+    { ...archive, entries: [{ ...archive.entries[0], fields: { ...archive.entries[0].fields, misSolver: "unregistered_backend" } }] },
     { ...archive, entries: [{ ...archive.entries[0], fields: { ...archive.entries[0].fields, runId: false } }] }]) {
     await reopened.importData(invalid);
     assert.equal(app.store.get(key), before);
@@ -573,6 +582,8 @@ async function main() {
 
   // A second window must not silently overwrite changes made after it opened.
   app.set("runId", "valid_again");
+  if (family !== "facility_location") app.set("misSolver", "dwave_simulated_annealing");
+  else app.set("instancePath", "instance.txt");
   app.save("Stale");
   assert.match(app.$("favoritesMessage").textContent, /altra finestra/);
   assert.equal(app.store.get(key), before);

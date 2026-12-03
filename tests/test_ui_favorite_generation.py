@@ -26,13 +26,13 @@ ROOT = Path(__file__).resolve().parents[1]
         ),
         (
             "portfolio_sr",
-            "python -m qreduce.experiments.portfolio_sr --run-id sr --explicit-tickers AAPL,MSFT --max-selected-assets 2",
+            "python -m qreduce.experiments.portfolio_sr --run-id sr --explicit-tickers AAPL,MSFT --max-selected-assets 2 --mis-solver-id dwave_simulated_annealing",
             {"selectionMode": "explicit", "maxPositions": "2"},
         ),
         (
             "facility_location",
-            "python3 -m qreduce.experiments.facility_location.run 'path with spaces.txt' --run-id f --protect-all --rounds 1",
-            {"instancePath": "path with spaces.txt", "protectAll": True},
+            "python3 -m qreduce.experiments.facility_location.run 'path with spaces.txt' --run-id f --protect-all --rounds 1 --mis-solver dwave_simulated_annealing --mis-num-reads 32",
+            {"instancePath": "path with spaces.txt", "protectAll": True, "numReads": "32"},
         ),
     ],
 )
@@ -109,7 +109,7 @@ def test_cli_writes_json(tmp_path):
             "qreduce.experiments.ui_favorite",
             "-o",
             str(out),
-            "python -m qreduce.experiments.portfolio_sr --run-id example",
+            "python -m qreduce.experiments.portfolio_sr --run-id example --max-reduction-rounds 0",
         ],
         check=True,
     )
@@ -135,7 +135,7 @@ def test_facility_rejects_removed_runtime_option():
 
 
 @pytest.mark.parametrize("solver,options", [
-    ("local_greedy", ""),
+    ("dwave_simulated_annealing", ""),
     ("ibm_local_simulator", ""),
     ("ibm_cloud_qpu", "--ibm-device device"),
 ])
@@ -180,7 +180,7 @@ def test_qaoa_flags_are_mv_only(flag, family, arguments):
 def test_mv_qaoa_flags_require_ibm_solver(flag):
     with pytest.raises(ValueError, match="IBM options require an IBM solver"):
         favorite_from_command(
-            f"python -m qreduce.experiments.portfolio_mv --run-id test --{flag} 2"
+            f"python -m qreduce.experiments.portfolio_mv --run-id test --mis-solver-id dwave_simulated_annealing --{flag} 2"
         )
 
 

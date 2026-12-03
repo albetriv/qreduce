@@ -60,9 +60,12 @@ PTF12_IDENTITY = PortfolioIdentity(
 def build_braket_ptf12_inputs(
     run_id, device_arn, config, local_wait_seconds, *,
     reference_root=DEFAULT_PORTFOLIO_OUTPUT_ROOT,
+    max_distinct_samples=None,
 ):
     """Replay the saved PTF12 problem and policy, failing closed before AWS."""
     _require_identifier(run_id, "run_id")
+    if max_distinct_samples is not None and (type(max_distinct_samples) is not int or max_distinct_samples < 1):
+        raise ValueError("max_distinct_samples must be a positive integer.")
     root = Path(reference_root)
     reference, *peers = [load_experiment_run(root / name) for name in PTF12_REDUCED_RUNS]
     for saved in (reference, *peers):
@@ -94,9 +97,8 @@ def build_braket_ptf12_inputs(
         allow_noncertifying_penalty=saved_config["allow_noncertifying_penalty"],
         mis_solver_id=SOLVER_ID,
         mis_execution=MISExecutionOptions(
-            requested_solution_count=1,
             random_seed=None,
-            max_distinct_samples=config["final_shots"],
+            max_distinct_samples=max_distinct_samples or config["final_shots"],
             repair_enabled=False,
             repair_max_iterations=0,
             minimum_candidate_jaccard_distance=0.0,
@@ -142,6 +144,7 @@ def run_ptf12_braket(
     resume=False,
     needs_sdk=True,
     reference_root=DEFAULT_PORTFOLIO_OUTPUT_ROOT,
+    max_distinct_samples=None,
 ):
     """Run the fixed PTF12 pipeline, publishing results separately from the durable journal."""
     if (
@@ -156,6 +159,7 @@ def run_ptf12_braket(
         config,
         local_wait_seconds,
         reference_root=reference_root,
+        max_distinct_samples=max_distinct_samples,
     )
     _check_target(client.options.device_arn)
     identity_record = asdict(identity)
@@ -211,6 +215,7 @@ def braket_main(argv):
     parser.add_argument("--local-wait-seconds", type=float)
     for name in ("reps", "max-evaluations", "evaluation-shots", "final-shots"):
         parser.add_argument(f"--{name}", type=int)
+    parser.add_argument("--max-distinct-samples", type=int, help="Positive MIS processing limit (defaults to final shots).")
     parser.add_argument(
         "--confirm-budget",
         action="store_true",
@@ -250,7 +255,8 @@ def braket_main(argv):
             raise ValueError("--local-wait-seconds must be finite and positive.")
         if args.action == "preflight":
             *_, identity = build_braket_ptf12_inputs(
-                args.run_id, args.device_arn, config, wait, reference_root=args.reference_root
+                args.run_id, args.device_arn, config, wait, reference_root=args.reference_root,
+                max_distinct_samples=args.max_distinct_samples,
             )
             _check_target(args.device_arn)
             report = client.preflight(
@@ -287,6 +293,7 @@ def braket_main(argv):
             local_wait_seconds=wait,
             resume=args.action == "recover",
             reference_root=args.reference_root,
+            max_distinct_samples=args.max_distinct_samples,
         )
         print(f"{run.result.run_result.run_status.value}: {run.run_directory}")
         return 0 if run.result.run_result.run_status is RunStatus.SUCCESS else 1

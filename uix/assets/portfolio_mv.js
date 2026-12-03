@@ -52,7 +52,8 @@
     domainRecovery: "fail",
     infeasibleRecovery: "fail",
     recoveryAttempts: "",
-    misSolver: "local_greedy",
+    misSolver: "",
+    maxDistinctSamples: "",
     classicalSolver: "scip",
     numReads: "",
     numSweeps: "",
@@ -229,6 +230,7 @@
     }
 
     var reductionActive = isReductionActive();
+    if (!C.validateMisReduction(reductionActive, C.setError)) valid = false;
     if (!C.validateIbmOptions(reductionActive, C.setError)) valid = false;
     require("misChainStrength", C.chainStrengthState(reductionActive, isDwaveSolver()).valid,
       "Inserisci un numero finito maggiore di zero.");
@@ -668,6 +670,7 @@
       if (numSourceMisCandidates !== null) {
         args.push({ flag: "--num-source-mis-candidates", value: numSourceMisCandidates });
       }
+      C.appendMaxDistinctSamples(args);
 
       // Recovery policies (only if reduction is active)
       var domainRecovery = C.value("domainRecovery");
@@ -687,10 +690,7 @@
 
       // MIS Solver (only matters if reduction is active)
       C.appendIbmOptions(args, true);
-      var misSolver = C.value("misSolver");
-      if (misSolver !== "local_greedy") {
-        args.push({ flag: "--mis-solver-id", value: misSolver });
-      }
+      if (!isBraketActive()) args.push({ flag: "--mis-solver-id", value: C.value("misSolver") });
 
       // D-Wave params (only if D-Wave solver AND reduction active)
       if (isDwaveSolver()) {
@@ -755,7 +755,6 @@
     var dwaveSolver = isDwaveSolver();
     var pasqalSolver = isPasqalSolver();
     var pasqalCloudSolver = isPasqalCloudSolver();
-    var greedySolver = C.value("misSolver") === "local_greedy";
     var nearDuplicate = isNearDuplicateMode();
 
     // Graph policy controls: disabled in baseline mode
@@ -784,7 +783,6 @@
     var dwaveParamsSection = C.$("dwaveParams");
     var pasqalParamsSection = C.$("pasqalParams");
     var pasqalCloudParamsSection = C.$("pasqalCloudParams");
-    var greedyParamsSection = C.$("greedyParams");
     C.$("misParamsCard").hidden = !reductionActive;
 
     if (misParamsCard) {
@@ -793,13 +791,11 @@
         if (dwaveParamsSection) dwaveParamsSection.style.display = "none";
         if (pasqalParamsSection) pasqalParamsSection.style.display = "none";
         if (pasqalCloudParamsSection) pasqalCloudParamsSection.style.display = "none";
-        if (greedyParamsSection) greedyParamsSection.style.display = "none";
       } else {
         // Reduction active: show params for selected solver
         if (dwaveParamsSection) dwaveParamsSection.style.display = dwaveSolver ? "" : "none";
         if (pasqalParamsSection) pasqalParamsSection.style.display = pasqalSolver ? "" : "none";
         if (pasqalCloudParamsSection) pasqalCloudParamsSection.style.display = pasqalCloudSolver ? "" : "none";
-        if (greedyParamsSection) greedyParamsSection.style.display = greedySolver ? "" : "none";
       }
     }
 
@@ -842,7 +838,7 @@
 
     // Reduction-specific policy fields: disabled in baseline mode
     // NOTE: maxEndToEndRuntime is NOT in this list - it stays enabled always
-    var reductionFields = ["minItems", "maxItems", "targetBinary", "minReductionRatio", "numSourceMisCandidates"];
+    var reductionFields = ["minItems", "maxItems", "targetBinary", "minReductionRatio", "numSourceMisCandidates", "maxDistinctSamples"];
     reductionFields.forEach(function (id) {
       var el = C.$(id);
       if (el) {
@@ -903,6 +899,8 @@
       ? (preflight ? braketCommand(confirm.checked, C.getFormat()) : "Completa la configurazione Braket per generare il preflight.")
       : !chain.valid
       ? "Configurazione non valida: correggere la forza delle catene."
+      : !C.validateMisReduction(isReductionActive())
+      ? "Configurazione MIS non valida: correggere i campi evidenziati."
       : generateCommand();
 
     // Update summary
@@ -918,7 +916,7 @@
 
     // MIS solver: show "N/A" in baseline mode
     var reductionActive = isReductionActive();
-    C.$("summaryMis").textContent = reductionActive ? C.value("misSolver") : "(non usato)";
+    C.$("summaryMis").textContent = reductionActive ? (C.value("misSolver") || "Da selezionare") : "(non usato)";
     C.$("summaryClassical").textContent = C.value("classicalSolver");
     C.$("copyCommand").textContent = braketActive
       ? (confirm.checked ? "Copia comando di invio" : "Copia comando preflight")

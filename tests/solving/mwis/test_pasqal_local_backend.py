@@ -107,7 +107,7 @@ def test_real_local_roundtrip():
     assert job.provider_payload["weight_encoding_mode"] == "physically_encoded"
     assert job.provider_payload["fidelity"]["status"] == "faithful"
     execution = MISBackendRequest(
-        "run", 0, job.compiled_job_id, p.graph.node_ids, None, 5, 0
+        "run", 0, job.compiled_job_id, p.graph.node_ids, None, 0, {"shots": 5}
     )
     result = backend.solve(job, execution)
     assert result.completion_status is MISCompletionStatus.COMPLETED, (
@@ -115,7 +115,7 @@ def test_real_local_roundtrip():
     )
     assert sum(sample.occurrence_count for sample in result.samples) == 5
     assert all(sample.node_order == ("b", "a") for sample in result.samples)
-    assert result.effective_execution_parameters == {"shots": 5}
+    assert result.effective_execution_parameters == {"shots": 5, "effective_shots": 5}
 
 
 def test_presolve_edgeless_graph():
@@ -149,7 +149,7 @@ def test_presolve_execution_returns_optimal():
     job = compiled.compiled_job
 
     execution = MISBackendRequest(
-        "run", 0, job.compiled_job_id, p.graph.node_ids, None, 10, 0
+        "run", 0, job.compiled_job_id, p.graph.node_ids, None, 0, {"shots": 10}
     )
     result = backend.solve(job, execution)
 
@@ -176,7 +176,7 @@ def test_presolve_validates_job_identity():
 
     # Mismatched run_id
     bad_request = MISBackendRequest(
-        "WRONG_RUN_ID", 0, job.compiled_job_id, p.graph.node_ids, None, 10, 0
+        "WRONG_RUN_ID", 0, job.compiled_job_id, p.graph.node_ids, None, 0, {"shots": 10}
     )
     result = backend.solve(job, bad_request)
     assert result.completion_status is MISCompletionStatus.FAILED
@@ -193,7 +193,7 @@ def test_presolve_validates_shots_parameter():
 
     # shots=0 is invalid
     bad_request = MISBackendRequest(
-        "run", 0, job.compiled_job_id, p.graph.node_ids, None, 10, 0,
+        "run", 0, job.compiled_job_id, p.graph.node_ids, None, 0,
         execution_parameters={"shots": 0}
     )
     result = backend.solve(job, bad_request)
@@ -211,7 +211,6 @@ def test_presolve_rejects_random_seed():
     bad_request = MISBackendRequest(
         "run", 0, job.compiled_job_id, p.graph.node_ids,
         random_seed=42,  # Not supported
-        requested_solution_count=10,
         remaining_time_seconds=0
     )
     result = backend.solve(job, bad_request)
@@ -233,7 +232,7 @@ def test_presolve_12_node_portfolio_scenario():
 
     # Execute to verify
     execution = MISBackendRequest(
-        "run", 0, job.compiled_job_id, p.graph.node_ids, None, 100, 0
+        "run", 0, job.compiled_job_id, p.graph.node_ids, None, 0, {"shots": 100}
     )
     result = backend.solve(job, execution)
 
@@ -257,7 +256,7 @@ def test_reordered_asymmetric_bitstring(monkeypatch):
         ),
     )
     request = MISBackendRequest(
-        "run", 0, job.compiled_job_id, p.graph.node_ids, None, 1, 0, {"shots": 7}
+        "run", 0, job.compiled_job_id, p.graph.node_ids, None, 0, {"shots": 7}
     )
     result = backend.solve(job, request)
     assert result.completion_status is MISCompletionStatus.COMPLETED
@@ -294,7 +293,7 @@ def test_weight_encoding_mode_in_samples():
     job = compiled.compiled_job
 
     execution = MISBackendRequest(
-        "run", 0, job.compiled_job_id, p.graph.node_ids, None, 5, 0
+        "run", 0, job.compiled_job_id, p.graph.node_ids, None, 0, {"shots": 5}
     )
     result = backend.solve(job, execution)
 
@@ -315,9 +314,8 @@ def test_portfolio_pasqal_options_keep_all_distinct_samples():
         "test", asset_count=6, mis_solver_id="pasqal_local", pasqal_shots=23
     )
     sr = _build_mis_execution_options(mis_solver_id="pasqal_local", pasqal_shots=23)
-    for options in (mv.config.mis_execution, sr):
-        assert options.max_distinct_samples == 23
-        assert options.provider_parameters == {"shots": 23}
+    assert mv.config.mis_execution.max_distinct_samples == 23
+    assert mv.config.mis_execution.provider_parameters == sr.provider_parameters == {"shots": 23}
 
 
 def test_compilation_includes_geometry_diagnostics():
@@ -381,7 +379,7 @@ def test_presolve_rejects_tampered_payload(change):
     p = edgeless_problem()
     job = backend.compile(p, compilation_request(p)).compiled_job
     job = replace(job, provider_payload={**job.provider_payload, **change})
-    request = MISBackendRequest("run", 0, job.compiled_job_id, p.graph.node_ids, None, 10, 0)
+    request = MISBackendRequest("run", 0, job.compiled_job_id, p.graph.node_ids, None, 0, {"shots": 10})
     assert backend.solve(job, request).completion_status is MISCompletionStatus.FAILED
 
 
@@ -421,5 +419,5 @@ def test_presolve_rejects_old_payload_version():
     p = edgeless_problem()
     job = backend.compile(p, compilation_request(p)).compiled_job
     job = replace(job, provider_payload_version=PAYLOAD_VERSION - 1)
-    request = MISBackendRequest("run", 0, job.compiled_job_id, p.graph.node_ids, None, 10, 0)
+    request = MISBackendRequest("run", 0, job.compiled_job_id, p.graph.node_ids, None, 0, {"shots": 10})
     assert backend.solve(job, request).completion_status is MISCompletionStatus.FAILED

@@ -158,14 +158,13 @@ class MISCompilationResult:
 
 @dataclass(frozen=True, slots=True)
 class MISBackendRequest:
-    """Explicit, serializable request to execute a compiled MIS job."""
+    """Execute a compiled MIS job using provider parameters for the sampling budget."""
 
     run_id: str
     round_index: int
     compiled_job_id: str
     node_order: tuple[str, ...]
     random_seed: int | None
-    requested_solution_count: int
     remaining_time_seconds: float
     execution_parameters: Mapping[str, object] = field(default_factory=dict)
 
@@ -174,7 +173,6 @@ class MISBackendRequest:
         _require_nonempty(self.compiled_job_id, "compiled_job_id")
         _require_nonnegative_int(self.round_index, "round_index")
         _require_node_order(self.node_order, "node_order")
-        _require_positive_int(self.requested_solution_count, "requested_solution_count")
         _require_nonnegative_finite_timeout(self.remaining_time_seconds, "remaining_time_seconds")
         object.__setattr__(self, "node_order", tuple(self.node_order))
         object.__setattr__(self, "execution_parameters", MappingProxyType(dict(self.execution_parameters)))
@@ -232,7 +230,13 @@ class RawMISSample:
 
 @dataclass(frozen=True, slots=True)
 class MISBackendResult:
-    """Observable MIS execution outcome, including partial and failed runs."""
+    """Observable MIS execution outcome, including partial and failed runs.
+
+    Sampling adapters return one row per distinct logical bitstring observed in
+    the final sample, using canonical node order and including invalid selections.
+    Occurrence counts exclude optimizer evaluations. Deterministic presolve may
+    return a single row with effective_shots=0; it is not a measurement.
+    """
 
     samples: tuple[RawMISSample, ...]
     requested_provider_id: str

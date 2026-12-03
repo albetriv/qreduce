@@ -52,7 +52,7 @@ class TestPortfolioCLICommands:
         assert args.correlation_threshold == 0.90
         assert args.near_duplicate_max_relative_return_difference == 0.10
         assert args.near_duplicate_max_relative_variance_difference == 0.10
-        assert args.mis_solver_id == "local_greedy"
+        assert args.mis_solver_id is None
         assert args.classical_solver_id == "scip"
         assert args.max_reduction_rounds is None  # None means use default (1)
         assert args.model_export is False
@@ -359,7 +359,7 @@ class TestPortfolioSRCLICommands:
         assert args.correlation_threshold == 0.80
         assert args.near_duplicate_max_return_diff == 0.15
         assert args.near_duplicate_max_variance_diff == 0.15
-        assert args.mis_solver_id == "local_greedy"
+        assert args.mis_solver_id is None
         assert args.classical_solver_id == "scip"
         assert args.max_reduction_rounds == 1
         assert args.model_export is False
@@ -531,7 +531,7 @@ class TestPortfolioSRCLICommands:
             "--min-reduction-ratio 0.1 "
             "--num-source-mis-candidates 2 "
             "--max-end-to-end-runtime-seconds 120 "
-            "--mis-solver-id local_greedy "
+            "--mis-solver-id dwave_simulated_annealing "
             "--classical-solver-id scip "
             "--classical-time-limit-seconds 60"
         )
@@ -560,7 +560,7 @@ class TestPortfolioSRCLICommands:
         args = parser.parse_args(shlex.split(cmd))
         assert args.max_reduction_rounds == 0
         # Reduction params should still be accepted even if not used
-        assert args.mis_solver_id == "local_greedy"  # default
+        assert args.mis_solver_id is None
 
 
 class TestFacilityLocationCLICommands:
@@ -575,7 +575,7 @@ class TestFacilityLocationCLICommands:
         parser.add_argument("--output-root", default="outputs/facility_location")
         parser.add_argument("--rounds", type=int, default=0)
         parser.add_argument("--solver", default="scip")
-        parser.add_argument("--mis-solver", default="local_greedy")
+        parser.add_argument("--mis-solver")
         parser.add_argument("--seed", type=int, default=7)
         parser.add_argument("--max-end-to-end-runtime-seconds", type=float, default=60)
         parser.add_argument("--cap", type=int)
@@ -605,7 +605,7 @@ class TestFacilityLocationCLICommands:
         assert args.output_root == "outputs/facility_location"
         assert args.rounds == 0
         assert args.solver == "scip"
-        assert args.mis_solver == "local_greedy"
+        assert args.mis_solver is None
         assert args.seed == 7
         assert args.max_end_to_end_runtime_seconds == 60
         assert args.cap is None

@@ -59,7 +59,6 @@ def _builtin_factories(job_reference_directory: Path | None, ibm_journal_path: P
     )
     from qreduce.solving.mwis.ibm_cloud_qpu_backend import IBMCloudQPUMISBackend
     from qreduce.solving.mwis.ibm_local_backend import IBMLocalSimulatorMISBackend
-    from qreduce.solving.mwis.local_backend import LocalGreedyMISBackend
     from qreduce.solving.mwis.pasqal_cloud_emulator_backend import (
         PasqalCloudEmulatorMISBackend,
     )
@@ -68,7 +67,6 @@ def _builtin_factories(job_reference_directory: Path | None, ibm_journal_path: P
 
     return {
         BuiltinMISSolverId.AWS_BRAKET_HYBRID: AWSBraketHybridMISBackend,
-        BuiltinMISSolverId.LOCAL_GREEDY: LocalGreedyMISBackend,
         BuiltinMISSolverId.IBM_LOCAL_SIMULATOR: IBMLocalSimulatorMISBackend,
         BuiltinMISSolverId.IBM_CLOUD_QPU: partial(
             IBMCloudQPUMISBackend, journal_path=ibm_journal_path, client_factory=ibm_client_factory,

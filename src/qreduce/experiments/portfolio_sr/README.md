@@ -226,30 +226,41 @@ Il file contiene prezzi, non rendimenti. Il preprocessing:
 
 ### CLI
 
+Con riduzione attiva occorre scegliere `--mis-solver-id`; con zero round
+si omette. L'override positivo `--max-distinct-samples` limita le bitstring
+distinte elaborate, non gli esiti grezzi salvati. Se omesso, usa il budget
+finale dichiarato dal backend.
+
 ```bash
 # Single-pass con 50 asset (default)
-poetry run python -m qreduce.experiments.portfolio_sr --run-id run001
+poetry run python -m qreduce.experiments.portfolio_sr --run-id run001 \
+    --mis-solver-id dwave_simulated_annealing
 
 # Classical-only baseline
 poetry run python -m qreduce.experiments.portfolio_sr --run-id baseline001 \
     --max-reduction-rounds 0
 # Solo cardinalità massima (alias: --max-positions)
 poetry run python -m qreduce.experiments.portfolio_sr --run-id card001 \
+    --mis-solver-id dwave_simulated_annealing \
     --max-selected-assets 15
 # Solo cardinalità minima: le selezioni a peso zero contano
 poetry run python -m qreduce.experiments.portfolio_sr --run-id minsel001 \
+    --mis-solver-id dwave_simulated_annealing \
     --min-selected-assets 5
 
 # Minimo per titolo, senza cardinalità
 poetry run python -m qreduce.experiments.portfolio_sr --run-id min001 \
+    --mis-solver-id dwave_simulated_annealing \
     --lower-bound 0.05
 
 # Minimo per titolo e cardinalità
 poetry run python -m qreduce.experiments.portfolio_sr --run-id mincard001 \
+    --mis-solver-id dwave_simulated_annealing \
     --lower-bound 0.05 --min-selected-assets 5 --max-selected-assets 15
 
 # Con vincoli settoriali
 poetry run python -m qreduce.experiments.portfolio_sr --run-id sector001 \
+    --mis-solver-id dwave_simulated_annealing \
     --sector-min "Technology=0.10,Health Care=0.05" \
     --sector-max "Technology=0.30,Health Care=0.20"
 ```
@@ -265,6 +276,7 @@ from qreduce.experiments.portfolio_sr import (
 # Esecuzione diretta
 run = run_sharpe_portfolio_experiment(
     "my_run",
+    mis_solver_id="dwave_simulated_annealing",
     asset_count=50,
     lower_bound=0.05,
     min_selected_assets=5,

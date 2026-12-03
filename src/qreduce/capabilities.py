@@ -25,7 +25,6 @@ class RuntimeCapabilities:
     runtime_available: bool
     supported_problem_forms: frozenset[ProblemForm]
     supports_random_seed: bool
-    supports_solution_count: bool
     supports_execution_time_limit: bool
     supports_compilation_time_limit: bool
     supports_async_execution: bool
@@ -86,8 +85,6 @@ def validate_backend_compatibility(
         )
     if execution.random_seed is not None and not capabilities.supports_random_seed:
         _add_issue(issues, "random_seed", "A random seed was requested but is unsupported.")
-    if execution.requested_solution_count > 1 and not capabilities.supports_solution_count:
-        _add_issue(issues, "requested_solution_count", "Multiple requested solutions are unsupported.")
     # 0 means "no limit requested", so only require capability support for positive values
     if execution.execution_time_limit_seconds is not None and execution.execution_time_limit_seconds > 0 and not capabilities.supports_execution_time_limit:
         _add_issue(issues, "execution_time_limit_seconds", "Execution time limits are unsupported.")

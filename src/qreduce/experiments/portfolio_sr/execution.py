@@ -23,10 +23,12 @@ from pathlib import Path
 
 from qreduce.config import (
     DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS,
+    resolve_mis_sampling,
     validate_chain_strength,
     validate_timeout_value,
 )
 from qreduce.experiments.ibm_options import validate_ibm_options
+from qreduce.experiments.mis_options import validate_mis_selection
 from qreduce.experiments.portfolio_sr.inputs import (
     DEFAULT_OUTPUT_ROOT,
     DEFAULT_SP500_CSV,
@@ -67,14 +69,19 @@ def _build_mis_execution_options(
     mis_num_sweeps: int | None = None,
     mis_embedding_profile: str | None = None,
     mis_chain_strength: float | None = None,
-    mis_solver_id: str = "local_greedy",
-) -> MISExecutionOptions:
+    mis_solver_id: str | None = None,
+    max_distinct_samples: int | None = None,
+    rounds: int = 1,
+) -> MISExecutionOptions | None:
     """Build MISExecutionOptions with correct structure.
 
     The solver_id goes in ResolvedRunConfig, not here.
     Provider-specific parameters go in provider_parameters.
     Embedding profile goes in compilation_parameters.
     """
+    validate_mis_selection(rounds, mis_solver_id, max_distinct_samples)
+    if rounds == 0:
+        return None
     provider_parameters: dict[str, object] = {}
     compilation_parameters: dict[str, object] = {}
 
@@ -120,7 +127,6 @@ def _build_mis_execution_options(
         if mis_chain_strength is not None:
             compilation_parameters["chain_strength"] = mis_chain_strength
 
-    max_distinct_samples = 1
     if pasqal_shots is not None and mis_solver_id != "pasqal_local":
         raise ValueError("pasqal_shots requires mis_solver_id='pasqal_local'.")
     if mis_solver_id == "pasqal_local":
@@ -128,16 +134,13 @@ def _build_mis_execution_options(
         if isinstance(shots, bool) or not isinstance(shots, int) or shots < 1:
             raise ValueError("pasqal_shots must be a positive integer.")
         provider_parameters["shots"] = shots
-        max_distinct_samples = shots
 
     validate_ibm_options(mis_solver_id, ibm_shots, ibm_seed)
     if mis_solver_id == "ibm_local_simulator":
         shots = 100 if ibm_shots is None else ibm_shots
         provider_parameters["shots"] = shots
-        max_distinct_samples = shots
 
     return MISExecutionOptions(
-        requested_solution_count=1,
         random_seed=(None if mis_solver_id == "pasqal_local" else
                      ibm_seed if mis_solver_id == "ibm_local_simulator" and ibm_seed is not None else 17),
         max_distinct_samples=max_distinct_samples,
@@ -196,19 +199,19 @@ def _build_resolved_run_config(
     run_id: str,
     *,
     reduction_policy: ReductionPolicy,
-    mis_solver_id: str,
-    mis_execution: MISExecutionOptions,
+    mis_solver_id: str | None,
+    mis_execution: MISExecutionOptions | None,
     classical_solve: ClassicalSolveOptions,
     policy_source: str = "sharpe_portfolio_experiment",
 ) -> ResolvedRunConfig:
     """Build complete ResolvedRunConfig with correct structure."""
-    return ResolvedRunConfig(
+    return resolve_mis_sampling(ResolvedRunConfig(
         schema_version="1.0",
         reduction=reduction_policy,
         lambda_edge=2.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
-        mis_solver_id=mis_solver_id,
+        mis_solver_id=mis_solver_id if reduction_policy.max_reduction_rounds else None,
         mis_execution=mis_execution,
         classical_solve=classical_solve,
         run_identity=RunIdentity(run_id),
@@ -217,7 +220,7 @@ def _build_resolved_run_config(
             policy_id=EXPERIMENT_ID,
             policy_version="1",
         ),
-    )
+    ))
 
 
 def run_sharpe_portfolio_experiment(
@@ -242,7 +245,8 @@ def run_sharpe_portfolio_experiment(
     # Graph configuration
     graph_policy: SharpeGraphPolicy | None = None,
     # Solver configuration
-    mis_solver_id: str = "local_greedy",
+    mis_solver_id: str | None = None,
+    max_distinct_samples: int | None = None,
     classical_solver_id: str = "scip",
     classical_time_limit_seconds: float | None = None,
     mis_num_reads: int | None = None,
@@ -284,7 +288,8 @@ def run_sharpe_portfolio_experiment(
         min_selected_assets: Optional minimum number of selected assets.
         lower_bounds: Optional per-ticker minimum weights instead of a positive scalar.
         graph_policy: MWIS graph construction policy.
-        mis_solver_id: MIS solver ID ("local_greedy" or "dwave_simulated_annealing").
+        mis_solver_id: Explicit MIS solver ID when reduction is active.
+        max_distinct_samples: Optional positive limit on distinct samples processed.
         classical_solver_id: Classical solver ID ("scip" or "cplex").
         classical_time_limit_seconds: Per-solve time limit. None=default (60s), 0=no limit.
         mis_num_reads: D-Wave num_reads parameter.
@@ -350,6 +355,8 @@ def run_sharpe_portfolio_experiment(
 
     # Build execution options
     mis_execution = _build_mis_execution_options(
+        rounds=reduction_policy.max_reduction_rounds,
+        max_distinct_samples=max_distinct_samples,
         mis_num_reads=mis_num_reads,
         pasqal_shots=pasqal_shots,
         ibm_shots=ibm_shots,
@@ -412,7 +419,7 @@ def run_sharpe_portfolio_experiment(
         inputs.problem,
         inputs.adapter,
         config,
-        mis_solver_registry=builtin_mis_solver_registry(),
+        mis_solver_registry=builtin_mis_solver_registry() if mis_execution is not None else None,
         classical_solver_registry=builtin_classical_solver_registry(),
         output_root=output_root,
         experiment_metadata=metadata,
@@ -430,7 +437,8 @@ def run_sharpe_portfolio_from_inputs(
     inputs: SharpePortfolioInputs,
     *,
     reduction_policy: ReductionPolicy | None = None,
-    mis_solver_id: str = "local_greedy",
+    mis_solver_id: str | None = None,
+    max_distinct_samples: int | None = None,
     classical_solver_id: str = "scip",
     classical_time_limit_seconds: float | None = None,
     mis_num_reads: int | None = None,
@@ -453,7 +461,8 @@ def run_sharpe_portfolio_from_inputs(
         run_id: Unique identifier for this run.
         inputs: Pre-built SharpePortfolioInputs.
         reduction_policy: Reduction policy configuration.
-        mis_solver_id: MIS solver ID.
+        mis_solver_id: Explicit MIS solver ID when reduction is active.
+        max_distinct_samples: Optional positive limit on distinct samples processed.
         classical_solver_id: Classical solver ID.
         classical_time_limit_seconds: Per-solve time limit. None=default, 0=no limit.
         mis_num_reads: D-Wave num_reads parameter.
@@ -481,6 +490,8 @@ def run_sharpe_portfolio_from_inputs(
 
     # Build execution options
     mis_execution = _build_mis_execution_options(
+        rounds=reduction_policy.max_reduction_rounds,
+        max_distinct_samples=max_distinct_samples,
         mis_num_reads=mis_num_reads,
         pasqal_shots=pasqal_shots,
         ibm_shots=ibm_shots,
@@ -521,7 +532,7 @@ def run_sharpe_portfolio_from_inputs(
         inputs.problem,
         inputs.adapter,
         config,
-        mis_solver_registry=builtin_mis_solver_registry(),
+        mis_solver_registry=builtin_mis_solver_registry() if mis_execution is not None else None,
         classical_solver_registry=builtin_classical_solver_registry(),
         output_root=output_root,
         experiment_metadata=metadata,

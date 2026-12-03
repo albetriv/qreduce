@@ -6,11 +6,18 @@ Solver. La UIX passa gli stessi parametri di problema, grafo, riduzione e solve
 classico degli altri backend. Non contatta AWS. Il dispositivo è esplicito:
 SV1, il preset IonQ con ARN e regione fissi, oppure una QPU gate-based compatibile.
 Il flusso non sostituisce il problema né seleziona un dispositivo di fallback.
+Il sottocomando `braket` è già una scelta esplicita di backend MIS.
 Ricopiare i comandi eventualmente salvati prima di questo aggiornamento:
 il flusso generico richiede `--asset-count` esplicito e non accetta comandi
 storici privi di questo parametro.
 
 ## Preflight e invio
+
+`--evaluation-shots` imposta le letture di ciascuna valutazione QAOA;
+`--final-shots` imposta separatamente il budget di campionamento finale.
+Solo quest'ultimo produce gli esiti MIS: tutte le bitstring logiche distinte
+con le occorrenze. L'override positivo `--max-distinct-samples` limita quante
+la pipeline elabora (default `--final-shots`), senza cambiare il budget.
 
 Esempio CLI con 20 asset, al massimo tre round e SCIP per il solve residuo:
 

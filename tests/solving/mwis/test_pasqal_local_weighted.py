@@ -42,7 +42,7 @@ def test_weighted_roundtrip_and_tamper_rejection():
     job = compiled.compiled_job
     assert job.provider_payload["weight_encoding_mode"] == "physically_encoded"
     assert job.provider_payload["fidelity"]["status"] == "faithful"
-    execution = MISBackendRequest("run", 0, job.compiled_job_id, p.graph.node_ids, None, 5, 0)
+    execution = MISBackendRequest("run", 0, job.compiled_job_id, p.graph.node_ids, None, 0, {"shots": 5})
     result = backend.solve(job, execution)
     assert result.completion_status is MISCompletionStatus.COMPLETED, result.diagnostic_message
     assert sum(sample.occurrence_count for sample in result.samples) == 5
@@ -70,7 +70,7 @@ def test_presolve_payload_rejects_changed_objective_and_identity():
     problem = CanonicalMWISProblem(graph, qubo, qubo_to_ising(qubo))
     backend = PasqalLocalMISBackend()
     job = backend.compile(problem, request(problem)).compiled_job
-    execution = MISBackendRequest("run", 0, job.compiled_job_id, graph.node_ids, None, 5, 0)
+    execution = MISBackendRequest("run", 0, job.compiled_job_id, graph.node_ids, None, 0, {"shots": 5})
     wrong_qubo = replace(qubo, linear={"a": 1.0})
     wrong_problem = CanonicalMWISProblem(graph, wrong_qubo, qubo_to_ising(wrong_qubo))
     assert backend.solve(replace(job, compiled_problem=wrong_problem), execution).completion_status is MISCompletionStatus.FAILED

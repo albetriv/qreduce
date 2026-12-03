@@ -24,7 +24,6 @@ from qreduce.domains.contracts import FixingEntry, FixingManifest
 from qreduce.experiments.portfolio_sr.execution import (
     EXPERIMENT_ID,
     _build_classical_solve_options,
-    _build_mis_execution_options,
     _build_resolved_run_config,
     run_sharpe_portfolio_from_inputs,
 )
@@ -632,7 +631,6 @@ def _run_screening_with_fixing(
         max_reduction_rounds=0,
     )
 
-    mis_execution = _build_mis_execution_options(mis_solver_id="local_greedy")
     classical_solve = _build_classical_solve_options(
         classical_solver_id=classical_solver_id,
         classical_time_limit_seconds=classical_time_limit_seconds,
@@ -641,8 +639,8 @@ def _run_screening_with_fixing(
     config = _build_resolved_run_config(
         run_id,
         reduction_policy=policy,
-        mis_solver_id="local_greedy",
-        mis_execution=mis_execution,
+        mis_solver_id=None,
+        mis_execution=None,
         classical_solve=classical_solve,
         policy_source=f"sharpe_portfolio_screening:{method_name}",
     )

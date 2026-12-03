@@ -26,10 +26,10 @@ def test_actual_solver_notices_and_baseline(page):
     rounds = "rounds" if page == "facility_location" else "maxRounds"
     classical = "solver" if page == "facility_location" else "classicalSolver"
     steps = [
-        {"set": {rounds: "1", "misSolver": "local_greedy", classical: "scip"},
+        {"set": {rounds: "1", "misSolver": "ibm_local_simulator", classical: "scip"},
          "verify": {
-             "misSolverInfoPanel": {"visible": True, "includes": ["Local Greedy", "senza SDK opzionali"],
-                                    "excludes": ["Ocean", "Pulser", "minorminer"]},
+             "misSolverInfoPanel": {"exists": False},
+             "ibmShots": {"visible": True, "disabled": False},
              "classicalSolverInfoPanel": {"visible": True, "includes": ["SCIP", "PySCIPOpt"], "excludes": "CPLEX"},
              "embeddingWarningPanel": {"exists": False},
              "misBaselineNotice": {"count": 0},
@@ -37,7 +37,7 @@ def test_actual_solver_notices_and_baseline(page):
         {"set": {"misSolver": "dwave_simulated_annealing", classical: "cplex"},
          "verify": {
              "misSolverInfoPanel": {"visible": True, "includes": ["Ocean", "dwave-samplers"],
-                                    "excludes": ["Local Greedy", "Pulser"]},
+                                    "excludes": ["Aer", "Pulser"]},
              "classicalSolverInfoPanel": {"visible": True, "includes": ["CPLEX", "licenza"], "excludes": "PySCIPOpt"},
              "embeddingWarningPanel": {"exists": False},
          }},
@@ -55,13 +55,14 @@ def test_actual_solver_notices_and_baseline(page):
             "misBaselineNotice": {"count": 1, "visible": True, "includes": "backend MIS non viene utilizzato"},
             "misSolverInfoPanel": {"exists": False},
             "embeddingWarningPanel": {"exists": False},
-            "misSolverInfoContainer": {"excludes": ["Ocean", "Pulser", "Local Greedy", "minorminer"]},
+            "misSolverInfoContainer": {"excludes": ["Ocean", "Pulser", "Aer", "minorminer"]},
             "classicalSolverInfoPanel": {"visible": True, "includes": "CPLEX"},
         }},
-        {"set": {rounds: "1", "misSolver": "local_greedy", classical: "scip"}, "verify": {
+        {"set": {rounds: "1", "misSolver": "ibm_local_simulator", classical: "scip"}, "verify": {
             "misParamsCard": {"visible": True},
             "misBaselineNotice": {"count": 0},
-            "misSolverInfoPanel": {"visible": True, "includes": "Local Greedy"},
+            "misSolverInfoPanel": {"exists": False},
+            "ibmShots": {"visible": True, "disabled": False},
             "classicalSolverInfoPanel": {"includes": "SCIP", "excludes": "CPLEX"},
         }},
     ])
@@ -81,7 +82,7 @@ def test_panel_nodes_survive_unrelated_changes(page):
         }},
         {"set": {classical: "cplex"}, "verify": {"misSolverInfoPanel": {"sameNode": True}},
          "remember": ["classicalSolverInfoPanel"]},
-        {"set": {"misSolver": "local_greedy"},
+        {"set": {"misSolver": "ibm_local_simulator"},
          "verify": {"classicalSolverInfoPanel": {"sameNode": True}}},
         {"set": {rounds: "0"}, "remember": ["misBaselineNotice"]},
         {"set": {"runId": "baseline_unrelated", "misSolver": "dwave_simulated_annealing"},
@@ -146,7 +147,7 @@ def test_embedding_warnings_and_backend_values_are_retained(page):
         {"set": {"embeddingProfile": none}, "verify": {"embeddingWarningPanel": {"exists": False}}},
         {"set": {"embeddingProfile": "pegasus_p16", "misSolver": "pasqal_local", "pasqalShots": "321"},
          "verify": {**inactive, "embeddingWarningPanel": {"exists": False}}},
-        {"set": {"misSolver": "local_greedy"}, "verify": {
+        {"set": {"misSolver": "ibm_local_simulator"}, "verify": {
             **inactive, "pasqalShots": {"value": "321", "disabled": True},
             "embeddingWarningPanel": {"exists": False}}},
         {"set": {"misSolver": "dwave_simulated_annealing", "maxRounds": "0"}, "verify": {
@@ -184,7 +185,7 @@ def test_pasqal_runtime_error_is_accessible_at_runtime_field(page):
             f'css:#{runtime_field}[aria-invalid="true"]': {"count": 0},
         }},
         {"set": {runtime_field: "60"}, "verify": {"pasqalRuntimeError": {"visible": True}, runtime_field: invalid}},
-        {"set": {"misSolver": "local_greedy"}, "verify": {
+        {"set": {"misSolver": "ibm_local_simulator"}, "verify": {
             "pasqalRuntimeError": {"visible": False},
             f'css:#{runtime_field}[aria-invalid="true"]': {"count": 0},
         }},
@@ -280,7 +281,7 @@ def test_chain_strength_context_and_cli_roundtrip(page):
         {"set": {"misChainStrength": "0.75"}},
         {"set": {"embeddingProfile": "zephyr_z12"}},
         {"set": {"embeddingProfile": "none" if page == "portfolio" else ""}, "verify": hidden},
-        {"set": {"embeddingProfile": "pegasus_p16", "misSolver": "local_greedy"}, "verify": hidden},
+        {"set": {"embeddingProfile": "pegasus_p16", "misSolver": "ibm_local_simulator"}, "verify": hidden},
         {"set": {"misSolver": "dwave_simulated_annealing", "maxRounds": "0"}, "verify": hidden},
         {"set": {"maxRounds": "1", "chainStrengthMode": "auto"}},
     ])
@@ -302,7 +303,7 @@ def test_chain_strength_context_and_cli_roundtrip(page):
     ["--mis-chain-strength=nan"], ["--mis-chain-strength=inf"],
     ["--mis-chain-strength=0"], ["--mis-chain-strength=-1"], ["--mis-chain-strength=True"],
     ["--mis-chain-strength=0.75", "--mis-embedding-profile=none"],
-    ["--mis-chain-strength=0.75", "--mis-solver-id=local_greedy"],
+    ["--mis-chain-strength=0.75", "--mis-solver-id=ibm_local_simulator"],
     ["--mis-chain-strength=0.75", "--max-reduction-rounds=0"],
 ])
 def test_cli_rejects_invalid_chain_strength(module, extra_args, capsys):

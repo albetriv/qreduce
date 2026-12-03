@@ -941,6 +941,7 @@ def _build_pipeline_result(
             retained_item_ids=r.retained_item_ids,
             classical_result=r.classical_result,
             postcheck_result=r.postcheck_result,
+            metrics=r.metrics,
             runtime_seconds=(
                 r.metrics.get("round_runtime_seconds")
                 if isinstance(r.metrics.get("round_runtime_seconds"), int | float)

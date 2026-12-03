@@ -29,9 +29,9 @@ def test_pipeline_recovery_and_artifacts(tmp_path):
     instance = tmp_path / "instance.txt"
     instance.write_text("3 1 5 0 5 0 5 0 8 0 0 0", encoding="ascii")
     baseline = run(instance, "baseline", output_root=tmp_path, rounds=0)
-    recovered = run(instance, "recovery", output_root=tmp_path, rounds=1, recovery_attempts=5)
-    control = run(instance, "control", output_root=tmp_path, rounds=1, protect_all=True)
-    multi = run(instance, "multi", output_root=tmp_path, rounds=3, recovery_attempts=5)
+    recovered = run(instance, "recovery", output_root=tmp_path, rounds=1, mis_solver="dwave_simulated_annealing", recovery_attempts=5)
+    control = run(instance, "control", output_root=tmp_path, rounds=1, mis_solver="dwave_simulated_annealing", protect_all=True)
+    multi = run(instance, "multi", output_root=tmp_path, rounds=3, mis_solver="dwave_simulated_annealing", recovery_attempts=5)
     assert summary(baseline.run_directory)["status"] == "success"
     assert summary(recovered.run_directory)["status"] == "success"
     assert recovered.result.recovery_attempts
@@ -48,7 +48,7 @@ def test_recovery_cap_incompatible(tmp_path):
 
     instance = tmp_path / "cap.txt"
     instance.write_text("3 1 5 0 5 0 5 0 8 0 0 0", encoding="ascii")
-    result = run(instance, "cap", output_root=tmp_path, rounds=1, cap=1, recovery_attempts=3)
+    result = run(instance, "cap", output_root=tmp_path, rounds=1, mis_solver="dwave_simulated_annealing", cap=1, recovery_attempts=3)
     assert result.result.run_result.run_status.value == "failed"
     assert result.result.classical_result is None
 
@@ -100,7 +100,7 @@ def test_benchmark_persists_preparation_errors(tmp_path):
 
     from qreduce.experiments.facility_location.benchmark import benchmark
 
-    report = benchmark(tmp_path / "missing.txt", "missing", output_root=tmp_path)
+    report = benchmark(tmp_path / "missing.txt", "missing", output_root=tmp_path, mis_solver="dwave_simulated_annealing")
     assert "preparation_error" in report["results"]["baseline"]
     assert json.loads((tmp_path / "missing-benchmark.json").read_text())["results"] == report["results"]
 
@@ -120,7 +120,7 @@ def test_benchmark_classifies_errors(tmp_path, monkeypatch, stage):
     else:
         monkeypatch.setattr(module, "run", lambda *args, **kwargs: SimpleNamespace(run_directory=tmp_path))
         monkeypatch.setattr(module, "summary", fail)
-    report = module.benchmark(instance, stage, output_root=tmp_path)
+    report = module.benchmark(instance, stage, output_root=tmp_path, mis_solver="dwave_simulated_annealing")
     assert all(f"{stage}_error" in item for item in report["results"].values())
 
 
@@ -130,7 +130,7 @@ def test_benchmark_control_ignores_restrictive_cap(tmp_path):
 
     instance = tmp_path / "instance.txt"
     instance.write_text("3 1 5 0 5 0 5 0 8 0 0 0", encoding="ascii")
-    report = benchmark(instance, "check", output_root=tmp_path, cap=1)
+    report = benchmark(instance, "check", output_root=tmp_path, mis_solver="dwave_simulated_annealing", cap=1)
     results = report["results"]
     assert results["all_protected"]["status"] == "success"
     assert results["all_protected"]["objective"] == pytest.approx(results["baseline"]["objective"])
@@ -148,6 +148,6 @@ def test_cli_failure_exit_code(tmp_path):
     instance = tmp_path / "instance.txt"
     instance.write_text("3 1 5 0 5 0 5 0 8 0 0 0", encoding="ascii")
     environment = dict(os.environ, PYTHONPATH=str(__import__("pathlib").Path(__file__).resolve().parents[3] / "src"))
-    command = [sys.executable, "-m", "qreduce.experiments.facility_location.run", str(instance), "--run-id", "failed", "--output-root", str(tmp_path), "--rounds", "1", "--cap", "1"]
+    command = [sys.executable, "-m", "qreduce.experiments.facility_location.run", str(instance), "--run-id", "failed", "--output-root", str(tmp_path), "--rounds", "1", "--mis-solver", "dwave_simulated_annealing", "--cap", "1"]
     result = subprocess.run(command, env=environment, capture_output=True, text=True, check=False)
     assert result.returncode == 1

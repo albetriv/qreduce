@@ -133,7 +133,7 @@ def braket_main(argv, *, build_parser, validate_args, portfolio_run_kwargs, conf
             raise ValueError("--local-wait-seconds must be finite and positive.")
 
         kwargs = portfolio_run_kwargs(args)
-        reduction_policy = kwargs.pop("reduction_policy")
+        reduction_policy = kwargs["reduction_policy"]
         export_enabled = kwargs.pop("model_export_enabled")
         export_path = kwargs.pop("model_export_path")
         inputs = build_synthetic_portfolio_inputs(args.run_id, **kwargs)
@@ -141,11 +141,9 @@ def braket_main(argv, *, build_parser, validate_args, portfolio_run_kwargs, conf
         max_rounds = resolved.reduction.max_reduction_rounds
         if max_rounds <= 0:
             raise ValueError("AWS Braket requires active reduction (--max-reduction-rounds > 0).")
-        if resolved.reduction.num_source_mis_candidates > qaoa["final_shots"]:
-            raise ValueError("The number of source MIS candidates cannot exceed the final shots.")
         execution = replace(
-            resolved.mis_execution, random_seed=None, max_distinct_samples=qaoa["final_shots"],
-            requested_solution_count=resolved.reduction.num_source_mis_candidates,
+            resolved.mis_execution, random_seed=None,
+            max_distinct_samples=args.max_distinct_samples or qaoa["final_shots"],
             requested_device_id=args.device_arn,
             provider_parameters={"qaoa": qaoa, "local_wait_seconds": wait},
         )

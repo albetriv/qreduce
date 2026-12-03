@@ -50,7 +50,8 @@ def run_js_generator(configurator: str, field_values: dict) -> dict:
         pytest.skip("Node.js not available")
 
     result = subprocess.run(
-        ["node", str(runner_path), configurator, json.dumps(field_values)],
+        ["node", str(runner_path), configurator,
+         json.dumps({"misSolver": "dwave_simulated_annealing", **field_values})],
         capture_output=True,
         text=True,
         timeout=10,
@@ -73,6 +74,65 @@ def run_js_generator(configurator: str, field_values: dict) -> dict:
 def portfolio_parser():
     """Return the portfolio CLI parser."""
     return build_portfolio_parser()
+
+
+@pytest.mark.parametrize("page,rounds,solver_flag", [
+    ("portfolio", "maxRounds", "--mis-solver-id"),
+    ("portfolio_sr", "maxRounds", "--mis-solver-id"),
+    ("facility_location", "rounds", "--mis-solver"),
+])
+def test_mis_selection_and_sample_limit(page, rounds, solver_flag, monkeypatch):
+    fields = {rounds: "1", "instancePath": "instance.txt", "runId": "uix_mis", "misSolver": ""}
+    missing = run_js_generator(page, fields)
+    assert missing["copyDisabled"] and "Seleziona un backend MIS" in missing["errors"]["misSolver"]
+
+    fields["misSolver"] = "ibm_local_simulator"
+    default = run_js_generator(page, fields)
+    assert default["isValid"], default
+    assert "--max-distinct-samples" not in default["command"]
+    for bad_limit in ("0", "-1", "1.5"):
+        invalid = run_js_generator(page, {**fields, "maxDistinctSamples": bad_limit})
+        assert invalid["copyDisabled"] and invalid["errors"]["maxDistinctSamples"]
+
+    limited = run_js_generator(page, {**fields, "maxDistinctSamples": "7"})
+    assert limited["isValid"], limited
+    tokens = shlex.split(limited["command"])
+    assert tokens[tokens.index(solver_flag) + 1] == "ibm_local_simulator"
+    assert tokens[tokens.index("--max-distinct-samples") + 1] == "7"
+
+    baseline = run_js_generator(page, {**fields, rounds: "0", "maxDistinctSamples": "0"})
+    assert baseline["isValid"], baseline
+    assert solver_flag not in shlex.split(baseline["command"])
+    assert "--max-distinct-samples" not in baseline["command"]
+
+    from importlib import import_module
+    from types import SimpleNamespace
+
+    for result, expected in ((limited, 7), (baseline, None)):
+        tokens = shlex.split(result["command"])
+        module = tokens[4]
+        if page == "facility_location":
+            cli = import_module(module)
+            kwargs_seen = []
+
+            def fake_run(*args, **kwargs):
+                kwargs_seen.append(kwargs)
+                return SimpleNamespace(run_directory="fixture", result=SimpleNamespace(
+                    run_result=SimpleNamespace(run_status=SimpleNamespace(value="success"))))
+
+            monkeypatch.setattr(cli, "run", fake_run)
+            monkeypatch.setattr(cli, "configure_logging", lambda *_: True)
+            monkeypatch.setattr("sys.argv", tokens[4:])
+            cli.main()
+            assert kwargs_seen[0]["max_distinct_samples"] == expected
+            assert kwargs_seen[0]["mis_solver"] == ("ibm_local_simulator" if expected else None)
+        else:
+            cli = import_module(module + ".__main__")
+            parser = cli._build_parser()
+            args = parser.parse_args(tokens[5:])
+            cli._validate_args(parser, args)
+            assert args.max_distinct_samples == expected
+            assert args.mis_solver_id == ("ibm_local_simulator" if expected else None)
 
 
 @pytest.mark.parametrize("value,expected", [("0", "Illimitato"), ("42", "42 s"), ("", "60 s")])
@@ -132,7 +192,8 @@ def facility_parser():
     parser.add_argument("--output-root", default="outputs/facility_location")
     parser.add_argument("--rounds", type=int, default=0)
     parser.add_argument("--solver", default="scip")
-    parser.add_argument("--mis-solver", default="local_greedy")
+    parser.add_argument("--mis-solver")
+    parser.add_argument("--mis-num-reads", type=int)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--max-end-to-end-runtime-seconds", type=float, default=60)
     parser.add_argument("--cap", type=int)
@@ -163,7 +224,7 @@ def get_facility_location_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output-root", default="outputs/facility_location")
     parser.add_argument("--rounds", type=int, default=0)
     parser.add_argument("--solver", default="scip")
-    parser.add_argument("--mis-solver", default="local_greedy")
+    parser.add_argument("--mis-solver")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--max-end-to-end-runtime-seconds", type=float, default=60)
     parser.add_argument("--cap", type=int)
@@ -222,8 +283,8 @@ class TestPortfolioRiskAversion:
 
     def test_reset_restores_default(self):
         result = run_js_generator("portfolio", {"riskAversion": "2.5", "_action": "reset"})
-        assert result["isValid"]
         assert float(result["currentValues"]["riskAversion"]) == 1.0
+        assert result["errors"]["misSolver"]
         assert "--risk-aversion" not in result["command"]
 
 
@@ -278,20 +339,17 @@ class TestPortfolioJSValidation:
 class TestPortfolioJSSolverSwitch:
     """Test that switching solver doesn't break validation."""
 
-    def test_dwave_params_ignored_when_local_greedy(self):
-        """Test that D-Wave params don't cause validation error with local_greedy."""
-        # Set D-Wave params, then switch to local_greedy
-        # The JS should ignore numReads/numSweeps when validating for local_greedy
+    def test_dwave_params_ignored_when_ibm(self):
+        """The IBM simulator ignores D-Wave parameters."""
         result = run_js_generator(
             "portfolio",
             {
                 "runId": "test001",
-                "misSolver": "local_greedy",
+                "misSolver": "ibm_local_simulator",
                 "numReads": "100",
                 "numSweeps": "1000",
             },
         )
-        # Should be valid - D-Wave params are ignored when local_greedy is selected
         assert result["isValid"] is True
         # Command should NOT include D-Wave params
         assert "--mis-num-reads" not in result["command"]
@@ -479,6 +537,20 @@ class TestFacilityLocationJSValidation:
 
 
 class TestFacilityLocationJSCommandGeneration:
+
+    @pytest.mark.parametrize("rounds, solver, reads, valid, emitted", [
+        ("1", "dwave_simulated_annealing", "32", True, True),
+        ("1", "dwave_simulated_annealing", "0", False, False),
+        ("0", "dwave_simulated_annealing", "32", True, False),
+        ("1", "ibm_local_simulator", "32", True, False),
+    ])
+    def test_dwave_reads(self, rounds, solver, reads, valid, emitted):
+        result = run_js_generator("facility_location", {
+            "runId": "test-reads", "rounds": rounds, "misSolver": solver, "numReads": reads,
+        })
+        assert result["isValid"] is valid
+        if valid:
+            assert ("--mis-num-reads 32" in result["command"]) is emitted
     """Test that generated facility location commands are valid."""
 
     def test_generated_command_parses(self, facility_parser):
@@ -745,7 +817,7 @@ class TestPortfolioEmbeddingSelector:
         assert "--mis-embedding-profile" not in result["command"]
 
     def test_embedding_not_emitted_for_other_solver(self):
-        """Test that the retained profile is omitted for local_greedy.
+        """Test that the retained profile is omitted for the IBM simulator.
 
         When the solver is not dwave_simulated_annealing, embedding profile
         should be ignored and not emitted.
@@ -755,7 +827,7 @@ class TestPortfolioEmbeddingSelector:
             {
                 "runId": "embed_test",
                 "maxRounds": "1",
-                "misSolver": "local_greedy",  # Not D-Wave
+                "misSolver": "ibm_local_simulator",  # Not D-Wave
                 "embeddingProfile": "pegasus_p16",  # Should be ignored
             },
         )
@@ -853,7 +925,7 @@ class TestPortfolioEmbeddingDOMTransitions:
         except json.JSONDecodeError:
             pytest.fail(f"Invalid JSON output: {result.stdout}")
 
-    def test_embedding_retained_when_solver_changes_to_local_greedy(self):
+    def test_embedding_retained_when_solver_changes_to_ibm(self):
         """Switching away disables embedding without discarding the selected profile."""
         steps = [
             # Step 1: Set up initial state with D-Wave and hardware embedding
@@ -870,7 +942,7 @@ class TestPortfolioEmbeddingDOMTransitions:
             },
             # Step 2: Disable, but preserve the profile for a return to D-Wave.
             {
-                "set": {"misSolver": "local_greedy"},
+                "set": {"misSolver": "ibm_local_simulator"},
                 "verify": {
                     "embeddingProfile": {"value": "pegasus_p16", "disabled": True},
                 },
@@ -920,14 +992,14 @@ class TestPortfolioEmbeddingDOMTransitions:
         assert result["success"], f"Transition test failed: {result}"
 
     def test_embedding_enabled_when_switching_to_dwave(self):
-        """Test DOM transition: local_greedy -> D-Wave enables embedding selector."""
+        """Switching from IBM to D-Wave enables the embedding selector."""
         steps = [
-            # Step 1: Start with local_greedy
+            # Step 1: Start with the IBM simulator
             {
                 "set": {
                     "runId": "transition_test",
                     "maxRounds": "1",
-                    "misSolver": "local_greedy",
+                    "misSolver": "ibm_local_simulator",
                 },
                 "verify": {
                     "embeddingProfile": {"value": "none", "disabled": True},
@@ -1153,14 +1225,14 @@ class TestPortfolioPasqalBackend:
         # Pasqal params should not appear
         assert "--pasqal-shots" not in result2["command"]
 
-    def test_pasqal_params_ignored_when_greedy(self):
-        """Test that Pasqal params don't affect validation when local_greedy is selected."""
+    def test_pasqal_params_ignored_when_ibm(self):
+        """Pasqal parameters do not affect validation for the IBM simulator."""
         result = run_js_generator(
             "portfolio",
             {
-                "runId": "greedy_test",
+                "runId": "ibm_test",
                 "maxRounds": "1",
-                "misSolver": "local_greedy",
+                "misSolver": "ibm_local_simulator",
                 "pasqalShots": "200",  # Should be ignored
             },
         )
@@ -1313,7 +1385,7 @@ class TestSolverInfoPanelDOMTransitions:
                 "cliPreview": {"includes": ["pasqal_local", "--pasqal-shots 250"], "excludes": cloud_flags},
                 "copyCommand": {"disabled": False},
             }},
-            {"set": {"misSolver": "local_greedy"}, "verify": {
+            {"set": {"misSolver": "ibm_local_simulator"}, "verify": {
                 "pasqalShots": {"visible": False, "disabled": True},
                 "cliPreview": {"excludes": [*cloud_flags, "--pasqal-shots"]},
             }},
@@ -1335,7 +1407,7 @@ class TestSolverInfoPanelDOMTransitions:
     def test_candidate_count_baseline_and_backend_transitions(self):
         """Baseline preserves the value but ignores its validation and flag."""
         steps = [
-            {"set": {"numSourceMisCandidates": "5"}, "verify": {
+            {"set": {"numSourceMisCandidates": "5", "misSolver": "dwave_simulated_annealing"}, "verify": {
                 "numSourceMisCandidates": {"disabled": False},
                 "cliPreview": {"includes": "--num-source-mis-candidates 5"},
             }},
@@ -1355,7 +1427,7 @@ class TestSolverInfoPanelDOMTransitions:
                 "copyCommand": {"disabled": False},
             }},
         ]
-        for backend in ["dwave_simulated_annealing", "pasqal_local", "local_greedy"]:
+        for backend in ["dwave_simulated_annealing", "pasqal_local", "ibm_local_simulator"]:
             steps.append({"set": {"misSolver": backend}, "verify": {
                 "numSourceMisCandidates": {"disabled": False, "value": "5"},
                 "cliPreview": {"includes": "--num-source-mis-candidates 5"},
@@ -1380,7 +1452,6 @@ class TestSolverInfoPanelDOMTransitions:
                 "verify": {
                     "dwaveParams": {"display": ""},  # Visible (not hidden)
                     "pasqalParams": {"display": "none"},
-                    "greedyParams": {"display": "none"},
                     "misBaselineNotice": {"exists": False},
                 },
             },
@@ -1390,7 +1461,6 @@ class TestSolverInfoPanelDOMTransitions:
                 "verify": {
                     "dwaveParams": {"display": "none"},
                     "pasqalParams": {"display": "none"},
-                    "greedyParams": {"display": "none"},
                     "misBaselineNotice": {"display": ""},  # Visible
                 },
             },
@@ -1402,16 +1472,16 @@ class TestSolverInfoPanelDOMTransitions:
     def test_mis_params_switch_between_solvers(self):
         """Test that switching MIS solver shows only the relevant param section."""
         steps = [
-            # Step 1: Start with greedy
+            # Step 1: Start with IBM
             {
                 "set": {
                     "runId": "solver_switch_test",
                     "maxRounds": "1",
-                    "misSolver": "local_greedy",
+                    "misSolver": "ibm_local_simulator",
                 },
                 "verify": {
                     "dwaveParams": {"display": "none"},
-                    "greedyParams": {"display": ""},
+                    "ibmShots": {"disabled": False},
                 },
             },
             # Step 2: Switch to D-Wave
@@ -1419,7 +1489,7 @@ class TestSolverInfoPanelDOMTransitions:
                 "set": {"misSolver": "dwave_simulated_annealing"},
                 "verify": {
                     "dwaveParams": {"display": ""},
-                    "greedyParams": {"display": "none"},
+                    "ibmShots": {"disabled": True},
                 },
             },
             # Step 3: Switch to Pasqal
@@ -1428,7 +1498,7 @@ class TestSolverInfoPanelDOMTransitions:
                 "verify": {
                     "dwaveParams": {"display": "none"},
                     "pasqalParams": {"display": ""},
-                    "greedyParams": {"display": "none"},
+                    "ibmShots": {"disabled": True},
                 },
             },
         ]
@@ -1439,16 +1509,16 @@ class TestSolverInfoPanelDOMTransitions:
     def test_facility_location_mis_params_toggle(self):
         """Test that facility_location shows correct MIS params (no Pasqal option)."""
         steps = [
-            # Step 1: Reduction with greedy
+            # Step 1: Reduction with IBM
             {
                 "set": {
                     "runId": "fl_panel_test",
                     "rounds": "1",
-                    "misSolver": "local_greedy",
+                    "misSolver": "ibm_local_simulator",
                 },
                 "verify": {
                     "dwaveParams": {"display": "none"},
-                    "greedyParams": {"display": ""},
+                    "ibmShots": {"disabled": False},
                     "misBaselineNotice": {"exists": False},
                 },
             },
@@ -1457,7 +1527,7 @@ class TestSolverInfoPanelDOMTransitions:
                 "set": {"misSolver": "dwave_simulated_annealing"},
                 "verify": {
                     "dwaveParams": {"display": ""},
-                    "greedyParams": {"display": "none"},
+                    "ibmShots": {"disabled": True},
                 },
             },
             # Step 3: Switch to baseline
@@ -1465,7 +1535,7 @@ class TestSolverInfoPanelDOMTransitions:
                 "set": {"rounds": "0"},
                 "verify": {
                     "dwaveParams": {"display": "none"},
-                    "greedyParams": {"display": "none"},
+                    "ibmShots": {"disabled": True},
                     "misBaselineNotice": {"display": ""},
                 },
             },

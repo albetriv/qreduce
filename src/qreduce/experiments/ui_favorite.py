@@ -20,6 +20,7 @@ _COMMON = {
     "model-export": "modelExport",
     "ibm-shots": "ibmShots",
     "ibm-seed": "ibmSeed",
+    "max-distinct-samples": "maxDistinctSamples",
 }
 _PORTFOLIO = {
     "asset-count": "assetCount",
@@ -86,6 +87,7 @@ _FACILITY = {
     "rounds": "rounds",
     "solver": "solver",
     "mis-solver": "misSolver",
+    "mis-num-reads": "numReads",
     "seed": "seed",
     "max-end-to-end-runtime-seconds": "maxEndToEndRuntime",
     "cap": "cap",
@@ -127,7 +129,8 @@ _DEFAULTS = {
         "domainRecovery": "fail",
         "infeasibleRecovery": "fail",
         "recoveryAttempts": "",
-        "misSolver": "local_greedy",
+        "misSolver": "",
+        "maxDistinctSamples": "",
         "classicalSolver": "scip",
         "classicalTimeLimit": "",
         "numReads": "",
@@ -180,7 +183,8 @@ _DEFAULTS = {
         "recoveryDomainTooSmall": "fail",
         "recoveryInfeasible": "fail",
         "maxRecovery": "0",
-        "misSolver": "local_greedy",
+        "misSolver": "",
+        "maxDistinctSamples": "",
         "classicalSolver": "scip",
         "classicalTimeout": "60",
         "misNumReads": "",
@@ -213,7 +217,9 @@ _DEFAULTS = {
         "seed": "7",
         "protectAll": False,
         "solver": "scip",
-        "misSolver": "local_greedy",
+        "misSolver": "",
+        "numReads": "",
+        "maxDistinctSamples": "",
         "ibmShots": "",
         "ibmSeed": "",
         "modelExport": False,
@@ -239,7 +245,6 @@ _SELECTS = {
 }
 _SOLVERS = {
     "portfolio_mv": {
-        "local_greedy",
         "dwave_simulated_annealing",
         "pasqal_local",
         "pasqal_cloud_emulator",
@@ -247,13 +252,11 @@ _SOLVERS = {
         "ibm_cloud_qpu",
     },
     "portfolio_sr": {
-        "local_greedy",
         "dwave_simulated_annealing",
         "pasqal_local",
         "ibm_local_simulator",
     },
     "facility_location": {
-        "local_greedy",
         "dwave_simulated_annealing",
         "ibm_local_simulator",
     },
@@ -330,8 +333,26 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
     for field, choices in _SELECTS.items():
         if field in fields and fields[field] not in choices:
             raise ValueError(f"Unsupported {field}: {fields[field]}")
-    if fields["misSolver"] not in _SOLVERS[family]:
+    rounds_key = "rounds" if family == "facility_location" else "maxRounds"
+    try:
+        rounds = int(fields[rounds_key])
+    except ValueError as exc:
+        raise ValueError("Reduction rounds must be a non-negative integer") from exc
+    if rounds < 0:
+        raise ValueError("Reduction rounds must be a non-negative integer")
+    if fields["misSolver"] and fields["misSolver"] not in _SOLVERS[family]:
         raise ValueError(f"Unsupported misSolver: {fields['misSolver']}")
+    if rounds and not fields["misSolver"]:
+        raise ValueError("An explicit MIS solver is required when reduction is active")
+    if "max-distinct-samples" in seen:
+        try:
+            limit = int(fields["maxDistinctSamples"])
+        except ValueError as exc:
+            raise ValueError("--max-distinct-samples must be a positive integer") from exc
+        if limit < 1:
+            raise ValueError("--max-distinct-samples must be a positive integer")
+        if not rounds:
+            raise ValueError("--max-distinct-samples requires active reduction")
     if family == "portfolio_sr" and fields["embeddingProfile"] == "none":
         raise ValueError("The SR UI represents no embedding as an empty value")
     if (
@@ -348,6 +369,10 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
     }
     if seen & dwave_options and solver != "dwave_simulated_annealing":
         raise ValueError("D-Wave options require the D-Wave solver")
+    if family == "facility_location" and "mis-num-reads" in seen:
+        from .facility_location.run import _validate_dwave_reads
+
+        _validate_dwave_reads(rounds, solver, int(fields["numReads"]))
     if "mis-chain-strength" in seen and fields["embeddingProfile"] not in {
         "pegasus_p16",
         "zephyr_z12",
@@ -371,7 +396,7 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
             raise ValueError("IBM options do not match the selected solver")
     if solver == "ibm_cloud_qpu" and not fields["ibmDevice"].strip():
         raise ValueError("IBM cloud solver requires --ibm-device")
-    if family != "facility_location" and fields["maxRounds"] in {"0", "0.0"}:
+    if family != "facility_location" and not rounds:
         reduction_flags = dwave_options | {
             "mis-solver-id",
             "pasqal-shots",

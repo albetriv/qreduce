@@ -332,7 +332,7 @@ class TestModeTransitions:
     def test_baseline_roundtrip(self, configurator, rounds, field, flag) -> None:
         """Preserve invalid values, ignore in baseline, and revalidate on return."""
         steps = self.run_steps(configurator, [
-            {"set": {"runId": "test001", rounds: "1", field: "2"},
+            {"set": {"runId": "test001", rounds: "1", "misSolver": "dwave_simulated_annealing", field: "2"},
              "verify": {field: {"value": "2", "disabled": False}}},
             {"set": {rounds: "0"}, "verify": {field: {"value": "2", "disabled": True}}},
             {"set": {rounds: "1"}, "verify": {field: {"value": "2", "disabled": False}}},
@@ -341,7 +341,9 @@ class TestModeTransitions:
             {"set": {rounds: "1"}, "verify": {field: {"value": "0.7", "disabled": False}}},
             {"action": "reset"},
         ])
-        assert [step["copyDisabled"] for step in steps] == [True, False, True, False, False, False, False]
+        assert [step["copyDisabled"] for step in steps] == [
+            True, False, True, False, False, False, configurator != "facility_location",
+        ]
         for index in (1, 4, 6):
             assert flag not in steps[index]["command"]
         for index in (3, 5):
@@ -356,7 +358,8 @@ class TestModeTransitions:
     def test_edge_mode_roundtrip(self, configurator, field, flag) -> None:
         """Ignore inactive tolerances without losing their values or validation."""
         steps = self.run_steps(configurator, [
-            {"set": {"runId": "test001", "maxRounds": "1", "edgeMode": "near_duplicate", field: "-1"}},
+            {"set": {"runId": "test001", "maxRounds": "1", "misSolver": "dwave_simulated_annealing",
+                     "edgeMode": "near_duplicate", field: "-1"}},
             {"set": {"edgeMode": "correlation_only"},
              "verify": {field: {"value": "-1", "disabled": True}}},
             {"set": {"edgeMode": "near_duplicate"},

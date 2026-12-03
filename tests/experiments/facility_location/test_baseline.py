@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -7,6 +9,26 @@ from qreduce.experiments.facility_location.formulation import (
     FacilityLocationResidualProblem,
 )
 from qreduce.experiments.facility_location.postcheck import validate_solution
+
+
+@pytest.mark.parametrize("options, diagnostic", [
+    (["--rounds", "1", "--mis-solver", "dwave_simulated_annealing", "--mis-num-reads", "0"],
+     "--mis-num-reads must be a positive integer"),
+    (["--mis-solver", "dwave_simulated_annealing", "--mis-num-reads", "32"],
+     "--mis-num-reads requires active reduction"),
+    (["--rounds", "1", "--mis-solver", "ibm_local_simulator", "--mis-num-reads", "32"],
+     "--mis-num-reads requires active reduction"),
+])
+def test_cli_rejects_invalid_dwave_reads(tmp_path, options, diagnostic):
+    output = tmp_path / "runs"
+    result = subprocess.run(
+        [sys.executable, "-m", "qreduce.experiments.facility_location.run",
+         str(tmp_path / "missing-instance"), "--run-id", "invalid", "--output-root", str(output), *options],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert diagnostic in result.stderr
+    assert not output.exists()
 
 
 def test_parser_and_objective_use_full_demand_costs():

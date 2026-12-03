@@ -114,6 +114,8 @@ def test_backend_compiles_qubo_and_preserves_ocean_samples(monkeypatch) -> None:
                 data=lambda **kwargs: (
                     SimpleNamespace(sample={"a": 1, "b": 0, "c": 1}, energy=-4.0, num_occurrences=3),
                     SimpleNamespace(sample={"a": 0, "b": 1, "c": 1}, energy=-3.0, num_occurrences=1),
+                    SimpleNamespace(sample={"c": 1, "a": 1, "b": 0}, energy=-4.0, num_occurrences=2),
+                    SimpleNamespace(sample={"a": 1, "b": 1, "c": 0}, energy=-1.0, num_occurrences=1),
                 )
             )
 
@@ -141,7 +143,6 @@ def test_backend_compiles_qubo_and_preserves_ocean_samples(monkeypatch) -> None:
             compiled_job_id=compilation.compiled_job.compiled_job_id,
             node_order=problem.graph.node_ids,
             random_seed=19,
-            requested_solution_count=2,
             remaining_time_seconds=5.0,
             execution_parameters={"num_reads": 7, "num_sweeps": 20},
         ),
@@ -157,9 +158,9 @@ def test_backend_compiles_qubo_and_preserves_ocean_samples(monkeypatch) -> None:
     assert recorded["offset"] == 0.0
     assert recorded["bqm"] == "fake-bqm"
     assert recorded["parameters"] == {"num_reads": 7, "num_sweeps": 20, "seed": 19}
-    assert tuple(sample.delta for sample in result.samples) == ((1, 0, 1), (0, 1, 1))
-    assert tuple(sample.occurrence_count for sample in result.samples) == (3, 1)
-    assert all(sample.backend_reported_score == energy for sample, energy in zip(result.samples, (-4.0, -3.0), strict=True))
+    assert tuple(sample.delta for sample in result.samples) == ((0, 1, 1), (1, 0, 1), (1, 1, 0))
+    assert tuple(sample.occurrence_count for sample in result.samples) == (1, 5, 1)
+    assert tuple(sample.backend_reported_score for sample in result.samples) == (-3.0, -4.0, -1.0)
     assert all(sample.source_provider_id == "dwave" for sample in result.samples)
     assert all(sample.source_backend_id == "simulated_annealing" for sample in result.samples)
     assert all(sample.execution_runtime_seconds is not None for sample in result.samples)
@@ -168,7 +169,7 @@ def test_backend_compiles_qubo_and_preserves_ocean_samples(monkeypatch) -> None:
         sample.effective_execution_parameters == {"num_reads": 7, "num_sweeps": 20, "seed": 19}
         for sample in result.samples
     )
-    assert result.effective_execution_parameters == {"num_reads": 7, "num_sweeps": 20, "seed": 19}
+    assert result.effective_execution_parameters == {"num_reads": 7, "num_sweeps": 20, "seed": 19, "effective_shots": 7}
 
 
 def test_backend_rejects_mis_graph_without_silent_representation_substitution(monkeypatch) -> None:
@@ -245,7 +246,6 @@ def test_backend_rejects_malformed_ocean_sample_labels_and_values(monkeypatch, b
             compiled_job_id=compilation.compiled_job.compiled_job_id,
             node_order=problem.graph.node_ids,
             random_seed=None,
-            requested_solution_count=1,
             remaining_time_seconds=5.0,
         ),
     )
@@ -304,7 +304,6 @@ def test_solve_rejects_hardware_profile_without_embedding(monkeypatch) -> None:
             compiled_job_id=fake_hardware_job.compiled_job_id,
             node_order=problem.graph.node_ids,
             random_seed=None,
-            requested_solution_count=1,
             remaining_time_seconds=5.0,
         ),
     )
@@ -366,7 +365,6 @@ def test_solve_rejects_hardware_profile_with_empty_embedding(monkeypatch) -> Non
             compiled_job_id=fake_hardware_job.compiled_job_id,
             node_order=problem.graph.node_ids,
             random_seed=None,
-            requested_solution_count=1,
             remaining_time_seconds=5.0,
         ),
     )

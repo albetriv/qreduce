@@ -392,10 +392,17 @@
             </div>
 
             <div class="form-grid">
-              <!-- PARAM_DESC: Solver MIS: local_greedy, dwave_simulated_annealing o pasqal_local (emulazione locale). -->
+              <!-- PARAM_DESC: Backend MWIS. La scelta è obbligatoria solo con riduzione attiva. -->
               <div class="field">
                 <label for="misSolver">Solver MIS <span class="param">--mis-solver-id</span></label>
                 <select id="misSolver" data-mis-family="portfolio_sr"></select>
+                <p class="error" role="status"></p>
+              </div>
+              <!-- PARAM_DESC: Limita le bitstring distinte elaborate per round, non le letture del backend né i campioni grezzi salvati. Se vuoto, usa il budget finale di campionamento, se dichiarato. -->
+              <div class="field">
+                <label for="maxDistinctSamples">Limite bitstring elaborate <span class="param">--max-distinct-samples</span></label>
+                <input id="maxDistinctSamples" type="number" min="1" step="1" placeholder="Automatico" data-favorite-default="">
+                <p class="error" role="status"></p>
               </div>
               <!-- PARAM_DESC: Solver classico: scip o cplex. -->
               <div class="field">
@@ -477,7 +484,6 @@
                 </div>
               </div>
 
-              <!-- Greedy has no configurable parameters -->
               <div id="ibmParams" hidden>
                 <p>Parametri per il simulatore IBM Aer locale.</p>
                 <!-- PARAM_DESC: Numero di misure per il simulatore IBM Aer. Intero da 1 a 100000; default 100. Disponibile solo con riduzione attiva. -->
@@ -492,11 +498,6 @@
                   <input id="ibmSeed" data-favorite-default="" type="number" min="0" max="4294967295" step="1" placeholder="17">
                   <div class="error" role="status"></div>
                 </div>
-              </div>
-              <div id="greedyParams" style="display: none;">
-                <p class="muted" style="font-size: 0.8rem;">
-                  <code>local_greedy</code> non ha parametri configurabili.
-                </p>
               </div>
             </div>
 
@@ -610,7 +611,7 @@
         <ul class="summary-list">
           <li><span>Asset</span><strong id="summaryAssets">50</strong></li>
           <li><span>Riduzione</span><strong id="summaryReduction">1 round</strong></li>
-          <li><span>Backend MIS</span><strong id="summaryMis">local_greedy</strong></li>
+          <li><span>Backend MIS</span><strong id="summaryMis">—</strong></li>
           <li><span>Backend classico</span><strong id="summaryClassical">scip</strong></li>
         </ul>
 
@@ -675,7 +676,7 @@
       recoveryInfeasible: 'fail',
       recoveryDomainTooSmall: 'fail',
       maxRecovery: 0,
-      misSolver: 'local_greedy',
+      misSolver: '',
       classicalSolver: 'scip',
       classicalTimeout: 60,
     };
@@ -772,7 +773,7 @@
       const reduction = isReductionActive();
       const dwave = isDwaveSolver();
       const pasqal = isPasqalSolver();
-      const greedy = $('misSolver').value === 'local_greedy';
+      $('misSolver').disabled = !reduction;
       C.updateIbmControls(reduction);
       const nearDup = isNearDuplicateMode();
 
@@ -810,19 +811,16 @@
       // MIS params card: show appropriate section based on solver and mode
       var dwaveParamsSection = $('dwaveParams');
       var pasqalParamsSection = $('pasqalParams');
-      var greedyParamsSection = $('greedyParams');
       $('misParamsCard').hidden = !reduction;
 
       if (!reduction) {
         // Baseline mode: show notice, hide all params
         if (dwaveParamsSection) dwaveParamsSection.style.display = 'none';
         if (pasqalParamsSection) pasqalParamsSection.style.display = 'none';
-        if (greedyParamsSection) greedyParamsSection.style.display = 'none';
       } else {
         // Reduction active: show params for selected solver
         if (dwaveParamsSection) dwaveParamsSection.style.display = dwave ? '' : 'none';
         if (pasqalParamsSection) pasqalParamsSection.style.display = pasqal ? '' : 'none';
-        if (greedyParamsSection) greedyParamsSection.style.display = greedy ? '' : 'none';
       }
 
       // D-Wave params: disabled if not D-Wave OR if baseline mode
@@ -844,7 +842,7 @@
       $('maxRecovery').disabled = !recoveryEnabled;
 
       // Reduction-specific fields: disabled in baseline mode
-      var reductionFields = ['minItems', 'maxItems', 'minReductionRatio', 'numSourceMisCandidates'];
+      var reductionFields = ['minItems', 'maxItems', 'minReductionRatio', 'numSourceMisCandidates', 'maxDistinctSamples'];
       reductionFields.forEach(function (id) {
         var el = $(id);
         if (el) {
@@ -929,6 +927,7 @@
     function validate() {
       let valid = true;
       clearErrors(form);
+      if (!C.validateMisReduction(isReductionActive(), setError)) valid = false;
       if (!C.validateIbmOptions(isReductionActive(), setError)) valid = false;
       $('maxRuntime').setAttribute('aria-invalid', 'false');
       if (!C.chainStrengthState(isReductionActive(), isDwaveSolver()).valid) {
@@ -1241,9 +1240,8 @@
         C.appendIbmOptions(args, true);
 
         // MIS Solver (only matters if reduction is active)
-        if ($('misSolver').value !== DEFAULTS.misSolver) {
-          args.push({ flag: '--mis-solver-id', value: $('misSolver').value });
-        }
+        args.push({ flag: '--mis-solver-id', value: $('misSolver').value });
+        C.appendMaxDistinctSamples(args);
 
         // D-Wave params (only if D-Wave solver AND reduction active)
         if (isDwaveSolver()) {
@@ -1389,11 +1387,11 @@
       } else if (rounds.value === 1) {
         modeText = 'single pass';
         reductionText = '1 round';
-        misText = $('misSolver').value;
+        misText = $('misSolver').value || 'Da selezionare';
       } else {
         modeText = 'multi-round';
         reductionText = rounds.value + ' rounds';
-        misText = $('misSolver').value;
+        misText = $('misSolver').value || 'Da selezionare';
       }
       $('summaryMode').textContent = modeText;
       $('summaryReduction').textContent = reductionText;
@@ -1441,6 +1439,7 @@
       $('targetBinary').value = '';
       $('minReductionRatio').value = '';
       $('numSourceMisCandidates').value = '';
+      $('maxDistinctSamples').value = '';
       $('maxRuntime').value = DEFAULTS.maxRuntime;
       $('recoveryDomainTooSmall').value = DEFAULTS.recoveryDomainTooSmall;
       $('recoveryInfeasible').value = DEFAULTS.recoveryInfeasible;

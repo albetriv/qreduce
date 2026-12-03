@@ -23,7 +23,7 @@ from qreduce.status import RunStatus
 
 def test_synthetic_portfolio_factory_is_deterministic() -> None:
     """The reference experiment keeps its factorial-model data and run identity."""
-    inputs = build_synthetic_portfolio_inputs("run-001")
+    inputs = build_synthetic_portfolio_inputs("run-001", mis_solver_id="dwave_simulated_annealing")
 
     assert inputs.config.run_identity.run_id == "run-001"
     # Default is 30 assets with numeric format
@@ -33,13 +33,13 @@ def test_synthetic_portfolio_factory_is_deterministic() -> None:
     # Default graph policy uses near_duplicate with 0.90 threshold
     assert inputs.graph_policy.edge_mode == "near_duplicate"
     assert inputs.graph_policy.correlation_absolute_threshold == pytest.approx(0.90)
-    assert inputs.config.mis_solver_id == "local_greedy"
+    assert inputs.config.mis_solver_id == "dwave_simulated_annealing"
     assert inputs.config.classical_solve.classical_solver_id == "scip"
 
 
 def test_synthetic_portfolio_factory_with_custom_asset_count() -> None:
     """Asset count parameter creates correctly sized problem."""
-    inputs = build_synthetic_portfolio_inputs("run-002", asset_count=12)
+    inputs = build_synthetic_portfolio_inputs("run-002", mis_solver_id="dwave_simulated_annealing", asset_count=12)
 
     assert len(inputs.problem.asset_ids) == 12
     assert inputs.problem.asset_ids == tuple(f"asset-{i:03d}" for i in range(12))
@@ -65,9 +65,9 @@ def test_synthetic_portfolio_factory_configures_dwave_and_cplex_explicitly() -> 
 
 
 def test_synthetic_portfolio_factory_rejects_dwave_parameters_for_other_mis_solvers() -> None:
-    """Provider-specific Ocean parameters are not silently accepted by local_greedy."""
+    """Provider-specific Ocean parameters are not silently accepted by another backend."""
     with pytest.raises(ValueError, match="dwave_simulated_annealing"):
-        build_synthetic_portfolio_inputs("run-001", mis_num_reads=100)
+        build_synthetic_portfolio_inputs("run-001", mis_solver_id="ibm_local_simulator", mis_num_reads=100)
 
 
 def test_synthetic_portfolio_factory_with_custom_policies() -> None:
@@ -76,7 +76,7 @@ def test_synthetic_portfolio_factory_with_custom_policies() -> None:
     graph_policy = default_graph_policy("correlation_only", correlation_threshold=0.5)
 
     inputs = build_synthetic_portfolio_inputs(
-        "run-custom",
+        "run-custom", mis_solver_id="dwave_simulated_annealing",
         asset_count=15,
         generation_policy=gen_policy,
         graph_policy=graph_policy,
@@ -99,7 +99,7 @@ def test_synthetic_portfolio_analysis_uses_persisted_artifacts(monkeypatch, tmp_
     # Use 10 assets for faster test, correlation_only for predictable edges
     graph_policy = default_graph_policy("correlation_only", correlation_threshold=0.5)
     run = run_portfolio_experiment(
-        "run-001",
+        "run-001", mis_solver_id="dwave_simulated_annealing",
         output_root=tmp_path,
         asset_count=10,
         graph_policy=graph_policy,
@@ -130,7 +130,7 @@ def test_synthetic_portfolio_analysis_rejects_a_different_experiment(monkeypatch
         raise ModuleNotFoundError(module_name)
 
     monkeypatch.setattr("qreduce.solving.residual.scip_backend._import_module", missing_scip)
-    run = run_portfolio_experiment("run-001", output_root=tmp_path, asset_count=10)
+    run = run_portfolio_experiment("run-001", mis_solver_id="dwave_simulated_annealing", output_root=tmp_path, asset_count=10)
     manifest_path = run.run_directory / "run_manifest.json"
     manifest_path.write_text(
         manifest_path.read_text(encoding="utf-8").replace(
@@ -152,7 +152,7 @@ def test_synthetic_portfolio_analysis_parametric_asset_count(monkeypatch, tmp_pa
     monkeypatch.setattr("qreduce.solving.residual.scip_backend._import_module", missing_scip)
 
     run = run_portfolio_experiment(
-        "run-12",
+        "run-12", mis_solver_id="dwave_simulated_annealing",
         output_root=tmp_path,
         asset_count=12,
     )
@@ -206,7 +206,7 @@ def test_unified_api_with_reduction_policy(monkeypatch, tmp_path: Path) -> None:
         max_end_to_end_runtime_seconds=60.0,
     )
     run = run_portfolio_experiment(
-        "multi",
+        "multi", mis_solver_id="dwave_simulated_annealing",
         output_root=tmp_path,
         asset_count=10,
         reduction_policy=multi_policy,
@@ -228,7 +228,7 @@ class TestRiskAversionEndToEnd:
         monkeypatch.setattr("qreduce.solving.residual.scip_backend._import_module", missing_scip)
 
         run = run_portfolio_experiment(
-            "risk-test",
+            "risk-test", mis_solver_id="dwave_simulated_annealing",
             output_root=tmp_path,
             asset_count=10,
             risk_aversion=2.5,
@@ -248,7 +248,7 @@ class TestRiskAversionEndToEnd:
         monkeypatch.setattr("qreduce.solving.residual.scip_backend._import_module", missing_scip)
 
         run = run_portfolio_experiment(
-            "default-risk",
+            "default-risk", mis_solver_id="dwave_simulated_annealing",
             output_root=tmp_path,
             asset_count=10,
         )
@@ -304,7 +304,7 @@ class TestRiskAversionEndToEnd:
             max_end_to_end_runtime_seconds=60.0,
         )
         run = run_portfolio_experiment(
-            "multi-risk",
+            "multi-risk", mis_solver_id="dwave_simulated_annealing",
             output_root=tmp_path,
             asset_count=10,
             risk_aversion=0.5,

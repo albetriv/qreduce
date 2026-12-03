@@ -210,15 +210,20 @@ def _execute_reduction_round_with_counts(
         _started_at=_started_at,
         _round_index=_round_index,
     )
-    if result.candidate_records:
+    if result.mis_execution_result is not None:
+        execution = result.mis_execution_result
+        received_count = len({(sample.node_order, sample.delta) for sample in execution.samples})
         processed = tuple(
             record for record in result.candidate_records
             if record.repair_status != "not_processed_after_deduplication"
         )
         result = replace(result, metrics={
             **result.metrics,
-            "unique_sample_count": len(result.candidate_records),
+            "effective_mis_reads": execution.effective_execution_parameters.get("effective_shots"),
+            "received_distinct_sample_count": received_count,
+            "unique_sample_count": received_count,
             "processed_unique_sample_count": len(processed),
+            "aggregated_candidate_count": len(result.selected_mis_samples),
             "repaired_candidate_count": sum(
                 record.repair_status == "repaired" for record in processed
             ),
@@ -280,6 +285,7 @@ def _execute_reduction_round(
     _round_index: int = 0,
 ) -> RoundExecutionResult:
     """Run one reduction using built-in solver factories and optional extensions."""
+    assert config.mis_solver_id is not None and config.mis_execution is not None
     if (
         config.classical_solve.model_export_enabled
         and _model_export_write_path is None
@@ -405,7 +411,6 @@ def _execute_reduction_round(
                 compiled_job_id=compilation.compiled_job.compiled_job_id,
                 node_order=graph.node_ids,
                 random_seed=config.mis_execution.random_seed,
-                requested_solution_count=config.mis_execution.requested_solution_count,
                 remaining_time_seconds=execution_timeout_value,
                 execution_parameters=config.mis_execution.provider_parameters,
             ),
@@ -468,21 +473,19 @@ def _execute_reduction_round(
         )
     # Deduplicate before applying the processing limit. Lexicographic bit-vector
     # order can otherwise discard the best feasible sample (notably for Aer).
-    all_distinct = deduplicate_raw_mis_samples(
-        normalized.samples, max(1, len(normalized.samples))
-    )
+    all_distinct = deduplicate_raw_mis_samples(normalized.samples, None)
     ranked_distinct = tuple(sorted(
         all_distinct.samples,
         key=lambda sample: (not sample.is_independent_set, _candidate_rank_key(sample)),
     ))
-    limit = config.mis_execution.max_distinct_samples
+    limit = config.mis_execution.max_distinct_samples or len(ranked_distinct)
     deduplicated = DeduplicationResult(
         samples=ranked_distinct[:limit], discarded_samples=ranked_distinct[limit:]
     )
     valid_samples = _valid_or_repaired_samples(
         canonical_problem, deduplicated.samples, config
     )
-    unique_candidates = deduplicate_raw_mis_samples(valid_samples, max(1, len(valid_samples))).samples
+    unique_candidates = deduplicate_raw_mis_samples(valid_samples, None).samples
     selected_samples, selection_rejection_reasons = _select_diverse_samples_with_audit(
         unique_candidates, config
     )

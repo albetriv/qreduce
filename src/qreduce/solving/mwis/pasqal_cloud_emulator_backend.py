@@ -10,6 +10,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
+from qreduce.config import DEFAULT_MIS_SHOTS
 from qreduce.capabilities import RuntimeCapabilities
 from qreduce.cloud_tls import CloudTLSConfigurationError
 from qreduce.solving.mwis.audit import WeightEncodingMode
@@ -165,7 +166,6 @@ class PasqalCloudEmulatorMISBackend:
             runtime_available=available,
             supported_problem_forms=frozenset({ProblemForm.MIS_GRAPH}),
             supports_random_seed=False,
-            supports_solution_count=True,
             supports_execution_time_limit=True,
             supports_compilation_time_limit=False,
             supports_async_execution=False,  # Pipeline uses synchronous solve()
@@ -436,7 +436,7 @@ class PasqalCloudEmulatorMISBackend:
         """
         start = perf_counter()
         caps = self.capabilities()
-        shots = request.execution_parameters.get("shots", request.requested_solution_count)
+        shots = request.execution_parameters.get("shots", DEFAULT_MIS_SHOTS)
 
         def result(
             samples: list[RawMISSample],

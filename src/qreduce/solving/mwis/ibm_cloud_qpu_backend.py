@@ -7,6 +7,7 @@ from io import BytesIO
 from time import monotonic
 from types import SimpleNamespace
 
+from qreduce.config import DEFAULT_IBM_QPU_SHOTS
 from qreduce.artifacts.metadata import canonical_json_bytes
 from qreduce.capabilities import RuntimeCapabilities
 from qreduce.mwis.graph import CanonicalMWISProblem, ReductionGraph
@@ -41,7 +42,7 @@ from qreduce.solving.mwis.ibm_qpu_runtime import (
 from qreduce.solving.mwis.normalization import normalize_backend_result
 from qreduce.status import BackendFamily, ExecutionMode, ProblemForm, TerminalReason
 
-DEFAULT_SHOTS = 1024
+DEFAULT_SHOTS = DEFAULT_IBM_QPU_SHOTS
 MAX_SHOTS = 100_000
 logger = logging.getLogger(__name__)
 
@@ -154,7 +155,6 @@ class IBMCloudQPUMISBackend:
             runtime_available=reason is None,
             supported_problem_forms=frozenset({ProblemForm.QUBO}),
             supports_random_seed=False,
-            supports_solution_count=True,
             supports_execution_time_limit=True,
             supports_compilation_time_limit=False,
             supports_async_execution=False,
@@ -416,7 +416,7 @@ class IBMCloudQPUMISBackend:
             logical.metadata = {"qaoa_parameters": list(optimum.parameters)}
             samples, _, stored = execute(logical, "final")
             params.update(
-                correlation_id=stored.correlation_id, submission_state="completed"
+                correlation_id=stored.correlation_id, submission_state="completed", effective_shots=shots,
             )
             phase = "decode"
             return self._result(
@@ -529,6 +529,7 @@ class IBMCloudQPUMISBackend:
         )
         params = {
             "shots": stored.binding.shots,
+            "effective_shots": stored.binding.shots,
             "job_id": stored.job_id,
             "correlation_id": stored.correlation_id,
             "submission_state": "completed",

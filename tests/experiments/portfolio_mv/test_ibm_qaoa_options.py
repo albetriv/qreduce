@@ -86,7 +86,7 @@ def test_cli_parsing_and_validation():
     args = parser.parse_args(["--run-id", "test", "--mis-solver-id", "ibm_local_simulator", "--ibm-qaoa-reps", "3", "--ibm-qaoa-maxiter", "42"])
     _validate_args(parser, args)
     assert (args.ibm_qaoa_reps, args.ibm_qaoa_maxiter) == (3, 42)
-    args.mis_solver_id = "local_greedy"
+    args.mis_solver_id = "dwave_simulated_annealing"
     with pytest.raises(SystemExit):
         _validate_args(parser, args)
 

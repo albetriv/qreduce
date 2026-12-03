@@ -66,11 +66,13 @@ _COMMON_ARGS = (
     "--asset-count", "250", "--observation-count", "2500", "--generation-seed", "42",
     "--risk-aversion", "2.5", "--lower-bound", "0.02", "--upper-bound", "0.2",
     "--min-selected-assets", "10", "--max-selected-assets", "20",
-    "--classical-solver-id", "scip", "--mis-solver-id", "local_greedy",
+    "--classical-solver-id", "scip",
     "--max-end-to-end-runtime-seconds", "120", "--graph-edge-mode", "near_duplicate",
 )
 _CLASSIC_ARGS = ("--max-reduction-rounds", "0", "--classical-time-limit-seconds", "0")
 _REDUCED_ARGS = (
+    "--mis-solver-id", "dwave_simulated_annealing",
+    "--mis-num-reads", "1000", "--mis-num-sweeps", "1000",
     "--max-reduction-rounds", "1", "--classical-time-limit-seconds", "60",
     "--near-duplicate-max-relative-return-difference", "0.3",
     "--near-duplicate-max-relative-variance-difference", "0.3",
@@ -311,9 +313,40 @@ def load_stability_axes(output_root: str | Path, axes=None) -> dict[str, list[di
     return result
 
 
-def _run_missing(root, run_id, threshold=None, *, override=None):
-    if (root / run_id).exists():
+def _check_configs_before_write(root, planned):
+    """Compare existing points against the actual CLI presets before writing."""
+    if all((root / run_id).exists() for run_id in planned):
         return
+    from qreduce.experiments.portfolio_mv.__main__ import (
+        _build_parser,
+        _portfolio_run_kwargs,
+    )
+    from qreduce.experiments.portfolio_mv.inputs import build_synthetic_portfolio_inputs
+
+    # The loader validates existing correlation points even for other axes.
+    checked = {run_id: (threshold, None) for threshold, run_id in SWEEP_POINTS} | planned
+    parser = _build_parser()
+    for run_id, (threshold, override) in checked.items():
+        if not (root / run_id).exists():
+            continue
+        args = parser.parse_args(["--run-id", run_id, *_point_args(threshold, override)])
+        kwargs = _portfolio_run_kwargs(args)
+        kwargs.pop("model_export_enabled")
+        kwargs.pop("model_export_path")
+        expected = build_synthetic_portfolio_inputs(run_id, **kwargs).config.to_dict()
+        del expected["run_identity"]
+        actual = _fixed_config(_load(root, run_id))
+        if actual != expected:
+            differences = sorted(key for key in actual.keys() | expected.keys()
+                                 if key not in actual or key not in expected or actual[key] != expected[key])
+            raise ValueError(
+                f"{root / run_id}: configuration differs from the current sweep preset "
+                f"({', '.join(differences)}). "
+                "Use a separate --output-root for a new sweep; existing artifacts were not modified."
+            )
+
+
+def _point_args(threshold, override):
     args = _CLASSIC_ARGS if threshold is None else (
         *_REDUCED_ARGS, "--correlation-threshold", str(threshold),
     )
@@ -322,9 +355,15 @@ def _run_missing(root, run_id, threshold=None, *, override=None):
     if override is not None:
         flag, value = override
         options[flag] = str(value)
+    return [part for item in options.items() for part in item]
+
+
+def _run_missing(root, run_id, threshold=None, *, override=None):
+    if (root / run_id).exists():
+        return
     subprocess.run(
         [sys.executable, "-m", "qreduce.experiments.portfolio_mv", "--run-id", run_id,
-         "--output-root", str(root), *(part for item in options.items() for part in item)],
+         "--output-root", str(root), *_point_args(threshold, override)],
         check=True,
     )
 
@@ -337,20 +376,27 @@ def main() -> None:
     args = parser.parse_args()
     root = args.output_root.resolve()
     names = tuple(dict.fromkeys(args.axis)) if args.axis else tuple(AXES)
-    _run_missing(root, BASELINE_ID)
-    _run_missing(root, CENTER_ID, CENTER_THRESHOLD)
+    planned = {BASELINE_ID: (None, None), CENTER_ID: (CENTER_THRESHOLD, None)}
     if "cap" in names:
-        _run_missing(root, AXES["cap"].anchor_id, 0.90)
-    load_stability_axes(root, names)  # Reject incompatible existing artifacts before launching more runs.
+        planned[AXES["cap"].anchor_id] = (0.90, None)
     for name in names:
         axis = AXES[name]
         for value in axis.values:
             baseline_id, reduced_id = _point_ids(name, value)
             override = (axis.flag, value)
-            if baseline_id != BASELINE_ID:
-                _run_missing(root, baseline_id, override=override)
-            threshold = 0.90 if name == "cap" else CENTER_THRESHOLD
-            _run_missing(root, reduced_id, threshold, override=override)
+            planned.setdefault(baseline_id, (None, override))
+            planned.setdefault(reduced_id, (0.90 if name == "cap" else CENTER_THRESHOLD, override))
+    try:
+        _check_configs_before_write(root, planned)
+    except ValueError as exc:
+        parser.error(str(exc))
+    anchor_ids = (BASELINE_ID, CENTER_ID, AXES["cap"].anchor_id) if "cap" in names else (BASELINE_ID, CENTER_ID)
+    for run_id in anchor_ids:
+        _run_missing(root, run_id, planned[run_id][0])
+    load_stability_axes(root, names)  # Reject incompatible existing artifacts before launching more runs.
+    for run_id, (threshold, override) in planned.items():
+        if run_id not in anchor_ids:
+            _run_missing(root, run_id, threshold, override=override)
     for name, rows in load_stability_axes(root, names).items():
         for row in rows:
             print(f"{name}={row['value']} {row['run_id']}: {row['run_status']}; "

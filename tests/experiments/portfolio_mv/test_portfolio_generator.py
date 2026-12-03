@@ -333,23 +333,23 @@ class TestBuildSyntheticPortfolioInputs:
     def test_rejects_asset_count_below_6(self):
         """asset_count < 6 raises ValueError."""
         with pytest.raises(ValueError, match="at least 6"):
-            build_synthetic_portfolio_inputs("test-run", asset_count=5)
+            build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=5)
 
     def test_default_uses_30_assets(self):
         """Default asset_count is 30."""
-        inputs = build_synthetic_portfolio_inputs("test-run")
+        inputs = build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing")
         assert len(inputs.problem.asset_ids) == 30
 
     def test_default_uses_near_duplicate_edge_mode(self):
         """Default graph policy uses near_duplicate edge mode."""
-        inputs = build_synthetic_portfolio_inputs("test-run")
+        inputs = build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing")
         assert inputs.graph_policy.edge_mode == "near_duplicate"
 
     def test_custom_generation_policy(self):
         """Custom generation policy is used."""
         policy = default_generation_policy(20, random_seed=999)
         inputs = build_synthetic_portfolio_inputs(
-            "test-run",
+            "test-run", mis_solver_id="dwave_simulated_annealing",
             asset_count=20,
             generation_policy=policy,
         )
@@ -361,15 +361,15 @@ class TestBuildSyntheticPortfolioInputs:
         policy = default_generation_policy(15)
         with pytest.raises(ValueError, match="does not match"):
             build_synthetic_portfolio_inputs(
-                "test-run",
+                "test-run", mis_solver_id="dwave_simulated_annealing",
                 asset_count=20,  # Mismatch
                 generation_policy=policy,
             )
 
     def test_candidate_domain_scales_with_assets(self):
         """candidate_domain_max_items scales with asset_count."""
-        inputs_10 = build_synthetic_portfolio_inputs("test-run", asset_count=10)
-        inputs_30 = build_synthetic_portfolio_inputs("test-run", asset_count=30)
+        inputs_10 = build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=10)
+        inputs_30 = build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=30)
         # (10 * 3) // 5 = 6, (30 * 3) // 5 = 18
         assert inputs_10.config.reduction.candidate_domain_max_items == 6
         assert inputs_30.config.reduction.candidate_domain_max_items == 18
@@ -379,7 +379,7 @@ class TestBuildSyntheticPortfolioInputs:
         from qreduce.experiments.portfolio_mv.inputs import default_graph_policy
         policy = default_graph_policy("correlation_only", correlation_threshold=0.5)
         inputs = build_synthetic_portfolio_inputs(
-            "test-run",
+            "test-run", mis_solver_id="dwave_simulated_annealing",
             asset_count=10,
             graph_policy=policy,
         )
@@ -388,68 +388,68 @@ class TestBuildSyntheticPortfolioInputs:
 
     def test_config_has_single_round(self):
         """Config always has max_reduction_rounds=1 for single-pass."""
-        inputs = build_synthetic_portfolio_inputs("test-run", asset_count=20)
+        inputs = build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=20)
         assert inputs.config.reduction.max_reduction_rounds == 1
 
 
     def test_custom_risk_aversion_in_inputs(self):
         """Custom risk_aversion is passed to generated problem."""
-        inputs = build_synthetic_portfolio_inputs("test-run", asset_count=10, risk_aversion=2.5)
+        inputs = build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=10, risk_aversion=2.5)
         assert inputs.problem.risk_aversion == 2.5
 
     def test_default_risk_aversion_is_one(self):
         """Default risk_aversion is 1.0."""
-        inputs = build_synthetic_portfolio_inputs("test-run", asset_count=10)
+        inputs = build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=10)
         assert inputs.problem.risk_aversion == 1.0
 
     def test_risk_aversion_rejects_none(self):
         """risk_aversion=None raises TypeError."""
         with pytest.raises(TypeError, match="cannot be None"):
-            build_synthetic_portfolio_inputs("test-run", asset_count=10, risk_aversion=None)
+            build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=10, risk_aversion=None)
 
     def test_risk_aversion_rejects_boolean_true(self):
         """risk_aversion=True raises TypeError (bool is not numeric)."""
         with pytest.raises(TypeError, match="not a boolean"):
-            build_synthetic_portfolio_inputs("test-run", asset_count=10, risk_aversion=True)
+            build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=10, risk_aversion=True)
 
     def test_risk_aversion_rejects_boolean_false(self):
         """risk_aversion=False raises TypeError (bool is not numeric)."""
         with pytest.raises(TypeError, match="not a boolean"):
-            build_synthetic_portfolio_inputs("test-run", asset_count=10, risk_aversion=False)
+            build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=10, risk_aversion=False)
 
     def test_risk_aversion_rejects_nan(self):
         """risk_aversion=NaN raises ValueError."""
         with pytest.raises(ValueError, match="finite"):
-            build_synthetic_portfolio_inputs("test-run", asset_count=10, risk_aversion=float("nan"))
+            build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=10, risk_aversion=float("nan"))
 
     def test_risk_aversion_rejects_positive_infinity(self):
         """risk_aversion=+inf raises ValueError."""
         with pytest.raises(ValueError, match="finite"):
-            build_synthetic_portfolio_inputs("test-run", asset_count=10, risk_aversion=float("inf"))
+            build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=10, risk_aversion=float("inf"))
 
     def test_risk_aversion_rejects_negative_infinity(self):
         """risk_aversion=-inf raises ValueError."""
         with pytest.raises(ValueError, match="finite"):
-            build_synthetic_portfolio_inputs("test-run", asset_count=10, risk_aversion=float("-inf"))
+            build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=10, risk_aversion=float("-inf"))
 
     def test_risk_aversion_rejects_zero(self):
         """risk_aversion=0 raises ValueError (must be strictly positive)."""
         with pytest.raises(ValueError, match="strictly positive"):
-            build_synthetic_portfolio_inputs("test-run", asset_count=10, risk_aversion=0)
+            build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=10, risk_aversion=0)
 
     def test_risk_aversion_rejects_negative(self):
         """risk_aversion < 0 raises ValueError."""
         with pytest.raises(ValueError, match="strictly positive"):
-            build_synthetic_portfolio_inputs("test-run", asset_count=10, risk_aversion=-1.0)
+            build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=10, risk_aversion=-1.0)
 
     def test_risk_aversion_accepts_small_positive(self):
         """risk_aversion accepts small positive values like 0.001."""
-        inputs = build_synthetic_portfolio_inputs("test-run", asset_count=10, risk_aversion=0.001)
+        inputs = build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=10, risk_aversion=0.001)
         assert inputs.problem.risk_aversion == 0.001
 
     def test_risk_aversion_accepts_integer(self):
         """risk_aversion accepts integer values (cast to float internally)."""
-        inputs = build_synthetic_portfolio_inputs("test-run", asset_count=10, risk_aversion=2)
+        inputs = build_synthetic_portfolio_inputs("test-run", mis_solver_id="dwave_simulated_annealing", asset_count=10, risk_aversion=2)
         assert inputs.problem.risk_aversion == 2
 
 

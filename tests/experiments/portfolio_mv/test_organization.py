@@ -33,8 +33,8 @@ def test_portfolio_documentation_has_required_sections():
     root = Path(__file__).resolve().parents[3]
     content = (root / "docs/experiments/portfolio-mv.md").read_text(encoding="utf-8")
     assert "## 2. Formulazione matematica" in content
-    assert "## 3. CLI unificata" in content
-    assert "## 4. Parametri" in content
+    assert re.search(r"^## \d+\. CLI unificata$", content, re.MULTILINE)
+    assert re.search(r"^## \d+\. Parametri$", content, re.MULTILINE)
 
 
 def test_portfolio_unified_cli_help():
@@ -59,7 +59,7 @@ def test_cli_risk_aversion_reaches_execution(monkeypatch, value):
     monkeypatch.setattr(cli, "run_portfolio_experiment", lambda *args, **kwargs: (
         seen.append(kwargs) or SimpleNamespace(run_directory="run")
     ))
-    argv = ["portfolio_mv", "--run-id", "risk-test"]
+    argv = ["portfolio_mv", "--run-id", "risk-test", "--mis-solver-id", "dwave_simulated_annealing"]
     if value is not None:
         argv.extend(["--risk-aversion", value])
     monkeypatch.setattr(sys, "argv", argv)
@@ -92,8 +92,8 @@ def test_portfolio_output_root_default_and_override(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     seen = []
     monkeypatch.setattr(execution, "run_experiment", lambda *args, **kwargs: seen.append(kwargs["output_root"]))
-    execution.run_portfolio_experiment("default", asset_count=6)
-    execution.run_portfolio_experiment("override", asset_count=6, output_root="custom")
+    execution.run_portfolio_experiment("default", mis_solver_id="dwave_simulated_annealing", asset_count=6)
+    execution.run_portfolio_experiment("override", mis_solver_id="dwave_simulated_annealing", asset_count=6, output_root="custom")
     assert seen == ["outputs/portfolio_mv", "custom"]
 
 
@@ -108,13 +108,13 @@ def test_portfolio_cli_output_root(monkeypatch):
         return SimpleNamespace(run_directory="run")
 
     monkeypatch.setattr(cli_module, "run_portfolio_experiment", capture_run)
-    argv = ["experiment", "--run-id", "test", "--asset-count", "6"]
+    argv = ["experiment", "--run-id", "test", "--mis-solver-id", "dwave_simulated_annealing", "--asset-count", "6"]
     monkeypatch.setattr(sys, "argv", argv)
     cli_module.main()
     assert seen == ["outputs/portfolio_mv"]
 
     seen.clear()
-    argv = ["experiment", "--run-id", "test", "--asset-count", "6", "--output-root", "custom"]
+    argv = ["experiment", "--run-id", "test", "--mis-solver-id", "dwave_simulated_annealing", "--asset-count", "6", "--output-root", "custom"]
     monkeypatch.setattr(sys, "argv", argv)
     cli_module.main()
     assert seen == ["custom"]
@@ -122,8 +122,8 @@ def test_portfolio_cli_output_root(monkeypatch):
 
 def test_portfolio_notebooks_use_family_directory():
     root = Path(__file__).resolve().parents[3]
-    notebooks = sorted((root / "notebooks/experiments/portfolio_mv").glob("*.ipynb"))
-    assert notebooks == [root / "notebooks/experiments/portfolio_mv/001_mwis_pasqal_2d.ipynb"]
+    notebooks = sorted((root / "notebooks/experiments/portfolio_mv").glob("ptf_*_reduce_*.ipynb"))
+    assert notebooks
     for notebook in notebooks:
         content = json.loads(notebook.read_text(encoding="utf-8"))
         sources = "\n".join("".join(cell["source"]) for cell in content["cells"])
@@ -155,7 +155,7 @@ def test_unified_cli_max_reduction_rounds_options(monkeypatch):
     monkeypatch.setattr(cli_module, "run_portfolio_experiment", capture_policy)
 
     # Default (single-pass) - no explicit reduction_policy when using defaults
-    argv = ["experiment", "--run-id", "default", "--asset-count", "6"]
+    argv = ["experiment", "--run-id", "default", "--mis-solver-id", "dwave_simulated_annealing", "--asset-count", "6"]
     monkeypatch.setattr(sys, "argv", argv)
     cli_module.main()
     assert captured_policies[-1] is None  # Uses default from inputs builder
@@ -169,7 +169,7 @@ def test_unified_cli_max_reduction_rounds_options(monkeypatch):
     assert policy.max_reduction_rounds == 0
 
     # Multi-round
-    argv = ["experiment", "--run-id", "multi", "--asset-count", "6", "--max-reduction-rounds", "5"]
+    argv = ["experiment", "--run-id", "multi", "--mis-solver-id", "dwave_simulated_annealing", "--asset-count", "6", "--max-reduction-rounds", "5"]
     monkeypatch.setattr(sys, "argv", argv)
     cli_module.main()
     policy = captured_policies[-1]
@@ -201,7 +201,7 @@ def test_cli_recovery_policy_uses_valid_values(monkeypatch):
 
     argv = [
         "experiment",
-        "--run-id", "recovery-test",
+        "--run-id", "recovery-test", "--mis-solver-id", "dwave_simulated_annealing",
         "--asset-count", "6",
         "--max-reduction-rounds", "3",
         "--recovery-policy-on-infeasible", "retry_with_larger_domain",
@@ -237,7 +237,7 @@ def test_cli_zero_values_are_preserved(monkeypatch, arg_name, arg_value, expecte
 
     monkeypatch.setattr(cli_module, "run_portfolio_experiment", capture_policy)
 
-    argv = ["experiment", "--run-id", "zero-test", "--asset-count", "6", arg_name, arg_value]
+    argv = ["experiment", "--run-id", "zero-test", "--mis-solver-id", "dwave_simulated_annealing", "--asset-count", "6", arg_name, arg_value]
     monkeypatch.setattr(sys, "argv", argv)
     cli_module.main()
 
@@ -262,7 +262,7 @@ def test_cli_recovery_policy_passes_real_validator(monkeypatch, tmp_path):
 
     argv = [
         "experiment",
-        "--run-id", "validator-test",
+        "--run-id", "validator-test", "--mis-solver-id", "dwave_simulated_annealing",
         "--asset-count", "6",
         "--max-reduction-rounds", "3",
         "--recovery-policy-on-infeasible", "retry_with_larger_domain",
@@ -276,7 +276,7 @@ def test_cli_recovery_policy_passes_real_validator(monkeypatch, tmp_path):
     assert policy is not None
 
     # Build a full config with this policy and validate it
-    inputs = build_synthetic_portfolio_inputs("_test", asset_count=6)
+    inputs = build_synthetic_portfolio_inputs("_test", mis_solver_id="dwave_simulated_annealing", asset_count=6)
     from dataclasses import replace
     config = replace(inputs.config, reduction=policy)
     result = validate_resolved_run_config(config)
@@ -299,7 +299,7 @@ def test_cli_zero_runtime_is_accepted_as_unlimited(monkeypatch, tmp_path):
 
     argv = [
         "experiment",
-        "--run-id", "zero-budget-test",
+        "--run-id", "zero-budget-test", "--mis-solver-id", "dwave_simulated_annealing",
         "--asset-count", "6",
         "--max-end-to-end-runtime-seconds", "0",
     ]
@@ -311,7 +311,7 @@ def test_cli_zero_runtime_is_accepted_as_unlimited(monkeypatch, tmp_path):
     assert policy.max_end_to_end_runtime_seconds == 0.0
 
     # Build a full config with this policy and validate it
-    inputs = build_synthetic_portfolio_inputs("_test", asset_count=6)
+    inputs = build_synthetic_portfolio_inputs("_test", mis_solver_id="dwave_simulated_annealing", asset_count=6)
     from dataclasses import replace
     config = replace(inputs.config, reduction=policy)
     result = validate_resolved_run_config(config)

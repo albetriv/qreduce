@@ -65,10 +65,10 @@ def normalize_backend_result(
 
 def deduplicate_raw_mis_samples(
     samples: tuple[RawMISSample, ...],
-    max_distinct_samples: int,
+    max_distinct_samples: int | None,
 ) -> DeduplicationResult:
     """Aggregate equal delta vectors, choose stable IDs, then enforce a deterministic cap."""
-    if not isinstance(max_distinct_samples, int) or isinstance(max_distinct_samples, bool) or max_distinct_samples < 1:
+    if max_distinct_samples is not None and (type(max_distinct_samples) is not int or max_distinct_samples < 1):
         raise ValueError("max_distinct_samples must be an integer greater than zero.")
     grouped_samples: dict[tuple[int, ...], list[RawMISSample]] = defaultdict(list)
     for sample in samples:
@@ -104,5 +104,5 @@ def deduplicate_raw_mis_samples(
     ordered_samples = tuple(sorted(aggregate_samples, key=lambda sample: (sample.delta, sample.raw_sample_id)))
     return DeduplicationResult(
         samples=ordered_samples[:max_distinct_samples],
-        discarded_samples=ordered_samples[max_distinct_samples:],
+        discarded_samples=ordered_samples[max_distinct_samples:] if max_distinct_samples is not None else (),
     )

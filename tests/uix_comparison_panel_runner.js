@@ -20,9 +20,10 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
       mis_compilation_result: {compiled_job: {effective_backend_id: 'simulated_annealing', effective_provider_id: 'dwave', execution_mode: 'local', compiled_problem: {graph: {node_ids: ['a', 'b'], edges: [['a', 'b']]}}, effective_compilation_parameters: {_chain_strength: 0.75, _chain_strength_policy: 'balanced_v1'}}},
       candidate_records: [{candidate_id: 'candidate:0000', selection_status: 'selected', repair_status: 'valid_without_repair', num_selected: 1, num_violated_edges_before_repair: 0, repair_actions: [], selected_item_ids: ['a']}],
       selected_mis_samples: [{raw_sample_id: 'sample:0000', num_selected: 1}],
+      metrics: {effective_mis_reads: 88, received_distinct_sample_count: 7, processed_unique_sample_count: 3, aggregated_candidate_count: 1},
       candidate_domain_item_records: [{item_id: 'a', decision: 'retained', reason: 'selected_candidate_aggregation'}, {item_id: 'b', decision: 'excluded', reason: 'not_present_in_selected_candidates'}]
     }, {round_index: 1, retained_item_ids: ['a'], mis_compilation_result: {compiled_job: {compiled_problem: {graph: {node_ids: ['a'], edges: []}}}}, candidate_domain_item_records: []}, null] : [], metrics: {end_to_end_runtime_seconds: reduced ? 5.123456 : 10.654321}},
-    'config_used.json': {run_identity: {run_id: id}, reduction: {candidate_domain_max_items: 1, max_reduction_rounds: 2, target_binary_variables: 1}, mis_solver_id: reduced ? 'greedy_mis' : 'none'}, 'experiment_metadata.json': {portfolio_graph_policy: {policy_id: 'correlation'}}
+    'config_used.json': {run_identity: {run_id: id}, reduction: {candidate_domain_max_items: 1, max_reduction_rounds: 2, target_binary_variables: 1}, mis_solver_id: reduced ? 'dwave_simulated_annealing' : null}, 'experiment_metadata.json': {portfolio_graph_policy: {policy_id: 'correlation'}}
   };
   if (omitFinalDomain) delete docs['run_result.json'].final_retained_item_ids;
   return {id, files: Object.fromEntries(Object.entries(docs).map(([name, value]) => [name, JSON.stringify(value)]))};
@@ -113,6 +114,10 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     assert.match(report.textContent, /traccia.*incompleta/i);
     assert.match(report.textContent, /Politica forza delle catene\s*balanced_v1/);
     assert.match(report.textContent, /Forza effettiva delle catene\s*0\.75/);
+    assert.match(report.textContent, /Letture MIS effettive\s*88/);
+    assert.match(report.textContent, /Bitstring distinte ricevute\s*7/);
+    assert.match(report.textContent, /Bitstring distinte elaborate\s*3/);
+    assert.match(report.textContent, /Candidati aggregati\s*1/);
     assert.match(visible, /0[.,]1/);
     assert.match(visible, /50\s*%/);
     assert.match(visible, /2\s*nod/i);

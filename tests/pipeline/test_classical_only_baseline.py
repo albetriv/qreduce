@@ -326,16 +326,15 @@ def make_classical_only_config(
         lambda_edge=10.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 10.0),
         allow_noncertifying_penalty=False,
-        mis_solver_id=mis_solver_id,
+        mis_solver_id=mis_solver_id if max_rounds else None,
         mis_execution=MISExecutionOptions(
-            requested_solution_count=10,
             random_seed=42,
             max_distinct_samples=5,
             repair_enabled=True,
             repair_max_iterations=5,
             minimum_candidate_jaccard_distance=0.0,
             exact_solver_max_variables=0,
-        ),
+        ) if max_rounds else None,
         classical_solve=ClassicalSolveOptions(
             classical_solver_id=classical_solver_id,
             time_limit_seconds=30.0,
@@ -583,9 +582,11 @@ class TestClassicalOnlyWithRealSolver:
             build_synthetic_portfolio_inputs,
         )
 
-        inputs = build_synthetic_portfolio_inputs("classical-only-integration")
+        inputs = build_synthetic_portfolio_inputs("classical-only-integration", mis_solver_id="dwave_simulated_annealing")
         config = replace(
             inputs.config,
+            mis_solver_id=None,
+            mis_execution=None,
             reduction=replace(
                 inputs.config.reduction,
                 max_reduction_rounds=0,

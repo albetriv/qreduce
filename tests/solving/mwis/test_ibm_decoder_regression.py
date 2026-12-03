@@ -51,7 +51,7 @@ def job(graph_problem):
 
 @pytest.fixture
 def backend_request(job):
-    return MISBackendRequest("run", 0, "compiled", job.node_order, None, 2, 0)
+    return MISBackendRequest("run", 0, "compiled", job.node_order, None, 0)
 
 
 def test_aer_counts_reach_normalization_without_candidate_loss(
@@ -70,7 +70,7 @@ def test_aer_counts_reach_normalization_without_candidate_loss(
         lambda *args: (object(), {"qaoa_objective": -1.0, "qaoa_evaluations": 2}),
     )
     result = IBMLocalSimulatorMISBackend().solve(
-        job, replace(backend_request, requested_solution_count=11)
+        job, replace(backend_request, execution_parameters={"shots": 11})
     )
     assert result.completion_status == MISCompletionStatus.COMPLETED
     assert result.terminal_reason is None

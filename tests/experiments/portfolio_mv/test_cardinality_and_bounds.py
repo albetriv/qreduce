@@ -647,7 +647,7 @@ class TestIntegrationWithCardinality:
             )
 
             run = run_portfolio_experiment(
-                "test-single-pass-positive-min",
+                "test-single-pass-positive-min", mis_solver_id="dwave_simulated_annealing",
                 output_root=tmpdir,
                 asset_count=10,
                 lower_bound=0.10,  # Positive minimum
@@ -697,7 +697,7 @@ class TestIntegrationWithCardinality:
 
         # Valid arguments
         args = parser.parse_args([
-            "--run-id", "test",
+            "--run-id", "test", "--mis-solver-id", "dwave_simulated_annealing",
             "--lower-bound", "0.05",
             "--upper-bound", "0.25",
             "--min-selected-assets", "5",
@@ -721,7 +721,7 @@ class TestIntegrationWithCardinality:
 
         # upper_bound < lower_bound (now strictly less than)
         args = parser.parse_args([
-            "--run-id", "test",
+            "--run-id", "test", "--mis-solver-id", "dwave_simulated_annealing",
             "--lower-bound", "0.5",
             "--upper-bound", "0.3",
         ])
@@ -739,7 +739,7 @@ class TestIntegrationWithCardinality:
 
         # lower_bound == upper_bound is valid (fixed investment per selected asset)
         args = parser.parse_args([
-            "--run-id", "test",
+            "--run-id", "test", "--mis-solver-id", "dwave_simulated_annealing",
             "--lower-bound", "0.10",
             "--upper-bound", "0.10",
         ])
@@ -759,7 +759,7 @@ class TestIntegrationWithCardinality:
 
         # min > max
         args = parser.parse_args([
-            "--run-id", "test",
+            "--run-id", "test", "--mis-solver-id", "dwave_simulated_annealing",
             "--min-selected-assets", "10",
             "--max-selected-assets", "5",
         ])

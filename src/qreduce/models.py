@@ -57,9 +57,8 @@ class LambdaEdgePolicy:
 class MISExecutionOptions:
     """Provider-neutral MIS execution options and declared conditional parameters."""
 
-    requested_solution_count: int
     random_seed: int | None
-    max_distinct_samples: int
+    max_distinct_samples: int | None
     repair_enabled: bool
     repair_max_iterations: int
     minimum_candidate_jaccard_distance: float
@@ -144,8 +143,8 @@ class ResolvedRunConfig:
     lambda_edge: float | None
     lambda_edge_policy: LambdaEdgePolicy | None
     allow_noncertifying_penalty: bool
-    mis_solver_id: str
-    mis_execution: MISExecutionOptions
+    mis_solver_id: str | None
+    mis_execution: MISExecutionOptions | None
     classical_solve: ClassicalSolveOptions
     run_identity: RunIdentity
     policy_provenance: PolicyProvenance = field(default_factory=PolicyProvenance)

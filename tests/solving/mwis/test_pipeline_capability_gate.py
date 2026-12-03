@@ -1,5 +1,7 @@
 """Integration tests for the MIS capability gate in the single-pass pipeline."""
 
+from dataclasses import replace
+
 from qreduce.capabilities import RuntimeCapabilities
 from qreduce.domains import LogicalVariableCounts
 from qreduce.models import (
@@ -13,7 +15,7 @@ from qreduce.models import (
 from qreduce.mwis import ReductionGraph
 from qreduce.pipeline import run_pipeline
 from qreduce.solving.mwis import MISSolverRegistry
-from qreduce.solving.mwis.local_backend import LocalGreedyMISBackend
+from qreduce.solving.mwis.dwave_simulated_annealing_backend import DWaveSimulatedAnnealingMISBackend
 from qreduce.status import (
     BackendFamily,
     ExecutionMode,
@@ -57,7 +59,7 @@ class CompileMustNotRunBackend:
             runtime_available=True,
             supported_problem_forms=frozenset({ProblemForm.MIS_GRAPH}),
             supports_random_seed=True,
-            supports_solution_count=True,
+
             supports_execution_time_limit=False,
             supports_compilation_time_limit=False,
             supports_async_execution=False,
@@ -74,11 +76,14 @@ class CompileMustNotRunBackend:
         raise AssertionError("solve must not run after a capability mismatch")
 
 
-class RecordingTimeoutBackend(LocalGreedyMISBackend):
+class RecordingTimeoutBackend(DWaveSimulatedAnnealingMISBackend):
     """Use the concrete local backend while retaining phase time limits for assertions."""
 
     compile_remaining_time_seconds: float | None = None
     execution_remaining_time_seconds: float | None = None
+
+    def capabilities(self):
+        return replace(super().capabilities(), supports_execution_time_limit=True)
 
     def compile(self, problem: object, request: object) -> object:
         type(self).compile_remaining_time_seconds = request.remaining_time_seconds
@@ -102,7 +107,6 @@ def test_capability_mismatch_stops_pipeline_before_backend_compilation() -> None
         allow_noncertifying_penalty=False,
         mis_solver_id="compile_must_not_run",
         mis_execution=MISExecutionOptions(
-            requested_solution_count=1,
             random_seed=7,
             max_distinct_samples=1,
             repair_enabled=False,
@@ -149,7 +153,6 @@ def test_pipeline_clamps_each_mis_phase_to_its_configured_timeout() -> None:
         allow_noncertifying_penalty=False,
         mis_solver_id="recording_timeout",
         mis_execution=MISExecutionOptions(
-            requested_solution_count=1,
             random_seed=7,
             max_distinct_samples=1,
             repair_enabled=False,
@@ -203,7 +206,6 @@ def test_capability_gate_accepts_zero_timeout_on_backend_without_timeout_support
         allow_noncertifying_penalty=False,
         mis_solver_id="no_timeout_support",
         mis_execution=MISExecutionOptions(
-            requested_solution_count=1,
             random_seed=7,
             max_distinct_samples=1,
             repair_enabled=False,
@@ -243,7 +245,6 @@ def test_capability_gate_rejects_positive_timeout_on_backend_without_timeout_sup
         allow_noncertifying_penalty=False,
         mis_solver_id="no_timeout_support",
         mis_execution=MISExecutionOptions(
-            requested_solution_count=1,
             random_seed=7,
             max_distinct_samples=1,
             repair_enabled=False,

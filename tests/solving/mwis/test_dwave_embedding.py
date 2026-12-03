@@ -97,7 +97,7 @@ class TestValidateEmbeddingProfileForBackend:
 
     def test_pegasus_requires_dwave_backend(self):
         is_valid, error = validate_embedding_profile_for_backend(
-            EMBEDDING_PROFILE_PEGASUS_P16, "local_greedy", True
+            EMBEDDING_PROFILE_PEGASUS_P16, "test_mis", True
         )
         assert is_valid is False
         assert "simulated_annealing" in error
@@ -250,7 +250,7 @@ class TestBackwardCompatibility:
     def test_validation_with_none_does_not_require_dependencies(self):
         """Validate profile compatibility check for 'none' works without dependencies."""
         is_valid, _ = validate_embedding_profile_for_backend(
-            EMBEDDING_PROFILE_NONE, "local_greedy", False
+            EMBEDDING_PROFILE_NONE, "test_mis", False
         )
         assert is_valid is True
 
@@ -677,7 +677,6 @@ class TestEmbeddingIntegration:
                 compiled_job_id=job.compiled_job_id,
                 node_order=graph.node_ids,
                 random_seed=42,
-                requested_solution_count=10,
                 remaining_time_seconds=60.0,
                 execution_parameters={"num_reads": 100},
             ),
@@ -721,6 +720,9 @@ class TestEmbeddingIntegration:
         exec_params = result.effective_execution_parameters
         assert "_chain_break_statistics" in exec_params
         chain_stats = exec_params["_chain_break_statistics"]
+        assert len({sample.delta for sample in result.samples}) == len(result.samples)
+        assert sum(sample.occurrence_count for sample in result.samples) == 100
+        assert exec_params["effective_shots"] == chain_stats["total_samples"] == 100
         assert "sampling_time_seconds" in chain_stats
         assert "decoding_time_seconds" in chain_stats
         assert chain_stats["sampling_time_seconds"] >= 0
@@ -891,7 +893,6 @@ class TestEmbeddingIntegration:
                 compiled_job_id=job.compiled_job_id,
                 node_order=graph.node_ids,
                 random_seed=42,
-                requested_solution_count=5,
                 remaining_time_seconds=30.0,
                 execution_parameters={"num_reads": 50},
             ),

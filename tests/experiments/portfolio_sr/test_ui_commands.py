@@ -13,12 +13,12 @@ from qreduce.experiments.portfolio_sr.__main__ import _build_parser, _validate_a
 
 
 @pytest.mark.parametrize("fields", [
-    {},
+    {"misSolver": "dwave_simulated_annealing"},
     {"csvPath": "/data/prices with spaces.csv", "maxRounds": "0", "classicalTimeout": "0",
      "minSelectedAssets": "1", "maxPositions": "2", "modelExport": True,
      "modelExportPath": "/data/model export.lp"},
-    {"misSolver": "dwave_simulated_annealing", "misNumReads": "100", "misNumSweeps": "200"},
-    {"lowerBound": "0.05"},
+    {"misSolver": "dwave_simulated_annealing", "misNumReads": "100", "misNumSweeps": "200", "maxDistinctSamples": "7"},
+    {"lowerBound": "0.05", "misSolver": "dwave_simulated_annealing"},
 ])
 def test_actual_generator_preserves_cli_values(fields):
     if shutil.which("node") is None:
@@ -35,7 +35,7 @@ for (const match of html.matchAll(/<(input|select|textarea)\b([^>]*)>/g)) {
 }
 for (const [id, value] of Object.entries({runId:'ui-test', returnConvention:'log',
   selectionMode:'count', selectionOrder:'alphabetical', edgeMode:'near_duplicate', recoveryInfeasible:'fail', recoveryDomainTooSmall:'fail',
-  misSolver:'local_greedy', classicalSolver:'scip'})) elements[id] = {value};
+  misSolver:'dwave_simulated_annealing', classicalSolver:'scip'})) elements[id] = {value};
 // Model the catalog select and its optgroups, including the browser's default
 // selection, instead of bypassing catalog initialization.
 const catalogSelect = elements.misSolver;
@@ -43,8 +43,8 @@ catalogSelect.groups = [];
 catalogSelect.getAttribute = name => name === 'data-mis-family' ? 'portfolio_sr' : null;
 catalogSelect.replaceChildren = () => { catalogSelect.groups = []; catalogSelect.value = ''; };
 catalogSelect.appendChild = group => {
+  if (!group.options) return;
   catalogSelect.groups.push(group);
-  if (!catalogSelect.value && group.options.length) catalogSelect.value = group.options[0].value;
 };
 const context = {document: {
   getElementById(id) { return elements[id] || {value:'', checked:false}; },
@@ -101,6 +101,7 @@ console.log(JSON.stringify(vm.runInContext('generateCommand()', context)));
     if "misNumReads" in fields:
         assert args.mis_num_reads == 100
         assert args.mis_num_sweeps == 200
+        assert args.max_distinct_samples == 7
 
 
 def run_ui(fields):
@@ -181,7 +182,7 @@ def test_generated_commands_solve_and_compare_full_and_reduced_models(tmp_path):
             "selectionMode": "explicit", "explicitTickers": ",".join(trajectories),
             "lowerBound": "0.1", "upperBound": "1.2", "minSelectedAssets": "2", "maxPositions": "3",
             "sectorMin": "Technology=0.2,Health Care=0.2", "sectorMax": "Technology=0.7",
-            "maxRounds": str(rounds), "misSolver": "local_greedy", "maxItems": "3", "minItems": "3",
+            "maxRounds": str(rounds), "misSolver": "dwave_simulated_annealing", "maxItems": "3", "minItems": "3",
             "edgeMode": "correlation_only", "correlationThreshold": "1", "modelExport": True,
         })
         assert not generated["copyDisabled"], generated

@@ -81,6 +81,7 @@ def run_summary(view: PortfolioRunView) -> dict:
         "stato": artifacts.manifest["run_status"],
         "diagnostica": result.get("run_result", {}).get("diagnostic_message"),
         "round": view.round_result.get("round_index"),
+        **mis_sample_counts(view),
         "asset_originali": len(view.analysis.asset_ids),
         "nodi_grafo": len(view.graph.node_ids) if view.graph else None,
         "archi_grafo": len(view.graph.edges) if view.graph else None,
@@ -91,6 +92,17 @@ def run_summary(view: PortfolioRunView) -> dict:
         "codifica_pesi": view.payload.get("weight_encoding_mode"),
         "ambito_verifica_fisica": view.payload.get("physical_validation_scope"),
         "soluzione": view.analysis.solution_summary(),
+    }
+
+
+def mis_sample_counts(view: PortfolioRunView) -> dict:
+    """Present recorded MIS counters without treating historical raw rows as all reads."""
+    metrics = view.round_result.get("metrics") or {}
+    return {
+        "letture_effettive": metrics.get("effective_mis_reads"),
+        "bitstring_distinte_ricevute": metrics.get("received_distinct_sample_count"),
+        "bitstring_elaborate": metrics.get("processed_unique_sample_count"),
+        "candidati_aggregati": metrics.get("aggregated_candidate_count"),
     }
 
 
@@ -284,7 +296,7 @@ def sampling_summary(view: PortfolioRunView) -> dict:
     rows = sampling_rows(view)
     total = sum(row["occorrenze"] for row in rows)
     valid = sum(row["occorrenze"] for row in rows if row["indipendente"])
-    return {"bitstring_distinti": len(rows), "occorrenze_raw": total,
+    return {**mis_sample_counts(view), "bitstring_distinti": len({row["bitstring"] for row in rows}), "occorrenze_raw": total,
             "occorrenze_indipendenti": valid, "occorrenze_non_indipendenti": total - valid,
             "occorrenze_indipendenti_fattibili": sum(row["occorrenze"] for row in rows
                 if row["indipendente"] and row["fattibile_portafoglio"] is True),

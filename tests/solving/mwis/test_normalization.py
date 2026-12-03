@@ -44,7 +44,7 @@ def make_result(samples: tuple[RawMISSample, ...]) -> MISBackendResult:
         runtime_available=True,
         supported_problem_forms=frozenset({ProblemForm.MIS_GRAPH}),
         supports_random_seed=True,
-        supports_solution_count=True,
+
         supports_execution_time_limit=True,
         supports_compilation_time_limit=True,
         supports_async_execution=False,

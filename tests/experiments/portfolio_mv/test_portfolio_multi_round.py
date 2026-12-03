@@ -27,7 +27,7 @@ def _multi_round_policy(asset_count: int, max_rounds: int = 3) -> ReductionPolic
 
 def test_multi_round_portfolio_publishes_larger_instance(tmp_path):
     run = run_portfolio_experiment(
-        "larger",
+        "larger", mis_solver_id="dwave_simulated_annealing",
         output_root=tmp_path,
         reduction_policy=_multi_round_policy(30),
     )
@@ -59,7 +59,7 @@ def test_multi_round_portfolio_publishes_larger_instance(tmp_path):
 def test_multi_round_portfolio_rejects_invalid_size(tmp_path, count):
     with pytest.raises(ValueError, match="asset_count"):
         run_portfolio_experiment(
-            "invalid",
+            "invalid", mis_solver_id="dwave_simulated_annealing",
             output_root=tmp_path,
             asset_count=count,
             reduction_policy=_multi_round_policy(30),
@@ -68,7 +68,7 @@ def test_multi_round_portfolio_rejects_invalid_size(tmp_path, count):
 
 def test_correlation_remains_available_without_compiled_graph(tmp_path, monkeypatch):
     run = run_portfolio_experiment(
-        "no-graph",
+        "no-graph", mis_solver_id="dwave_simulated_annealing",
         output_root=tmp_path,
         asset_count=6,
         reduction_policy=_multi_round_policy(6),
@@ -85,7 +85,7 @@ def test_correlation_remains_available_without_compiled_graph(tmp_path, monkeypa
 
 def test_notebook_displays_persisted_round_and_partial_failure(tmp_path, monkeypatch):
     run = run_portfolio_experiment(
-        "notebook",
+        "notebook", mis_solver_id="dwave_simulated_annealing",
         output_root=tmp_path,
         asset_count=6,
         reduction_policy=_multi_round_policy(6),
@@ -102,7 +102,7 @@ def test_notebook_displays_persisted_round_and_partial_failure(tmp_path, monkeyp
     )
     notebook_path = (
         Path(__file__).resolve().parents[3]
-        / "notebooks/experiments/portfolio_mv/001_mwis_pasqal_2d.ipynb"
+        / "notebooks/experiments/portfolio_mv/ptf_12_reduce_pasqual_pulser.ipynb"
     )
     notebook = json.loads(notebook_path.read_text(encoding="utf-8"))
     cell = next(cell for cell in notebook["cells"] if cell.get("id") == "portfolio-mv-03")

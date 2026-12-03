@@ -76,8 +76,7 @@ def test_circuit_encodes_all_weighted_qubo_phases():
         assert state.data[index] == pytest.approx(expected)
 
 
-@pytest.mark.parametrize("shots", [1, 100_000, 100_001])
-@pytest.mark.parametrize("explicit", [True, False])
+@pytest.mark.parametrize(("shots", "explicit"), [(1, False), (1, True), (100_000, True), (100_001, True)])
 def test_shot_limit_including_fallback(monkeypatch, shots, explicit):
     import sys
     from types import SimpleNamespace
@@ -99,7 +98,7 @@ def test_shot_limit_including_fallback(monkeypatch, shots, explicit):
     job = backend.compile(p, compilation_request(p)).compiled_job
     request = MISBackendRequest(
         run_id="test", round_index=0, compiled_job_id=job.compiled_job_id,
-        node_order=job.node_order, requested_solution_count=1 if explicit else shots,
+        node_order=job.node_order,
         execution_parameters={"shots": shots} if explicit else {},
         remaining_time_seconds=0, random_seed=None,
     )
@@ -134,7 +133,7 @@ def test_effective_seed_validation_before_aer(monkeypatch, seed):
     job = backend.compile(p, compilation_request(p)).compiled_job
     request = MISBackendRequest(
         run_id="test", round_index=0, compiled_job_id=job.compiled_job_id,
-        node_order=job.node_order, requested_solution_count=1,
+        node_order=job.node_order,
         remaining_time_seconds=0, random_seed=seed,
     )
     result = backend.solve(job, request)
@@ -162,8 +161,8 @@ def test_aer_reproducible_and_normalizes_samples():
         compiled_job_id=job.compiled_job_id,
         node_order=job.node_order,
         random_seed=31,
-        requested_solution_count=256,
         remaining_time_seconds=0,
+        execution_parameters={"shots": 256},
     )
     first = backend.solve(job, request)
     second = backend.solve(job, request)
@@ -197,8 +196,9 @@ def test_aer_logs_actual_qaoa_stages(caplog):
     job = backend.compile(p, compilation_request(p)).compiled_job
     request = MISBackendRequest(
         run_id="test", round_index=0, compiled_job_id=job.compiled_job_id,
-        node_order=job.node_order, random_seed=31, requested_solution_count=16,
+        node_order=job.node_order, random_seed=31,
         remaining_time_seconds=0,
+        execution_parameters={"shots": 16},
     )
     with caplog.at_level(logging.INFO, logger="qreduce.solving.mwis.ibm_local_backend"):
         result = backend.solve(job, request)
@@ -221,7 +221,7 @@ def test_invalid_variational_parameters(monkeypatch, name, value):
     job = backend.compile(p, compilation_request(p)).compiled_job
     request = MISBackendRequest(
         run_id="test", round_index=0, compiled_job_id=job.compiled_job_id,
-        node_order=job.node_order, requested_solution_count=2,
+        node_order=job.node_order,
         remaining_time_seconds=0, random_seed=None, execution_parameters={name: value},
     )
     result = backend.solve(job, request)
@@ -312,8 +312,9 @@ def test_rejects_counts_that_do_not_match_shots(monkeypatch):
     job = backend.compile(p, compilation_request(p)).compiled_job
     result = backend.solve(job, MISBackendRequest(
         run_id="test", round_index=0, compiled_job_id=job.compiled_job_id,
-        node_order=job.node_order, random_seed=None, requested_solution_count=2,
+        node_order=job.node_order, random_seed=None,
         remaining_time_seconds=0,
+        execution_parameters={"shots": 2},
     ))
     assert result.terminal_reason == TerminalReason.MIS_EXECUTION_FAILED
     assert not result.samples

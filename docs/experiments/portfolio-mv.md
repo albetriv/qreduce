@@ -75,6 +75,8 @@ problema di ottimizzazione, non la matrice dei rendimenti.
 poetry run python -m qreduce.experiments.portfolio_mv --help
 ```
 
+[Esempi locali con riduzione e baseline](README.md#prove-cli-locali).
+
 ## 5. Parametri
 
 ### 5.1 Generali e generazione
@@ -121,7 +123,8 @@ Per il replay del caso fisso PTF12 con `aws_braket_hybrid` usare il sottocomando
 
 | Opzione | Significato, valori e default |
 |---|---|
-| `--mis-solver-id` | Solver MIS: `local_greedy` (default), `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`, `ibm_local_simulator`, `ibm_cloud_qpu`. |
+| `--mis-solver-id` | Obbligatorio con riduzione attiva: `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`, `ibm_local_simulator`, `ibm_cloud_qpu`. Omettere per la baseline. Il sottocomando `braket` seleziona direttamente il proprio backend. |
+| `--max-distinct-samples` | Intero positivo, solo con riduzione attiva. Limita le bitstring distinte elaborate dalla pipeline, non quelle restituite dal backend. Se omesso, usa il budget finale di campionamento. |
 | `--classical-solver-id` | Solver classico: `scip` (default) o `cplex`. |
 | `--classical-time-limit-seconds` | Limite per singola risoluzione classica, reale finito non negativo; default 60.0 secondi, 0 senza limite per singola risoluzione. Resta applicabile il limite temporale complessivo. |
 | `--ibm-shots` | Numero intero da `1` a `100000` inclusi; default `100` per Aer, `1024` per QPU. Shot per ogni valutazione e, separatamente, per il campionamento finale. Il dispositivo può imporre limiti inferiori. |
@@ -248,7 +251,7 @@ locali e ignorati da Git.
   condizionati all'inclusione 0.02–0.20, cardinalità 10–20, SCIP (seed 7,
   un thread), limite di pipeline 120 s. Baseline senza limite separato per il
   solve, run ridotti con limite di 60 s per il solve.
-- Configurazione ridotta: `local_greedy` (seed configurato 17), un round,
+- Configurazione ridotta storica (seed configurato 17), un round,
   `near_duplicate` con tolleranze relative 0.30 per rendimento e varianza,
   cap di 125 asset, riduzione minima configurata 0.50, nessun recovery.
   Quattro nuovi run `004_ptf_250_corr_*` più il centro; si varia solo la soglia
@@ -260,7 +263,8 @@ locali e ignorati da Git.
   dal postcheck. Soltanto gli esiti ammissibili sul problema originale entrano
   nel confronto dell'obiettivo.
 
-Nel caso osservato tutti e cinque i postcheck sono passati. La baseline ha
+I numeri descrivono artefatti storici, non run con il backend D-Wave ora usato
+dai nuovi comandi dello sweep. Nel caso osservato tutti e cinque i postcheck sono passati. La baseline ha
 obiettivo `-0.05921403889`, status SCIP `optimal` e gap 0, ma nessuna claim
 di certificazione originale nell'artefatto. Il conteggio originale è 500
 (250 binarie e 250 continue, nessuna intera libera).

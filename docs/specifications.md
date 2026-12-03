@@ -88,7 +88,6 @@ implementazione.
 | Rappresentazione MWIS canonica: grafo, QUBO e conversione BQM/Ising quando applicabile; validazione, repair e candidate domain | obbligatorio |
 | Backend MIS locale concreto, euristico o simulato | obbligatorio; non deve rendere il kernel dipendente da uno specifico provider o SDK |
 | Cataloghi/factory built-in per solver MIS e classico | obbligatorio: QReduce risolve gli ID standard senza registry forniti dal chiamante |
-| Backend MIS locale `local_greedy` | obbligatorio: euristico dependency-free, selezionato solo con ID esplicito |
 | Backend MIS locale `dwave_simulated_annealing` | obbligatorio: integrazione lazy con Ocean `dimod` + `dwave-samplers`, QUBO e simulated annealing locale senza credenziali, QPU o embedding |
 | Backend classici `cplex` e `scip` | obbligatorio: integrazioni lazy con failure esplicita se binding, runtime o licenza non sono disponibili |
 | Adapter annealing/BQM D-Wave Ocean remoto | opzionale; Leap Hybrid o QPU restano adapter distinti con capability, credenziali, device ed embedding dichiarati |
@@ -104,8 +103,8 @@ Il backend `ibm_local_simulator` usa `qiskit`, `qiskit-aer` e `qiskit-optimizati
 senza credenziali o rete. Compila QUBO non vuote fino a 20 variabili e
 ottimizza i parametri del circuito QAOA con COBYLA e il sampler Aer a shot finiti;
 il campionamento finale usa `AerSimulator`. Il default è due livelli e 100
-valutazioni COBYLA. Gli shot sono interi da 1 a 100000 inclusi; se omessi a livello backend,
-usano il numero di soluzioni richiesto. Il seed è supportato; i campioni
+valutazioni COBYLA. Gli shot sono interi da 1 a 100000 inclusi; se omessi al
+livello del backend, il default è 1. Il seed è supportato; i campioni
 sono riportati nell'ordine canonico e non garantiscono l'ottimo. Non sono
 supportati limiti di tempo di compilazione o esecuzione, cancellazione o
 esecuzione asincrona. Dipendenze mancanti e richieste incompatibili producono
@@ -789,8 +788,7 @@ Il framework non assume che ogni backend accetti un BQM, produca energia QUBO, s
 
 Il termine MWIS identifica il problema di riduzione, non la tecnologia impiegata
 per risolverlo. Il relativo backend puo` quindi essere classico, simulato o
-quantistico: `local_greedy`, per esempio, e` un backend classico euristico che
-risolve il problema MWIS sul grafo canonico. Questo e` distinto dal solve
+quantistico. Questo e` distinto dal solve
 classico residuo della sezione 14, che ottimizza il problema originale dopo
 l'applicazione dei fixing.
 
@@ -820,13 +818,13 @@ class MISExecutionAdapter:
 
 La separazione tra `compile` e `solve` e` obbligatoria a livello contrattuale anche quando un adapter implementa internamente entrambe le fasi in una sola chiamata. Essa consente di distinguere in modo auditabile la costruzione di un BQM, Hamiltoniana, circuito, sequenza fisica, mapping geometrico, embedding o job remoto dalla sua esecuzione.
 
-`MISCompilationRequest` deve includere almeno `run_id`, `round_index`, `node_order`, il tempo residuo, il backend richiesto, la forma canonica richiesta e i parametri specifici di compilation. `MISBackendRequest` deve includere almeno `run_id`, `round_index`, `node_order`, `random_seed` se supportato, `requested_solution_count`, il tempo residuo, i parametri specifici di esecuzione e l'identificatore del job compilato. `num_reads`, `shots`, numero di ripetizioni, profondita` QAOA, optimizer classico, transpilation, embedding, mapping geometrico e opzioni di simulazione sono parametri opzionali, validi soltanto se supportati dall'adapter selezionato.
+`MISCompilationRequest` deve includere almeno `run_id`, `round_index`, `node_order`, il tempo residuo, il backend richiesto, la forma canonica richiesta e i parametri specifici di compilation. `MISBackendRequest` deve includere almeno `run_id`, `round_index`, `node_order`, `random_seed` se supportato, il tempo residuo, i parametri specifici di esecuzione e l'identificatore del job compilato. Non richiede un numero di soluzioni. `num_reads`, `shots`, numero di ripetizioni, profondita` QAOA, optimizer classico, transpilation, embedding, mapping geometrico e opzioni di simulazione sono parametri opzionali, validi soltanto se supportati dall'adapter selezionato.
 
 La pipeline single-pass sceglie una sola forma dichiarata supportata dal backend,
 con ordine deterministico `mis_graph`, `qubo`, `bqm`, `ising`. Non converte
 silenziosamente una forma rifiutata dal backend: se nessuna forma canonica e`
 supportata, termina con `mis_problem_representation_unsupported`. Per esempio,
-`local_greedy` riceve `mis_graph`, mentre `dwave_simulated_annealing` riceve
+`dwave_simulated_annealing` riceve
 `qubo` e costruisce il BQM Ocean soltanto nel proprio adapter.
 
 Per il simulated annealing D-Wave locale con riduzione attiva e profilo
@@ -842,6 +840,18 @@ e `_chain_strength_policy` dopo l'embedding; non si applica il nuovo default agl
 artefatti storici.
 
 `MISBackendResult` deve includere almeno `samples`, `requested_backend`, `effective_backend`, `requested_provider`, `effective_provider`, `backend_family`, `execution_location`, `capability_status`, `runtime_seconds`, `effective_parameters`, `completion_status` e, in caso di failure, un `terminal_reason` normalizzato. Il backend non puo` restituire risultati parziali senza dichiarare se l'esecuzione e` completa, time-limited, cancellata o fallita.
+
+Per un campionamento finale completato, l'adapter restituisce una `RawMISSample`
+per ogni bitstring logica distinta osservata, in `node_order` canonico, con le
+occorrenze aggregate. La completezza dei conteggi non è garantita per esiti
+parziali, annullati o falliti, che devono dichiarare il proprio stato.
+L'adapter non taglia i risultati per energia e non scarta
+le bitstring che violano gli archi: la pipeline ne valuta la validità. Con
+embedding, D-Wave aggrega dopo la decodifica delle catene e conserva le
+statistiche sulle catene separatamente. Per IBM e Braket i conteggi finali
+sono separati dagli shot di ottimizzazione. Il presolve esatto Pasqal, quando
+applicato, restituisce invece un esito deterministico con `effective_shots=0`:
+non è una misura del dispositivo.
 
 ### 11.3 Capability e compatibilita`
 
@@ -864,6 +874,26 @@ size, topology, geometry or other resource limits, when known
 ```
 
 Prima della compilation, il framework deve validare che il problema, i parametri e la modalita` di esecuzione richiesta siano compatibili con le capability dichiarate. Un parametro non supportato deve essere rifiutato per default; puo` essere ignorato solo se la configurazione imposta esplicitamente una policy versionata `unsupported_backend_parameter_policy = ignore_with_warning` e l'adapter registra il warning. Non e` ammesso trasformare implicitamente una richiesta di QPU remota in simulazione locale, o viceversa.
+
+I tre controlli sono indipendenti:
+
+- Il budget finale (`num_reads` per D-Wave, `shots` per IBM e Pasqal,
+  `final_shots` per Braket) controlla le letture del backend, non il numero
+  di bitstring distinte. A basso livello, in assenza di un budget fornito
+  dall'esperimento, i default sono 1 per D-Wave, IBM Aer e Pasqal, 1024 per
+  IBM QPU. Le CLI degli esperimenti impostano di norma 100 shot per IBM Aer
+  e Pasqal e 1024 per IBM QPU; le CLI Braket richiedono `--final-shots`
+  esplicito, distinto da `--evaluation-shots`.
+- `MISExecutionOptions.max_distinct_samples` (`mis_execution.max_distinct_samples`)
+  è un limite della pipeline, non un parametro del backend. Con `None` usa
+  il budget finale risolto se dichiarato, altrimenti elabora tutte le
+  bitstring distinte ricevute. Un intero positivo lo sovrascrive; nelle CLI
+  degli esperimenti si usa `--max-distinct-samples`. Il limite non accorcia
+  l'output grezzo salvato.
+- `num_source_mis_candidates` controlla quante candidate selezionate
+  contribuiscono al dominio ridotto. Il valore 1 non limita l'output del
+  backend e non introduce un retry sulla seconda bitstring se il dominio
+  scelto è inammissibile.
 
 ### 11.4 Normalizzazione dei risultati
 
@@ -893,8 +923,8 @@ Il vettore binario deve essere validato rispetto al `node_order` serializzato ne
 Il progetto prevede almeno:
 
 ```text
-backend MIS built-in local_greedy, dwave_simulated_annealing e pasqal_local,
-selezionati da ID esplicito
+backend MIS built-in, tra cui dwave_simulated_annealing e pasqal_local,
+selezionati esplicitamente quando la riduzione è attiva
 un exact MIS/QUBO solver per diagnostica su istanze piccole
 la rappresentazione e i contratti provider-agnostic definiti in questa sezione
 ```
@@ -1274,7 +1304,10 @@ run status and terminal reason
 La pipeline pubblica espone un solo entry point, `run_pipeline`. La modalita`
 classical-only e` richiesta solo quando `max_reduction_rounds` e` l'intero zero;
 il numero di round effettivamente eseguiti resta distinto dalla modalita`
-richiesta. Ogni risultato di round conserva la dichiarazione delle protezioni
+richiesta. Con zero round la configurazione risolta non contiene un backend
+MIS né opzioni di esecuzione MIS; con round positivi il backend deve essere
+esplicito. Un sottocomando dedicato come `braket` vale come scelta esplicita.
+Ogni risultato di round conserva la dichiarazione delle protezioni
 quando disponibile, la durata del round inclusi i tentativi di recovery e la
 ratio di riduzione del dominio di quel round. Il limite temporale end-to-end rimane globale.
 
@@ -1293,9 +1326,13 @@ non vengono riparati. `unique_sample_count` conta tutti i vettori distinti;
 `processed_unique_sample_count` conta quelli entro il limite, anche se poi non
 diventano candidate valide. `repaired_candidate_count` conta i record riparati
 con successo tra quelli elaborati, anche se successivamente non selezionati.
-Negli esperimenti con `ibm_local_simulator`, il limite e` pari agli shot
-effettivi: il numero di vettori distinti non puo` superarlo, ma il numero di
-candidate selezionate resta soggetto alla policy di selezione. Le ratio
+Le metriche persistite per round distinguono `effective_mis_reads` (letture
+finali effettive, quando dichiarate, zero per il presolve),
+`received_distinct_sample_count` (vettori distinti ricevuti),
+`processed_unique_sample_count` (vettori ammessi all'elaborazione) e
+`aggregated_candidate_count` (candidate selezionate come sorgenti). Le
+metriche a livello di run riflettono l'ultimo round; l'assenza del dato non
+va interpretata come zero. Le ratio
 del round e cumulativa coincidono per un singolo round e misurano gli item del
 grafo dopo protezioni e cap, non il numero di variabili logiche. Sono assenti
 prima della costruzione del dominio. Il tempo end-to-end nel risultato comprende
@@ -1486,9 +1523,7 @@ execution_mode
 device_id, if applicable
 fallback_policy
 unsupported_backend_parameter_policy
-requested_solution_count
 random_seed
-max_distinct_samples
 repair_enabled
 repair_max_iterations
 minimum_candidate_jaccard_distance
@@ -1501,6 +1536,7 @@ Parametri di execution comuni e parametri condizionali per famiglia di backend:
 execution_time_limit_seconds
 compilation_policy
 provider_parameters
+max_distinct_samples
 
 # annealing/BQM, se supportati
 num_reads
@@ -1751,8 +1787,8 @@ QReduce soddisfa i criteri di accettazione quando:
 1. Il kernel usa esclusivamente il contratto `ReducibleProblemAdapter`; adapter, modelli residui e post-check di dominio sono forniti dall'applicazione chiamante o confinati negli esperimenti interni.
 2. Il framework esegue il percorso completo `graph -> MIS -> candidate domain -> restricted classical solve -> post-check`.
 3. Il kernel non dipende da SDK, provider, QPU, simulatore o formato di job specifico e la rappresentazione MWIS canonica e` serializzabile.
-4. La pipeline risolve senza registry del chiamante i cataloghi built-in MIS
-   `local_greedy`, `dwave_simulated_annealing` e `pasqal_local`; accetta inoltre registry MIS
+4. La pipeline risolve senza registry del chiamante i backend built-in MIS,
+   tra cui `dwave_simulated_annealing` e `pasqal_local`; accetta inoltre registry MIS
    espliciti per estendere il catalogo con backend compatibili, senza rendere i
    relativi SDK una dipendenza core.
 5. Il backend exact e` disponibile solo per test diagnostici piccoli.

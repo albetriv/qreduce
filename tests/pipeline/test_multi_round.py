@@ -24,6 +24,8 @@ from qreduce.models import (
 from qreduce.mwis import ReductionGraph
 from qreduce.pipeline import run_pipeline
 from qreduce.pipeline.unified import PipelineRunResult
+from qreduce.solving.mwis import MISSolverRegistry, RawMISSample
+from qreduce.solving.mwis.dwave_simulated_annealing_backend import DWaveSimulatedAnnealingMISBackend
 from qreduce.solving.residual import (
     ClassicalSolveResult,
     ClassicalSolverRegistry,
@@ -246,7 +248,7 @@ class SimpleAdapter:
             node_ids=node_ids,
             node_weights={item_id: original.items[item_id].weight for item_id in node_ids},
             edges=tuple(sorted(set(edges))),
-            edge_reasons={},
+            edge_reasons={edge: "test conflict" for edge in edges},
             graph_policy_id="test",
             graph_policy_version="1",
         )
@@ -341,15 +343,15 @@ def make_multi_round_config(
         lambda_edge=10.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 10.0),
         allow_noncertifying_penalty=False,
-        mis_solver_id=kwargs.get("mis_solver_id", "local_greedy"),
+        mis_solver_id=kwargs.get("mis_solver_id", "dwave_simulated_annealing"),
         mis_execution=MISExecutionOptions(
-            requested_solution_count=10,
             random_seed=42,
             max_distinct_samples=5,
             repair_enabled=True,
             repair_max_iterations=5,
             minimum_candidate_jaccard_distance=0.0,
             exact_solver_max_variables=0,
+            provider_parameters={"num_reads": 10},
         ),
         classical_solve=ClassicalSolveOptions(
             classical_solver_id=kwargs.get("classical_solver_id", "recording"),
@@ -407,6 +409,59 @@ class RecordingClassicalSolver:
 
 
 # --- Tests ---
+
+
+def test_processing_cap_preserves_raw_samples_and_does_not_retry_rejected_domain():
+    """Change only processing, not the backend output or the chosen domain."""
+    class FixtureBackend(DWaveSimulatedAnnealingMISBackend):
+        def solve(self, compiled_job, request):
+            result = super().solve(compiled_job, request)
+            samples = tuple(
+                RawMISSample(str(i), request.node_order, delta, count)
+                for i, (delta, count) in enumerate((((0, 1, 1), 8), ((1, 0, 0), 1), ((1, 1, 0), 1)))
+            )
+            return replace(result, samples=samples, effective_execution_parameters={"effective_shots": 10})
+
+    class RejectBestDomain(SimpleAdapter):
+        def __init__(self):
+            super().__init__()
+            self.checked = []
+
+        def validate_candidate_domain(self, problem, retained):
+            self.checked.append(retained)
+            if retained == ("a",):
+                return DomainValidationResult(False, None, failure_reasons=("domain_too_small",))
+            return super().validate_candidate_domain(problem, retained)
+
+    problem = SimpleProblem(
+        [SimpleItem("a", 5), SimpleItem("b", 1), SimpleItem("c", 1)],
+        [("a", "b"), ("a", "c")],
+    )
+    config = make_multi_round_config(max_rounds=1)
+    config = replace(config, reduction=replace(config.reduction, num_source_mis_candidates=1))
+    registry = MISSolverRegistry(include_builtins=False)
+    registry.register("dwave_simulated_annealing", FixtureBackend)
+
+    for cap, processed in ((1, 1), (None, 3)):
+        adapter = RejectBestDomain()
+        result = run_pipeline(problem, adapter, replace(
+            config, mis_execution=replace(config.mis_execution, max_distinct_samples=cap),
+        ), mis_solver_registry=registry)
+        assert result.resolved_config.mis_execution.max_distinct_samples == (cap or 10)
+        assert adapter.checked == [("a",)]
+        assert result.run_result.terminal_reason is TerminalReason.CANDIDATE_DOMAIN_TOO_SMALL
+        assert result.run_result.adoption_status is AdoptionStatus.NOT_ADOPTED
+        assert result.recovery_attempts == ()
+        round_data = result.to_dict()["round_results"][0]
+        assert len(round_data["mis_execution_result"]["samples"]) == 3
+        assert round_data["selected_mis_samples"][0]["delta"] == [1, 0, 0]
+        expected = {
+            "effective_mis_reads": 10,
+            "received_distinct_sample_count": 3,
+            "processed_unique_sample_count": processed,
+            "aggregated_candidate_count": 1,
+        }
+        assert {key: round_data["metrics"][key] for key in expected} == expected
 
 
 def test_single_round_behaves_like_single_pass():

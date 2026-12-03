@@ -62,6 +62,22 @@ def test_sample_statistics_use_all_raw_occurrences():
         sampling_rows(view)
 
 
+def test_sampling_summary_uses_recorded_round_counters_without_inferring_legacy_reads():
+    view = make_view()
+    assert sampling_summary(view)["letture_effettive"] is None
+    view.round_result["metrics"] = {
+        "effective_mis_reads": 0,
+        "received_distinct_sample_count": 2,
+        "processed_unique_sample_count": 1,
+        "aggregated_candidate_count": 1,
+    }
+    summary = sampling_summary(view)
+    assert summary["letture_effettive"] == 0
+    assert summary["bitstring_distinte_ricevute"] == 2
+    assert summary["bitstring_elaborate"] == 1
+    assert summary["candidati_aggregati"] == 1
+
+
 def test_original_portfolio_feasibility_is_distinct_from_graph_independence():
     view = make_view()
     view.analysis.artifacts.problem.update(
@@ -146,14 +162,12 @@ def test_ibm_execution_summary_preserves_recorded_and_legacy_metadata():
     assert ibm_execution_summary(view)["qaoa_objective"] is None
 
 
-def test_ibm_notebook_reproduction_and_exact_diagnostic():
-    path = Path("notebooks/experiments/portfolio_mv/002_mwis_ibm_simulator.ipynb")
+def test_ibm_notebook_reads_saved_run_and_uses_exact_diagnostic():
+    path = Path("notebooks/experiments/portfolio_mv/ptf_12_reduce_ibm_aer.ipynb")
     notebook = json.loads(path.read_text())
     source = "\n".join("".join(cell["source"]) for cell in notebook["cells"])
-    assert 'RUN_ID = "ptf_12_reduce_aer_qaoa"' in source
-    assert "--run-id ptf_12_reduce_aer_qaoa" in source
-    assert "--ibm-qaoa-reps 2" in source
-    assert "--ibm-qaoa-maxiter 100" in source
+    assert 'RUN_ID = "ptf_12_reduce_ibm_aer"' in source
+    assert "load_run_view(OUTPUT_ROOT, RUN_ID, ROUND_INDEX)" in source
     assert "exact_diagnostic(view, EXACT_MAX_NODES)" in source
     assert "ibm_execution_summary(view)" in source
 
@@ -203,7 +217,7 @@ def test_notebook_code_is_presentation_only():
     import ast
 
     root = Path(__file__).resolve().parents[1]
-    notebook = root / "notebooks/experiments/portfolio_mv/001_mwis_pasqal_2d.ipynb"
+    notebook = root / "notebooks/experiments/portfolio_mv/ptf_12_reduce_pasqual_pulser.ipynb"
     data = json.loads(notebook.read_text())
     for cell in data["cells"]:
         if cell["cell_type"] == "code":

@@ -49,7 +49,8 @@ def run_js_generator(configurator: str, field_values: dict) -> dict:
         pytest.skip("Node.js not available")
 
     result = subprocess.run(
-        ["node", str(runner_path), configurator, json.dumps(field_values)],
+        ["node", str(runner_path), configurator,
+         json.dumps({"misSolver": "dwave_simulated_annealing", **field_values})],
         capture_output=True,
         text=True,
         timeout=10,
@@ -406,9 +407,8 @@ class TestResetDefaults:
                 "_action": "reset",
             },
         )
-        # After reset, should be valid
-        assert result["isValid"] is True
-        assert not result["errors"]
+        # Reset clears bound errors and requires a fresh backend choice.
+        assert set(result["errors"]) == {"misSolver"}
 
     def test_reset_restores_all_four_new_fields(self):
         """Test that reset restores all four new fields in one operation."""

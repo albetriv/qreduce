@@ -105,6 +105,7 @@ from qreduce.mwis import CanonicalMWISProblem, ReductionGraph, build_mwis_qubo, 
 from qreduce.solving.mwis.contracts import MISBackendRequest, MISCompilationRequest, MISCompletionStatus
 from qreduce.solving.mwis.pasqal_local_backend import PasqalLocalMISBackend
 from qreduce.status import BackendFamily, ExecutionMode, ProblemForm
+from qreduce.mwis.validation import validate_binary_selection
 
 nodes = ("A", "B", "C")
 weights = {"A": 2.0, "B": 5.0, "C": 2.0}
@@ -125,15 +126,18 @@ assert job.provider_payload["fidelity"]["status"] == "faithful"
 print("Codifica:", job.provider_payload["weight_encoding_mode"])
 print("Fedeltà:", job.provider_payload["fidelity"]["status"])
 print("Detuning:", job.provider_payload["detunings"])
-execution = MISBackendRequest("example", 0, job.compiled_job_id, nodes, None, 100, 0)
+execution = MISBackendRequest(
+    "example", 0, job.compiled_job_id, nodes, None, 0,
+    execution_parameters={"shots": 100},
+)
 result = backend.solve(job, execution)
 assert result.completion_status == MISCompletionStatus.COMPLETED, result.diagnostic_message
 assert sum(s.occurrence_count for s in result.samples) == 100
 valid = []
 for sample in result.samples:
-    selected = {node for node, bit in zip(nodes, sample.delta) if bit}
-    independent = all(not ({a, b} <= selected) for a, b in edges)
-    weight = sum(weights[node] for node in selected)
+    validation = validate_binary_selection(graph, sample.delta)
+    independent = validation.is_independent_set
+    weight = validation.selection_weight
     print("Campione:", sample.delta, "occorrenze:", sample.occurrence_count,
           "valido:", independent, "peso:", weight)
     if independent:

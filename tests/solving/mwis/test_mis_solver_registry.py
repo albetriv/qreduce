@@ -10,7 +10,6 @@ from qreduce.solving.mwis import (
 from qreduce.solving.mwis.dwave_simulated_annealing_backend import (
     DWaveSimulatedAnnealingMISBackend,
 )
-from qreduce.solving.mwis.local_backend import LocalGreedyMISBackend
 from qreduce.solving.mwis.pasqal_cloud_emulator_backend import (
     PasqalCloudEmulatorMISBackend,
 )
@@ -30,7 +29,6 @@ def test_builtin_registry_resolves_bundled_mis_solvers() -> None:
         "dwave_simulated_annealing",
         "ibm_cloud_qpu",
         "ibm_local_simulator",
-        "local_greedy",
         "pasqal_cloud_emulator",
         "pasqal_local",
     )
@@ -38,7 +36,6 @@ def test_builtin_registry_resolves_bundled_mis_solvers() -> None:
     assert isinstance(registry.create("pasqal_cloud_emulator"), PasqalCloudEmulatorMISBackend)
     with pytest.raises(UnknownMISSolverError, match="pasqal_qpu"):
         registry.create("pasqal_qpu")
-    assert isinstance(registry.create("local_greedy"), LocalGreedyMISBackend)
     assert isinstance(
         registry.create("dwave_simulated_annealing"), DWaveSimulatedAnnealingMISBackend
     )

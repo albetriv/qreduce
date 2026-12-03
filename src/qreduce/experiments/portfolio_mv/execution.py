@@ -44,7 +44,8 @@ def run_portfolio_experiment(
     generation_policy: "SyntheticPortfolioGenerationPolicy | None" = None,
     graph_policy: PortfolioGraphPolicy | None = None,
     reduction_policy: ReductionPolicy | None = None,
-    mis_solver_id: str = "local_greedy",
+    mis_solver_id: str | None = None,
+    max_distinct_samples: int | None = None,
     classical_solver_id: str = "scip",
     classical_time_limit_seconds: float | None = None,
     mis_num_reads: int | None = None,
@@ -107,6 +108,7 @@ def run_portfolio_experiment(
             A value of 0 means no per-solve time limit (solver runs until
             completion or pipeline time limit exhaustion). If None, uses the
             default of 60 seconds. The limit restarts for each solve.
+        max_distinct_samples: Optional positive limit on distinct samples processed.
         mis_num_reads: Optional D-Wave num_reads parameter.
         pasqal_shots: Local Pasqal shot count.
         mis_num_sweeps: Optional D-Wave num_sweeps parameter.
@@ -145,7 +147,9 @@ def run_portfolio_experiment(
         risk_aversion=risk_aversion,
         generation_policy=generation_policy,
         graph_policy=graph_policy,
+        reduction_policy=reduction_policy,
         mis_solver_id=mis_solver_id,
+        max_distinct_samples=max_distinct_samples,
         classical_solver_id=classical_solver_id,
         classical_time_limit_seconds=classical_time_limit_seconds,
         mis_num_reads=mis_num_reads,

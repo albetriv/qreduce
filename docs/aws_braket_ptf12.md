@@ -20,6 +20,11 @@ job. Nei notebook `ptf_12_classic` è un benchmark opzionale per le allocazioni.
 
 ## Preflight SV1, poi invio
 
+Per i nuovi run, `--max-distinct-samples` sovrascrive il limite di elaborazione
+della pipeline (default `--final-shots`), non gli shot né gli esiti grezzi.
+Gli shot di valutazione non contribuiscono ai conteggi dei campioni finali.
+Gli artefatti storici restano invariati.
+
 Impostare un profilo autorizzato e una regione. Ruolo IAM e bucket S3 non
 sono parametri della CLI né della UIX: QReduce usa i default dell'SDK Braket.
 Le credenziali locali non entrano nel container. L'override esplicito

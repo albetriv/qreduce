@@ -192,7 +192,7 @@ class TestCompilationValidations:
             result = backend.compile(p, cloud_compilation_request(p))
             assert result.completion_status == MISCompletionStatus.COMPLETED
             job = result.compiled_job
-            request = MISBackendRequest("run", 0, job.compiled_job_id, p.graph.node_ids, None, 100, 60.0)
+            request = MISBackendRequest("run", 0, job.compiled_job_id, p.graph.node_ids, None, 60.0, {"shots": 100})
             assert backend.solve(job, request).completion_status == MISCompletionStatus.COMPLETED
         resolve.assert_not_called()
 
@@ -246,7 +246,7 @@ class TestPresolve:
 
         job = compiled.compiled_job
         execution = MISBackendRequest(
-            "run", 0, job.compiled_job_id, p.graph.node_ids, None, 10, 0
+            "run", 0, job.compiled_job_id, p.graph.node_ids, None, 0, {"shots": 10}
         )
         result = backend.solve(job, execution)
 
@@ -339,7 +339,7 @@ class TestSolveValidations:
 
         job = compiled.compiled_job
         bad_request = MISBackendRequest(
-            "WRONG_RUN_ID", 0, job.compiled_job_id, p.graph.node_ids, None, 10, 0
+            "WRONG_RUN_ID", 0, job.compiled_job_id, p.graph.node_ids, None, 0, {"shots": 10}
         )
         result = backend.solve(job, bad_request)
 
@@ -364,7 +364,7 @@ class TestSolveValidations:
 
         job = compiled.compiled_job
         bad_request = MISBackendRequest(
-            "run", 0, job.compiled_job_id, p.graph.node_ids, None, 10, 0,
+            "run", 0, job.compiled_job_id, p.graph.node_ids, None, 0,
             execution_parameters={"shots": 0}
         )
         result = backend.solve(job, bad_request)
@@ -391,7 +391,6 @@ class TestSolveValidations:
         bad_request = MISBackendRequest(
             "run", 0, job.compiled_job_id, p.graph.node_ids,
             random_seed=42,
-            requested_solution_count=10,
             remaining_time_seconds=0
         )
         result = backend.solve(job, bad_request)
@@ -428,7 +427,7 @@ class TestPayloadValidation:
         job = compiled.compiled_job
         job = replace(job, provider_payload={**job.provider_payload, **change})
         request = MISBackendRequest(
-            "run", 0, job.compiled_job_id, p.graph.node_ids, None, 10, 0
+            "run", 0, job.compiled_job_id, p.graph.node_ids, None, 0, {"shots": 10}
         )
         result = backend.solve(job, request)
 
@@ -445,7 +444,7 @@ def test_presolve_rejects_reordered_problem_before_credentials():
     reordered_problem = CanonicalMWISProblem(reordered_graph, reordered_qubo, qubo_to_ising(reordered_qubo))
     altered = replace(job)
     object.__setattr__(altered, "compiled_problem", reordered_problem)
-    request = MISBackendRequest("run", 0, job.compiled_job_id, original.graph.node_ids, None, 10, 0)
+    request = MISBackendRequest("run", 0, job.compiled_job_id, original.graph.node_ids, None, 0, {"shots": 10})
     with patch("qreduce.solving.mwis.pasqal_cloud_emulator_backend.resolve_pasqal_credentials") as credentials:
         result = backend.solve(altered, request)
     assert result.completion_status == MISCompletionStatus.FAILED
@@ -461,7 +460,7 @@ def test_weighted_cloud_payload_and_tampering_rejected_before_connection(tmp_pat
     assert job is not None
     assert job.provider_payload["weight_encoding_mode"] == "physically_encoded"
     assert set(job.provider_payload["binding"]) == {"qubo_sha256", "profile_sha256", "sequence_sha256"}
-    request = MISBackendRequest("run", 0, job.compiled_job_id, p.graph.node_ids, None, 10, 60)
+    request = MISBackendRequest("run", 0, job.compiled_job_id, p.graph.node_ids, None, 60, {"shots": 10})
     for change in ({"binding": {}}, {"sequence_abstract_repr": "{}"},
                    {"target": "AnalogDevice"}, {"payload_version": 1}):
         altered = replace(job, provider_payload={**job.provider_payload, **change})
@@ -575,7 +574,7 @@ class TestCloudTransportSafety:
 
         # Execution should fail due to TLS check
         execution_request = MISBackendRequest(
-            "run", 0, job.compiled_job_id, p.graph.node_ids, None, 100, 60.0,
+            "run", 0, job.compiled_job_id, p.graph.node_ids, None, 60.0, {"shots": 100},
         )
 
         with patch(

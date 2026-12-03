@@ -17,13 +17,13 @@ def make_capabilities() -> RuntimeCapabilities:
     """Build a minimal available local capability for serializable contracts."""
     return RuntimeCapabilities(
         provider_id="local",
-        backend_id="greedy_mis",
+        backend_id="test_mis",
         backend_family=BackendFamily.CLASSICAL_HEURISTIC,
         execution_mode=ExecutionMode.LOCAL,
         runtime_available=True,
         supported_problem_forms=frozenset({ProblemForm.MIS_GRAPH}),
         supports_random_seed=True,
-        supports_solution_count=True,
+
         supports_execution_time_limit=True,
         supports_compilation_time_limit=True,
         supports_async_execution=False,
@@ -55,9 +55,9 @@ def test_failed_execution_requires_a_normalized_terminal_reason() -> None:
         MISBackendResult(
             samples=(),
             requested_provider_id="local",
-            requested_backend_id="greedy_mis",
+            requested_backend_id="test_mis",
             effective_provider_id="local",
-            effective_backend_id="greedy_mis",
+            effective_backend_id="test_mis",
             backend_family=BackendFamily.CLASSICAL_HEURISTIC,
             execution_mode=ExecutionMode.LOCAL,
             capabilities_snapshot=make_capabilities(),
@@ -68,9 +68,9 @@ def test_failed_execution_requires_a_normalized_terminal_reason() -> None:
     result = MISBackendResult(
         samples=(),
         requested_provider_id="local",
-        requested_backend_id="greedy_mis",
+        requested_backend_id="test_mis",
         effective_provider_id="local",
-        effective_backend_id="greedy_mis",
+        effective_backend_id="test_mis",
         backend_family=BackendFamily.CLASSICAL_HEURISTIC,
         execution_mode=ExecutionMode.LOCAL,
         capabilities_snapshot=make_capabilities(),
@@ -90,7 +90,6 @@ def test_execution_request_serialization_redacts_sensitive_provider_parameters()
         compiled_job_id="job-001",
         node_order=("a",),
         random_seed=7,
-        requested_solution_count=1,
         remaining_time_seconds=1.0,
         execution_parameters={"api_token": "secret"},
     )
@@ -108,7 +107,7 @@ def test_capability_serialization_retains_the_required_credentials_flag() -> Non
         runtime_available=False,
         supported_problem_forms=frozenset({ProblemForm.QUBO}),
         supports_random_seed=False,
-        supports_solution_count=False,
+
         supports_execution_time_limit=False,
         supports_compilation_time_limit=False,
         supports_async_execution=False,
@@ -129,7 +128,6 @@ def test_mis_backend_request_accepts_zero_time_limit() -> None:
         compiled_job_id="job-001",
         node_order=("a",),
         random_seed=7,
-        requested_solution_count=1,
         remaining_time_seconds=0.0,  # 0 = unlimited
     )
 
@@ -147,7 +145,6 @@ def test_mis_backend_request_rejects_negative_time_limit() -> None:
             compiled_job_id="job-001",
             node_order=("a",),
             random_seed=7,
-            requested_solution_count=1,
             remaining_time_seconds=-1.0,
         )
 
@@ -163,7 +160,6 @@ def test_mis_backend_request_rejects_nan_time_limit() -> None:
             compiled_job_id="job-001",
             node_order=("a",),
             random_seed=7,
-            requested_solution_count=1,
             remaining_time_seconds=float("nan"),
         )
 
@@ -179,6 +175,5 @@ def test_mis_backend_request_rejects_infinity_time_limit() -> None:
             compiled_job_id="job-001",
             node_order=("a",),
             random_seed=7,
-            requested_solution_count=1,
             remaining_time_seconds=float("inf"),
         )

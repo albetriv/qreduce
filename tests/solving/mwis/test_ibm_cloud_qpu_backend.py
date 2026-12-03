@@ -113,7 +113,7 @@ def test_restart_recovers_permuted_qpu_circuit_without_resubmit(tmp_path):
     execution = adapter.solve(
         job,
         MISBackendRequest(
-            "run", 0, job.compiled_job_id, graph.node_ids, None, 1, 10,
+            "run", 0, job.compiled_job_id, graph.node_ids, None, 10,
             {"shots": 4, "qaoa_maxiter": 2}
         ),
     )

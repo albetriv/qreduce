@@ -17,6 +17,16 @@
       ?? params?._chain_strength_policy ?? params?._chain_strength_metadata?.chain_strength_policy;
     return effective === null && typeof policy !== 'string' ? null : {effective, policy: typeof policy === 'string' ? policy : null};
   }
+
+  function recordedSampling(round) {
+    const metrics = round.metrics;
+    return {
+      reads: finite(metrics?.effective_mis_reads),
+      received: finite(metrics?.received_distinct_sample_count),
+      processed: finite(metrics?.processed_unique_sample_count),
+      aggregated: finite(metrics?.aggregated_candidate_count)
+    };
+  }
   // Effective solver limits use the literal "unlimited"; pipeline config uses zero.
   function timeLimit(value, zeroIsUnlimited = false) {
     if (value === 'unlimited' || (zeroIsUnlimited && value === 0)) return {state: 'unlimited', seconds: null};
@@ -143,7 +153,7 @@
       const reasons = [];
       for (const item of Array.isArray(records) ? records.filter(object) : []) { let group = reasons.find(x => x.reason === item.reason && x.decision === item.decision); if (!group) reasons.push(group = {reason: item.reason, decision: item.decision, itemIds: []}); group.itemIds.push(item.item_id); }
       return {index: round.round_index, chainStrength: recordedChainStrength(round), inputIds: Array.isArray(graph?.node_ids) ? graph.node_ids.slice() : null, graph: graph ? {nodes: Array.isArray(graph.node_ids) ? graph.node_ids.length : null, edges: Array.isArray(graph.edges) ? graph.edges.length : null} : null, audit: job ? {presolve: job.provider_payload?.presolve_applied ?? (job.effective_backend_id === "presolve_exact" ? true : null), weightEncoding: job.provider_payload?.weight_encoding_mode ?? null, pulseStrategy: job.provider_payload?.pulse_strategy?.strategy_id ?? null, physicalIndependent: job.provider_payload?.physical_vs_canonical?.all_ground_states_independent ?? job.provider_payload?.physical_vs_canonical?.physical_is_independent ?? null} : null, backend: job ? {id: job.effective_backend_id, provider: job.effective_provider_id, mode: job.execution_mode, device: job.effective_device_id} : null, candidates: Array.isArray(round.candidate_records) ? round.candidate_records.filter(object) : null, usedSamples: Array.isArray(round.selected_mis_samples) ? round.selected_mis_samples : null, retained: round.retained_item_ids ?? null, reductionRatio: finite(round.round_reduction_ratio), reasons: Array.isArray(records) ? reasons : null, terminalReason: round.terminal_reason ?? null};
-    });
+    }).map((round, index) => ({...round, sampling: recordedSampling(rounds[index])}));
     return {id: m.run_id ?? null, issues, warnings, status: m.run_status ?? null, problemBytes: imported.problemBytes, sense: r.objective_sense ?? null, solution, retained, originalCount: validProblem ? ids.length : null, reduction: {state: classical ? 'not_applicable' : trace.length ? 'available' : 'not_recorded', applied: classical ? false : m.has_reduction === true ? true : null, rounds: trace, policy: meta.portfolio_graph_policy ?? null, maxCandidateItems: c.reduction?.candidate_domain_max_items ?? null, maxRounds: c.reduction?.max_reduction_rounds ?? null, targetBinary: c.reduction?.target_binary_variables ?? null, residualBinary: r.residual_variable_counts?.binary_free ?? null, roundCount: m.round_count ?? null, recovery: r.recovery_attempts ?? null, stopReason: r.run_result?.terminal_reason ?? null}, cardinality: {min: p.min_selected_assets ?? null, max: p.max_selected_assets ?? null}, solver: {gap: finite(r.classical_result?.gap), scope: classical ? 'full' : m.has_reduction === true ? 'reduced' : 'unknown', originalClaim: r.original_problem_optimality_claim ?? null, residualClaim: r.residual_problem_optimality_claim ?? null}, timings: {endToEnd: finite(r.metrics?.end_to_end_runtime_seconds), classical: finite(r.classical_result?.runtime_seconds), mis: finite(r.metrics?.mis_runtime_seconds), timeLimit: r.classical_result?.effective_solver_parameters?.time_limit_seconds ?? null}, config: c};
   }
   // Adapt SR (Sharpe Portfolio) artifacts to the common comparison model.
@@ -266,7 +276,7 @@
       const reasons = [];
       for (const item of Array.isArray(records) ? records.filter(object) : []) { let group = reasons.find(x => x.reason === item.reason && x.decision === item.decision); if (!group) reasons.push(group = {reason: item.reason, decision: item.decision, itemIds: []}); group.itemIds.push(item.item_id); }
       return {index: round.round_index, chainStrength: recordedChainStrength(round), inputIds: Array.isArray(graph?.node_ids) ? graph.node_ids.slice() : null, graph: graph ? {nodes: Array.isArray(graph.node_ids) ? graph.node_ids.length : null, edges: Array.isArray(graph.edges) ? graph.edges.length : null} : null, audit: job ? {presolve: job.provider_payload?.presolve_applied ?? (job.effective_backend_id === "presolve_exact" ? true : null), weightEncoding: job.provider_payload?.weight_encoding_mode ?? null, pulseStrategy: job.provider_payload?.pulse_strategy?.strategy_id ?? null, physicalIndependent: job.provider_payload?.physical_vs_canonical?.all_ground_states_independent ?? job.provider_payload?.physical_vs_canonical?.physical_is_independent ?? null} : null, backend: job ? {id: job.effective_backend_id, provider: job.effective_provider_id, mode: job.execution_mode, device: job.effective_device_id} : null, candidates: Array.isArray(round.candidate_records) ? round.candidate_records.filter(object) : null, usedSamples: Array.isArray(round.selected_mis_samples) ? round.selected_mis_samples : null, retained: round.retained_item_ids ?? null, reductionRatio: finite(round.round_reduction_ratio), reasons: Array.isArray(records) ? reasons : null, terminalReason: round.terminal_reason ?? null};
-    });
+    }).map((round, index) => ({...round, sampling: recordedSampling(rounds[index])}));
     // SR optimizes Sharpe ratio (maximize); sense in comparison should reflect that
     // The objective_sense in result is 'minimize' (variance), but for comparison we use Sharpe
     const comparisonSense = 'maximize'; // Sharpe ratio is higher-is-better

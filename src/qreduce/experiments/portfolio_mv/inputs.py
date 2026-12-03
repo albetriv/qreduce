@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from qreduce.config import (
+    resolve_mis_sampling,
     DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS,
     DEFAULT_END_TO_END_RUNTIME_SECONDS,
     validate_chain_strength,
@@ -14,6 +15,7 @@ from qreduce.experiments.ibm_options import (
     IBM_QPU_DEFAULT_WAIT_SECONDS,
     validate_ibm_options,
 )
+from qreduce.experiments.mis_options import validate_mis_selection
 from qreduce.experiments.portfolio_mv.adapter import MeanVariancePortfolioAdapter
 from qreduce.experiments.portfolio_mv.models import (
     PortfolioGraphPolicy,
@@ -144,7 +146,9 @@ def build_synthetic_portfolio_inputs(
     risk_aversion: float = 1.0,
     generation_policy: "SyntheticPortfolioGenerationPolicy | None" = None,
     graph_policy: PortfolioGraphPolicy | None = None,
-    mis_solver_id: str = "local_greedy",
+    reduction_policy: ReductionPolicy | None = None,
+    mis_solver_id: str | None = None,
+    max_distinct_samples: int | None = None,
     classical_solver_id: str = "scip",
     classical_time_limit_seconds: float | None = None,
     mis_num_reads: int | None = None,
@@ -175,7 +179,9 @@ def build_synthetic_portfolio_inputs(
             Must be finite and strictly positive. Default is 1.0.
         generation_policy: Optional generation policy. If None, uses default_generation_policy().
         graph_policy: Optional graph policy. If None, uses default_graph_policy() with near_duplicate.
-        mis_solver_id: MIS solver to use.
+        reduction_policy: Optional reduction policy; defaults to a single round.
+        mis_solver_id: Explicit MIS solver ID when reduction is active.
+        max_distinct_samples: Optional positive limit on distinct samples processed.
         classical_solver_id: Classical solver to use.
         classical_time_limit_seconds: Maximum time per classical solve invocation.
             A value of 0 means no per-solve time limit (solver runs until
@@ -217,6 +223,8 @@ def build_synthetic_portfolio_inputs(
 
     # Validate risk_aversion - raises TypeError for invalid types, ValueError for invalid values
     validate_risk_aversion(risk_aversion)
+    reduction = reduction_policy if reduction_policy is not None else default_reduction_policy(asset_count)
+    validate_mis_selection(reduction.max_reduction_rounds, mis_solver_id, max_distinct_samples)
     validate_ibm_options(
         mis_solver_id, ibm_shots, ibm_seed,
         device=ibm_device, wait_timeout_seconds=ibm_wait_timeout_seconds,
@@ -254,22 +262,22 @@ def build_synthetic_portfolio_inputs(
     )
     problem = portfolio_data.to_problem()
 
-    # Use the shared lightweight factory for reduction policy defaults
-    reduction = default_reduction_policy(asset_count)
-
     config = ResolvedRunConfig(
         schema_version="1.0",
         reduction=reduction,
         lambda_edge=2.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
-        mis_solver_id=mis_solver_id,
+        mis_solver_id=mis_solver_id if reduction.max_reduction_rounds else None,
         mis_execution=MISExecutionOptions(
-            1,
             # Pasqal backends don't support random_seed
-            None if mis_solver_id in {"pasqal_local", "pasqal_cloud_emulator"} else 17,
-            1, False, 0, 0.0, 20
-        ),
+            random_seed=None if mis_solver_id in {"pasqal_local", "pasqal_cloud_emulator"} else 17,
+            max_distinct_samples=max_distinct_samples,
+            repair_enabled=False,
+            repair_max_iterations=0,
+            minimum_candidate_jaccard_distance=0.0,
+            exact_solver_max_variables=20,
+        ) if reduction.max_reduction_rounds else None,
         classical_solve=ClassicalSolveOptions(
             classical_solver_id=classical_solver_id,
             time_limit_seconds=resolved_time_limit,
@@ -285,8 +293,10 @@ def build_synthetic_portfolio_inputs(
         ),
         run_identity=RunIdentity(run_id),
     )
-    if mis_solver_id == "pasqal_qpu":
-        raise ValueError(f"Unsupported MIS solver: {mis_solver_id!r}.")
+    if config.mis_execution is None:
+        return SyntheticPortfolioInputs(
+            problem, graph_policy, MeanVariancePortfolioAdapter(graph_policy), config, generation_policy,
+        )
 
     # Handle pasqal_shots for Pasqal backends (local and cloud emulator)
     if pasqal_shots is not None and mis_solver_id not in {"pasqal_local", "pasqal_cloud_emulator"}:
@@ -295,14 +305,13 @@ def build_synthetic_portfolio_inputs(
         shots = 100 if pasqal_shots is None else pasqal_shots
         _require_positive_int(shots, "pasqal_shots")
         config = replace(config, mis_execution=replace(
-            config.mis_execution, max_distinct_samples=shots, provider_parameters={"shots": shots}
+            config.mis_execution, provider_parameters={"shots": shots}
         ))
 
     if mis_solver_id == "ibm_local_simulator":
         shots = 100 if ibm_shots is None else ibm_shots
         config = replace(config, mis_execution=replace(
             config.mis_execution, random_seed=17 if ibm_seed is None else ibm_seed,
-            max_distinct_samples=shots,
             provider_parameters={
                 "shots": shots,
                 "qaoa_reps": 2 if ibm_qaoa_reps is None else ibm_qaoa_reps,
@@ -320,7 +329,6 @@ def build_synthetic_portfolio_inputs(
                 IBM_QPU_DEFAULT_WAIT_SECONDS
                 if ibm_wait_timeout_seconds is None else ibm_wait_timeout_seconds
             ),
-            max_distinct_samples=shots,
             provider_parameters={
                 "shots": shots,
                 "qaoa_reps": 2 if ibm_qaoa_reps is None else ibm_qaoa_reps,
@@ -350,7 +358,6 @@ def build_synthetic_portfolio_inputs(
             config,
             mis_execution=replace(
                 config.mis_execution,
-                max_distinct_samples=shots,
                 provider_parameters={"shots": shots},
                 compilation_parameters=compilation_params,
             ),
@@ -360,7 +367,7 @@ def build_synthetic_portfolio_inputs(
             "pasqal_cloud_emulator requires explicit --pasqal-emulator-service selection."
         )
 
-    if mis_num_reads is not None or mis_num_sweeps is not None:
+    if mis_solver_id == "dwave_simulated_annealing" or mis_num_reads is not None or mis_num_sweeps is not None:
         if mis_solver_id != "dwave_simulated_annealing":
             raise ValueError(
                 "mis_num_reads and mis_num_sweeps require "
@@ -416,7 +423,7 @@ def build_synthetic_portfolio_inputs(
         problem=problem,
         graph_policy=graph_policy,
         adapter=MeanVariancePortfolioAdapter(graph_policy),
-        config=config,
+        config=resolve_mis_sampling(config),
         generation_policy=generation_policy,
     )
 

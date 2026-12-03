@@ -24,7 +24,9 @@
     recoveryAttempts: "0",
     protectAll: false,
     solver: "scip",
-    misSolver: "local_greedy",
+    misSolver: "",
+    numReads: "",
+    maxDistinctSamples: "",
     modelExport: false,
     alpha: "0.5",
     epsilon: "0.01",
@@ -79,7 +81,14 @@
     }
 
     var reductionActive = isReductionActive();
+    if (!C.validateMisReduction(reductionActive, C.setError)) valid = false;
     if (!C.validateIbmOptions(reductionActive, C.setError)) valid = false;
+    if (usesDwaveReads()) {
+      var numReads = C.number("numReads");
+      if (numReads !== null) {
+        require("numReads", Number.isInteger(numReads) && numReads >= 1, "Inserisci un intero >= 1.");
+      }
+    }
 
     // Instance path is required (positional argument)
     require("instancePath", C.value("instancePath") !== "", "Il percorso dell'istanza è obbligatorio.");
@@ -265,10 +274,12 @@
 
     C.appendIbmOptions(args, isReductionActive());
 
-    // MIS solver if different from default
-    var misSolver = C.value("misSolver");
-    if (misSolver !== "local_greedy") {
-      args.push({ flag: "--mis-solver", value: misSolver });
+    if (isReductionActive()) {
+      args.push({ flag: "--mis-solver", value: C.value("misSolver") });
+      C.appendMaxDistinctSamples(args);
+    }
+    if (usesDwaveReads() && C.number("numReads") !== null) {
+      args.push({ flag: "--mis-num-reads", value: C.number("numReads") });
     }
 
     // Seed if different from default
@@ -348,14 +359,15 @@
     return C.buildCommand(base, args, format);
   }
 
-  /**
-   * Update enabled/disabled state of fields based on current selections.
-   */
+  function usesDwaveReads() {
+    return isReductionActive() && C.value("misSolver") === "dwave_simulated_annealing";
+  }
+
+  /** Update enabled/disabled state of fields based on current selections. */
   function updateEnabled() {
     var reductionActive = isReductionActive();
     C.updateIbmControls(reductionActive);
-    var dwaveSolver = C.value("misSolver") === "dwave_simulated_annealing";
-    var greedySolver = C.value("misSolver") === "local_greedy";
+    var dwaveActive = usesDwaveReads();
 
     // Graph policy controls: disabled in baseline mode
     var graphPolicyCard = C.$("graphPolicyCard");
@@ -378,21 +390,14 @@
     if (misSolverSelect) {
       misSolverSelect.disabled = !reductionActive;
     }
+    C.$("maxDistinctSamples").disabled = !reductionActive;
 
     // MIS params card: show appropriate section based on solver and mode
     var dwaveParamsSection = C.$("dwaveParams");
-    var greedyParamsSection = C.$("greedyParams");
     C.$("misParamsCard").hidden = !reductionActive;
 
-    if (!reductionActive) {
-      // Baseline mode: show notice, hide all params
-      if (dwaveParamsSection) dwaveParamsSection.style.display = "none";
-      if (greedyParamsSection) greedyParamsSection.style.display = "none";
-    } else {
-      // Reduction active: show params for selected solver
-      if (dwaveParamsSection) dwaveParamsSection.style.display = dwaveSolver ? "" : "none";
-      if (greedyParamsSection) greedyParamsSection.style.display = greedySolver ? "" : "none";
-    }
+    if (dwaveParamsSection) dwaveParamsSection.style.display = dwaveActive ? "" : "none";
+    C.$("numReads").disabled = !dwaveActive;
 
     // Update dynamic solver info panels
     updateSolverInfoPanels(reductionActive);
@@ -430,7 +435,8 @@
     var isValid = validate();
 
     // Update preview
-    C.$("cliPreview").textContent = generateCommand();
+    C.$("cliPreview").textContent = C.validateMisReduction(isReductionActive())
+      ? generateCommand() : "Configurazione MIS non valida: correggere i campi evidenziati.";
 
     // Update summary
     C.$("summaryRunId").textContent = C.value("runId") || "run ID mancante";

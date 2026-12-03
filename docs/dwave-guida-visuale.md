@@ -73,6 +73,14 @@ Il **decoding**, detto anche *unembedding*, ricava una decisione per titolo. Il 
 
 Il simulatore restituisce i campioni del modello embedded; è **qreduce** a eseguire il decoding tramite la libreria Ocean. Senza embedding, i campioni sono già espressi nelle variabili logiche e questo passaggio non serve.
 
+L'adapter restituisce tutte le bitstring logiche distinte osservate, anche
+quelle con conflitti, e somma le occorrenze delle righe equivalenti dopo
+il decoding. Le statistiche sulle catene restano separate. La pipeline
+ordina gli esiti e applica `--max-distinct-samples` prima di repair e
+completamento: il limite non cambia `num_reads` né tronca gli esiti
+grezzi. `num_source_mis_candidates` controlla invece quante candidate
+contribuiscono al dominio residuo.
+
 ## Scheda rapida dei parametri
 
 | Parametro | Che cosa controlla |

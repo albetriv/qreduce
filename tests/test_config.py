@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from qreduce.config import effective_timeout, validate_resolved_run_config
+from qreduce.config import effective_timeout, resolve_mis_sampling, validate_resolved_run_config
 from qreduce.models import (
     ClassicalSolveOptions,
     LambdaEdgePolicy,
@@ -47,9 +47,8 @@ def make_config(**changes: object) -> ResolvedRunConfig:
             effective_lambda_edge=2.0,
         ),
         allow_noncertifying_penalty=False,
-        mis_solver_id="local_greedy",
+        mis_solver_id="test_mis",
         mis_execution=MISExecutionOptions(
-            requested_solution_count=2,
             random_seed=17,
             max_distinct_samples=4,
             repair_enabled=True,
@@ -97,6 +96,8 @@ def test_valid_configuration_is_immutable_and_hashes_deterministically() -> None
 def test_zero_reduction_rounds_baseline_is_valid() -> None:
     """max_reduction_rounds=0 is valid when recovery is disabled."""
     config = make_config(
+        mis_solver_id=None,
+        mis_execution=None,
         reduction=replace(
             make_config().reduction,
             max_reduction_rounds=0,
@@ -107,13 +108,34 @@ def test_zero_reduction_rounds_baseline_is_valid() -> None:
     )
     result = validate_resolved_run_config(config)
     assert result.is_valid is True
+    assert config.to_dict()["mis_execution"] is None
+    assert config.to_dict()["mis_solver_id"] is None
+
+
+@pytest.mark.parametrize(("solver", "parameters", "expected"), [
+    ("dwave_simulated_annealing", {}, 1),
+    ("ibm_local_simulator", {}, 1),
+    ("ibm_cloud_qpu", {}, 1024),
+    ("pasqal_local", {"shots": 23}, 23),
+    ("aws_braket_hybrid", {"qaoa": {"evaluation_shots": 4, "final_shots": 19}}, 19),
+    ("external_backend", {}, None),
+    ("external_backend", {"num_reads": 99}, 99),
+])
+def test_processing_default_uses_only_declared_final_budget(solver, parameters, expected):
+    config = make_config(mis_solver_id=solver)
+    execution = replace(config.mis_execution, provider_parameters=parameters, max_distinct_samples=None)
+    resolved = resolve_mis_sampling(replace(config, mis_execution=execution))
+    assert resolved.mis_execution.max_distinct_samples == expected
+    override = resolve_mis_sampling(replace(config, mis_execution=replace(execution, max_distinct_samples=2)))
+    assert override.mis_execution.max_distinct_samples == 2
+    assert override.mis_execution.provider_parameters == resolved.mis_execution.provider_parameters
 
 
 @pytest.mark.parametrize(("value", "profile", "solver", "rounds", "valid"), [
     (0.75, "pegasus_p16", "dwave_simulated_annealing", 1, True),
     (1, "zephyr_z12", "dwave_simulated_annealing", 1, True),
     (0.75, "pegasus_p16", "dwave_simulated_annealing", 0, False),
-    (0.75, "zephyr_z12", "local_greedy", 1, False),
+    (0.75, "zephyr_z12", "test_mis", 1, False),
     (0.75, "none", "dwave_simulated_annealing", 1, False),
     (0.75, None, "dwave_simulated_annealing", 1, False),
     *((value, "pegasus_p16", "dwave_simulated_annealing", 1, False)
@@ -252,7 +274,7 @@ def test_chain_strength_requires_valid_value_and_embedded_reduction(value, profi
         # Embedding profile with wrong solver
         (
             make_config(
-                mis_solver_id="local_greedy",  # Wrong solver
+                mis_solver_id="test_mis",  # Wrong solver
                 mis_execution=replace(
                     make_config().mis_execution,
                     compilation_parameters={"embedding_profile": "pegasus_p16"},

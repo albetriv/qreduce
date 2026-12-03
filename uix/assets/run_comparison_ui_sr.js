@@ -241,7 +241,7 @@
     details('Differenze di configurazione significative', parent => {
       const fields = [
         ['Solver MIS richiesto', 'mis_solver_id'], ['Penalità archi', 'lambda_edge'],
-        ['Campioni richiesti', 'mis_execution.requested_solution_count'], ['Seed MIS', 'mis_execution.random_seed'],
+        ['Limite bitstring distinte elaborate', 'mis_execution.max_distinct_samples'], ['Seed MIS', 'mis_execution.random_seed'],
         ['Riparazione abilitata', 'mis_execution.repair_enabled'], ['Letture', 'mis_execution.provider_parameters.num_reads'],
         ['Sweep', 'mis_execution.provider_parameters.num_sweeps'], ['Solver classico', 'classical_solve.classical_solver_id'],
         ['Limite tempo solver configurato', 'classical_solve.time_limit_seconds'], ['Seed solver', 'classical_solve.random_seed']
@@ -270,7 +270,11 @@
             ['Backend', round.backend?.id], ['Provider', round.backend?.provider], ['Modalità', round.backend?.mode], ['Dispositivo', round.backend?.device],
             ['Presolve esatto applicato', round.audit?.presolve], ['Codifica dei pesi', round.audit?.weightEncoding],
             ['Strategia impulso', round.audit?.pulseStrategy], ['Minimi fisici indipendenti', round.audit?.physicalIndependent],
-            ['Candidati registrati', candidates?.length], ['Candidati usati', selected?.length], ['Campioni usati', Array.isArray(round.usedSamples) ? round.usedSamples.length : null],
+            ['Letture MIS effettive', round.sampling?.reads],
+            ['Bitstring distinte ricevute', round.sampling?.received],
+            ['Bitstring distinte elaborate', round.sampling?.processed],
+            ['Candidati aggregati', round.sampling?.aggregated],
+            ['Candidati registrati', candidates?.length], ['Candidati usati', selected?.length],
             ['Stato candidati usati', selected ? selected.map(c => fmt(c.repair_status)).join(', ') || 'Nessuno' : null],
             ['Dimensioni candidati selezionati', selected ? selected.map(c => fmt(c.num_selected)).join(', ') || 'Nessuno' : null],
             ['Archi violati prima della riparazione', selected ? selected.map(c => fmt(c.num_violated_edges_before_repair)).join(', ') || 'Nessuno' : null],

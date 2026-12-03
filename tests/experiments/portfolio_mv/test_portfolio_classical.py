@@ -40,7 +40,7 @@ def test_classical_baseline_matches_multi_round_problem(tmp_path):
         reduction_policy=_classical_policy(30),
     )
     multi = run_portfolio_experiment(
-        "multi",
+        "multi", mis_solver_id="dwave_simulated_annealing",
         output_root=tmp_path,
         reduction_policy=_multi_round_policy(30),
     )

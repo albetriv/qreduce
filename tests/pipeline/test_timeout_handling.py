@@ -27,7 +27,7 @@ from qreduce.models import (
 )
 from qreduce.pipeline import run_pipeline
 from qreduce.solving.mwis import MISCompletionStatus, MISSolverRegistry
-from qreduce.solving.mwis.local_backend import LocalGreedyMISBackend
+from qreduce.solving.mwis.dwave_simulated_annealing_backend import DWaveSimulatedAnnealingMISBackend
 from qreduce.status import PipelineStage, TerminalReason
 from qreduce.solving.residual import (
     ClassicalSolveRequest,
@@ -60,8 +60,8 @@ def make_config(
         lambda_edge=2.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
-        mis_solver_id="local_greedy",
-        mis_execution=MISExecutionOptions(1, 17, 1, False, 0, 0.0, 20),
+        mis_solver_id="dwave_simulated_annealing",
+        mis_execution=MISExecutionOptions(17, 1, False, 0, 0.0, 20),
         classical_solve=ClassicalSolveOptions(
             classical_solver_id="test_backend",
             time_limit_seconds=time_limit_seconds,
@@ -119,7 +119,7 @@ class RecordingBackend:
 def test_single_pass_timeout_without_samples_preserves_cause_and_metadata(
     portfolio_problem: PortfolioProblem, reason: TerminalReason | None,
 ) -> None:
-    class TimedOutBackend(LocalGreedyMISBackend):
+    class TimedOutBackend(DWaveSimulatedAnnealingMISBackend):
         def solve(self, compiled_job, request):
             result = super().solve(compiled_job, request)
             return replace(
@@ -129,7 +129,7 @@ def test_single_pass_timeout_without_samples_preserves_cause_and_metadata(
             )
 
     registry = MISSolverRegistry(include_builtins=False)
-    registry.register("local_greedy", TimedOutBackend)
+    registry.register("dwave_simulated_annealing", TimedOutBackend)
     classical = RecordingBackend()
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("test_backend", lambda: classical)
@@ -156,7 +156,7 @@ def test_single_pass_timeout_without_samples_preserves_cause_and_metadata(
 def test_single_pass_timeout_with_samples_and_completed_empty_keep_existing_behavior(
     portfolio_problem: PortfolioProblem, empty: bool,
 ) -> None:
-    class Backend(LocalGreedyMISBackend):
+    class Backend(DWaveSimulatedAnnealingMISBackend):
         def solve(self, compiled_job, request):
             result = super().solve(compiled_job, request)
             if empty:
@@ -164,7 +164,7 @@ def test_single_pass_timeout_with_samples_and_completed_empty_keep_existing_beha
             return replace(result, completion_status=MISCompletionStatus.TIME_LIMITED)
 
     registry = MISSolverRegistry(include_builtins=False)
-    registry.register("local_greedy", Backend)
+    registry.register("dwave_simulated_annealing", Backend)
     classical = RecordingBackend()
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("test_backend", lambda: classical)

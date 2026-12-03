@@ -46,10 +46,12 @@ La sola soglia geometrica è un'approssimazione e non certifica la fisica.
 
 Sono accettati `layout_attempts` e `layout_seed` in compilazione, `shots` in
 esecuzione. Le vecchie opzioni `use_legacy_pulse` e
-`allow_unfaithful_physics` non sono supportate. In assenza di `shots` si usa il
-numero di soluzioni richieste come numero di misure, non di campioni distinti.
+`allow_unfaithful_physics` non sono supportate. Il default a basso livello
+è uno shot. L'adapter restituisce tutte le bitstring logiche distinte del
+campionamento finale con le relative occorrenze, inclusi gli esiti con conflitti.
 Nelle CLI portfolio MV e SR `--pasqal-shots` imposta le misure (default 100);
-il cap dei campioni distinti coincide con gli shot. Il limite locale di 12
+`--max-distinct-samples` sovrascrive il limite di elaborazione, che per
+default coincide con gli shot richiesti. Il limite locale di 12
 atomi è distinto dal limite fisico del dispositivo. Il seed del layout non
 controlla il sampling. Il backend non supporta seed di sampling, timeout o
 cancellazione; nelle CLI portfolio MV e SR la riduzione locale richiede

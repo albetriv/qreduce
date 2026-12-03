@@ -42,7 +42,7 @@ from time import perf_counter
 from typing import Any
 
 from qreduce.capabilities import RuntimeCapabilities
-from qreduce.config import validate_chain_strength
+from qreduce.config import DEFAULT_DWAVE_NUM_READS, validate_chain_strength
 from qreduce.mwis.graph import CanonicalMWISProblem
 from qreduce.mwis.validation import MWISValidationError, normalize_binary_vector
 from qreduce.solving.mwis.compilation import validate_compilation_request
@@ -107,7 +107,6 @@ class DWaveSimulatedAnnealingMISBackend:
                 runtime_available=False,
                 supported_problem_forms=frozenset({ProblemForm.QUBO}),
                 supports_random_seed=True,
-                supports_solution_count=True,
                 supports_execution_time_limit=False,
                 supports_compilation_time_limit=True,  # Cooperative time limit for embedding
                 supports_async_execution=False,
@@ -130,7 +129,6 @@ class DWaveSimulatedAnnealingMISBackend:
             runtime_available=True,
             supported_problem_forms=frozenset({ProblemForm.QUBO}),
             supports_random_seed=True,
-            supports_solution_count=True,
             supports_execution_time_limit=False,
             supports_compilation_time_limit=True,  # Cooperative time limit for embedding
             supports_async_execution=False,
@@ -512,7 +510,6 @@ class DWaveSimulatedAnnealingMISBackend:
                 # Embedded execution path - embedding already validated above
                 samples, chain_break_stats = self._solve_embedded(
                     compiled_job,
-                    request,
                     logical_bqm,
                     embedding,
                     effective_parameters,
@@ -532,11 +529,17 @@ class DWaveSimulatedAnnealingMISBackend:
                 samples = _raw_samples(
                     compiled_job,
                     sampleset,
-                    request.requested_solution_count,
                     perf_counter() - started_at,
                     effective_parameters,
                 )
 
+            effective_reads = sum(sample.occurrence_count for sample in samples)
+            if effective_reads != effective_parameters["num_reads"]:
+                raise MWISValidationError(
+                    "sample_count_mismatch", "num_reads",
+                    "D-Wave logical occurrence total differs from the requested reads.",
+                )
+            effective_parameters["effective_shots"] = effective_reads
             runtime_seconds = perf_counter() - started_at
 
         except MWISValidationError as error:
@@ -574,7 +577,6 @@ class DWaveSimulatedAnnealingMISBackend:
     def _solve_embedded(
         self,
         compiled_job: CompiledMISJob,
-        request: MISBackendRequest,
         logical_bqm: Any,
         embedding: Mapping[str, tuple[int, ...]],
         effective_parameters: dict[str, object],
@@ -641,14 +643,15 @@ class DWaveSimulatedAnnealingMISBackend:
         )
 
         # Convert to RawMISSamples
-        samples = _raw_samples_from_logical_sampleset(
-            compiled_job,
-            logical_sampleset,
-            request.requested_solution_count,
-            effective_parameters,
-            chain_strength,
-            chain_stats,
+        samples = _raw_samples(
+            compiled_job, logical_sampleset, None, effective_parameters,
+            chain_strength=chain_strength,
         )
+        if sum(sample.occurrence_count for sample in samples) != chain_stats.total_samples:
+            raise MWISValidationError(
+                "sample_count_mismatch", "num_reads",
+                "D-Wave logical occurrence total differs from the physical reads.",
+            )
         decoding_time_seconds = perf_counter() - decoding_started
 
         # Merge timing into chain stats
@@ -719,7 +722,7 @@ def _build_bqm(dimod_module: Any, problem: CanonicalMWISProblem) -> Any:
 def _effective_execution_parameters(request: MISBackendRequest) -> dict[str, object]:
     """Combine QReduce standard controls with declared Ocean sampler parameters."""
     parameters = dict(request.execution_parameters)
-    parameters.setdefault("num_reads", request.requested_solution_count)
+    parameters.setdefault("num_reads", DEFAULT_DWAVE_NUM_READS)
     if request.random_seed is not None:
         parameters["seed"] = request.random_seed
     return parameters
@@ -728,135 +731,63 @@ def _effective_execution_parameters(request: MISBackendRequest) -> dict[str, obj
 def _raw_samples(
     compiled_job: CompiledMISJob,
     sampleset: Any,
-    requested_solution_count: int,
-    execution_runtime_seconds: float,
+    execution_runtime_seconds: float | None,
     effective_execution_parameters: dict[str, object],
+    *,
+    chain_strength: float | None = None,
 ) -> tuple[RawMISSample, ...]:
-    """Convert Ocean SampleSet rows into canonical-order, auditable binary samples."""
-    samples: list[RawMISSample] = []
-    for sample_index, record in enumerate(
-        sampleset.data(fields=["sample", "energy", "num_occurrences"], sorted_by="energy")
-    ):
-        if sample_index >= requested_solution_count:
-            break
+    """Decode every row and aggregate occurrence counts by canonical logical delta."""
+    expected_node_ids = set(compiled_job.node_order)
+    observed: dict[tuple[int, ...], tuple[int, float]] = {}
+    for record in sampleset.data(fields=["sample", "energy", "num_occurrences"], sorted_by=None):
         sample = record.sample
         if not isinstance(sample, Mapping):
             raise MWISValidationError(
-                "invalid_backend_sample",
-                "sample",
+                "invalid_backend_sample", "sample",
                 "Ocean sample must be a mapping keyed by canonical node IDs.",
             )
-        sample_node_ids = set(sample)
-        expected_node_ids = set(compiled_job.node_order)
-        missing_node_ids = sorted(expected_node_ids - sample_node_ids)
-        extra_node_ids = sorted(sample_node_ids - expected_node_ids)
-        if missing_node_ids or extra_node_ids:
-            details: list[str] = []
-            if missing_node_ids:
-                details.append("missing=" + ", ".join(missing_node_ids))
-            if extra_node_ids:
-                details.append("extra=" + ", ".join(extra_node_ids))
+        if set(sample) != expected_node_ids:
             raise MWISValidationError(
-                "backend_sample_node_ids_mismatch",
-                "sample",
-                "Ocean sample node IDs do not match the canonical node order: " + "; ".join(details),
+                "backend_sample_node_ids_mismatch", "sample",
+                "Ocean sample node IDs do not match the canonical node order.",
             )
         delta = _decode_binary_sample_values(sample, compiled_job.node_order)
-        samples.append(
-            RawMISSample(
-                raw_sample_id=f"{compiled_job.compiled_job_id}:sample:{sample_index:04d}",
-                node_order=compiled_job.node_order,
-                delta=delta,
-                occurrence_count=int(record.num_occurrences),
-                backend_reported_score=float(record.energy),
-                backend_reported_score_kind=BackendReportedScoreKind.QUBO_ENERGY,
-                source_provider_id=DWaveSimulatedAnnealingMISBackend.provider_id,
-                source_backend_id=DWaveSimulatedAnnealingMISBackend.backend_id,
-                execution_runtime_seconds=execution_runtime_seconds,
-                effective_compilation_parameters=compiled_job.effective_compilation_parameters,
-                effective_execution_parameters=effective_execution_parameters,
-                raw_backend_metadata={"sampler": "dwave.samplers.SimulatedAnnealingSampler"},
-            )
+        occurrences = index(record.num_occurrences)
+        if occurrences < 1:
+            raise MWISValidationError("invalid_occurrence_count", "num_occurrences", "Read counts must be positive.")
+        energy = float(record.energy)
+        if delta in observed:
+            previous_count, previous_energy = observed[delta]
+            occurrences += previous_count
+            energy = min(previous_energy, energy)
+        observed[delta] = occurrences, energy
+
+    compilation_params = compiled_job.effective_compilation_parameters
+    metadata: dict[str, object] = {"sampler": "dwave.samplers.SimulatedAnnealingSampler"}
+    prefix = compiled_job.compiled_job_id
+    if chain_strength is not None:
+        compilation_params = {k: v for k, v in compilation_params.items()
+                              if k not in {"_embedding", "_chain_strength_metadata"}}
+        prefix += ":embedded"
+        metadata.update(execution_mode="embedded", chain_strength=chain_strength,
+                        chain_break_method="majority_vote")
+    return tuple(
+        RawMISSample(
+            raw_sample_id=f"{prefix}:sample:{i:04d}",
+            node_order=compiled_job.node_order,
+            delta=delta,
+            occurrence_count=occurrences,
+            backend_reported_score=energy,
+            backend_reported_score_kind=BackendReportedScoreKind.QUBO_ENERGY,
+            source_provider_id=DWaveSimulatedAnnealingMISBackend.provider_id,
+            source_backend_id=DWaveSimulatedAnnealingMISBackend.backend_id,
+            execution_runtime_seconds=execution_runtime_seconds,
+            effective_compilation_parameters=compilation_params,
+            effective_execution_parameters=effective_execution_parameters,
+            raw_backend_metadata=metadata,
         )
-    return tuple(samples)
-
-
-def _raw_samples_from_logical_sampleset(
-    compiled_job: CompiledMISJob,
-    sampleset: Any,
-    requested_solution_count: int,
-    effective_execution_parameters: dict[str, object],
-    chain_strength: float,
-    chain_stats: Any,
-) -> tuple[RawMISSample, ...]:
-    """Convert unembedded Ocean SampleSet to canonical RawMISSamples."""
-    # Create a "light" version of compilation parameters for samples
-    # that excludes large/duplicated data structures
-    # The full embedding and chain strength metadata are stored once in
-    # compiled_job, not duplicated per-sample
-    excluded_keys = {"_embedding", "_chain_strength_metadata"}
-    sample_compilation_params: dict[str, object] = {
-        k: v for k, v in compiled_job.effective_compilation_parameters.items()
-        if k not in excluded_keys
-    }
-
-    samples: list[RawMISSample] = []
-    for sample_index, record in enumerate(
-        sampleset.data(fields=["sample", "energy", "num_occurrences"], sorted_by="energy")
-    ):
-        if sample_index >= requested_solution_count:
-            break
-        sample = record.sample
-        if not isinstance(sample, Mapping):
-            raise MWISValidationError(
-                "invalid_backend_sample",
-                "sample",
-                "Unembedded sample must be a mapping keyed by canonical node IDs.",
-            )
-
-        # Validate node IDs match
-        sample_node_ids = set(sample)
-        expected_node_ids = set(compiled_job.node_order)
-        missing_node_ids = sorted(expected_node_ids - sample_node_ids)
-        extra_node_ids = sorted(sample_node_ids - expected_node_ids)
-        if missing_node_ids or extra_node_ids:
-            details: list[str] = []
-            if missing_node_ids:
-                details.append("missing=" + ", ".join(missing_node_ids))
-            if extra_node_ids:
-                details.append("extra=" + ", ".join(extra_node_ids))
-            raise MWISValidationError(
-                "backend_sample_node_ids_mismatch",
-                "sample",
-                "Unembedded sample node IDs do not match: " + "; ".join(details),
-            )
-
-        delta = _decode_binary_sample_values(sample, compiled_job.node_order)
-
-        # Build metadata including embedding info
-        backend_metadata: dict[str, object] = {
-            "sampler": "dwave.samplers.SimulatedAnnealingSampler",
-            "execution_mode": "embedded",
-            "chain_strength": chain_strength,
-            "chain_break_method": "majority_vote",
-        }
-
-        samples.append(
-            RawMISSample(
-                raw_sample_id=f"{compiled_job.compiled_job_id}:embedded:sample:{sample_index:04d}",
-                node_order=compiled_job.node_order,
-                delta=delta,
-                occurrence_count=int(record.num_occurrences),
-                backend_reported_score=float(record.energy),
-                backend_reported_score_kind=BackendReportedScoreKind.QUBO_ENERGY,
-                source_provider_id=DWaveSimulatedAnnealingMISBackend.provider_id,
-                source_backend_id=DWaveSimulatedAnnealingMISBackend.backend_id,
-                effective_compilation_parameters=sample_compilation_params,
-                effective_execution_parameters=effective_execution_parameters,
-                raw_backend_metadata=backend_metadata,
-            )
-        )
-    return tuple(samples)
+        for i, (delta, (occurrences, energy)) in enumerate(sorted(observed.items()))
+    )
 
 
 def _decode_binary_sample_values(

@@ -38,16 +38,6 @@
   };
 
   var MIS_INFO = {
-    local_greedy: {
-      title: "Local Greedy: informazioni",
-      type: "info", // info, warning, error
-      items: [
-        "Esecuzione locale senza SDK opzionali.",
-        "Metodo euristico: i risultati non certificano l'ottimo MWIS.",
-        "La qualità della soluzione dipende dal grafo e dalla ricerca euristica."
-      ]
-    },
-
     dwave_simulated_annealing: {
       title: "D-Wave Simulated Annealing: informazioni",
       type: "info",

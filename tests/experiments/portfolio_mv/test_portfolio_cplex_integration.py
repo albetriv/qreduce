@@ -43,8 +43,8 @@ def make_live_config() -> ResolvedRunConfig:
         lambda_edge=2.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
-        mis_solver_id="local_greedy",
-        mis_execution=MISExecutionOptions(1, 17, 1, False, 0, 0.0, 20),
+        mis_solver_id="dwave_simulated_annealing",
+        mis_execution=MISExecutionOptions(17, None, False, 0, 0.0, 20),
         classical_solve=ClassicalSolveOptions(
             classical_solver_id="cplex",
             time_limit_seconds=10.0,
@@ -62,7 +62,7 @@ def make_live_config() -> ResolvedRunConfig:
     )
 
 
-def test_cplex_solves_portfolio_after_local_greedy_reduction(
+def test_cplex_solves_portfolio_after_dwave_simulated_annealing_reduction(
     portfolio_problem: PortfolioProblem,
 ) -> None:
     """Run only where a CPLEX binding and usable local license are available."""
