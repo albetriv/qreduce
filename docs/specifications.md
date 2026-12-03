@@ -94,7 +94,7 @@ implementazione.
 | Adapter annealing/BQM D-Wave Ocean remoto | opzionale; Leap Hybrid o QPU restano adapter distinti con capability, credenziali, device ed embedding dichiarati |
 | Backend MIS locale `ibm_local_simulator` | Implementato: QUBO canonica, QAOA variazionale con Qiskit Optimization e campionamento Aer locale opzionali. |
 | Backend MIS `ibm_cloud_qpu` | Implementato e validato offline con test mirati IBM e documentazione: IBM Runtime opzionale per Portfolio MV, QAOA variazionale con COBYLA, device esplicito, journal obbligatorio e recupero separato. Hardware variazionale pendente con limiti operativi espliciti; fase 1 storica a parametri fissi riuscita su hardware. |
-| AWS Braket Hybrid | opzionale; registro MWIS e CLI/UIX Portfolio MV per PTF12 canonico |
+| AWS Braket Hybrid | opzionale; registro MWIS e CLI/UIX per il problema Portfolio MV configurato |
 | Adapter neutral-atom, ad esempio Pasqal/Pulser | opzionale; contratto predisposto |
 | Backend MIS locale `pasqal_local` | Implementato: compilazione pesata DMM della QUBO canonica e simulazione locale. |
 | Backend MIS `pasqal_cloud_emulator` | Implementato: compilazione pesata DMM e solo servizio `EMU_FREE`, senza fallback non pesato. |
@@ -916,22 +916,23 @@ L'elenco non impone l'adozione di un provider, non dichiara disponibili gli adap
 `aws_braket_hybrid` accetta la QUBO canonica e invia un job remoto con QAOA
 variazionale e campionamento finale separato. Gli indici del payload JSON v1
 seguono `node_order`; il worker usa `measured_qubits` per riordinare i bit.
-Il workflow Braket legge il problema e le policy PTF12 dagli artefatti locali,
-verifica l'identità di problema, ordine, grafo pesato e QUBO sui tre run ridotti
-di riferimento e confronta il problema con la baseline classica prima di
-accedere ad AWS. I notebook verificano l'identità registrata dal job contro i
-suoi artefatti locali; i confronti offline non bloccano l'analisi del run.
+Il workflow Braket usa gli stessi input di generazione, grafo, riduzione e
+solve classico della CLI Portfolio MV. Verifica le capacità del dispositivo
+sulla QUBO del primo round durante il preflight e prima di ogni invio sui dati
+del round corrente. Può inviare un job per round; il recupero rilegge soltanto
+i job correlati e si ferma se manca il job del round corrente. Il benchmark
+storico e i suoi notebook restano separati in `braket ptf12`.
 La UIX Portfolio MV genera solo comandi: preflight come impostazione iniziale,
 submit con `--confirm-budget` dopo conferma per quella configurazione. Il preset
-IonQ blocca ARN e regione; per una QPU serve il riferimento SV1 locale.
+IonQ blocca ARN e regione; SV1 è facoltativo per il confronto offline.
 UIX e CLI non espongono il ruolo IAM o il bucket S3 come parametri: usano i
 default dell'SDK Braket. Il preflight risolve il ruolo in sola lettura e non
-verifica il bucket, che l'SDK può creare al submit confermato. Il journal
-registra ruolo e bucket effettivi prima della creazione del job e collega
-il recupero alla stessa richiesta senza nuova creazione. Il limite di attesa
+verifica il bucket, che l'SDK può creare al submit confermato. Un journal lega
+l'ID alla configurazione effettiva del run; il journal di ciascun round
+registra ruolo e bucket prima della creazione del job e collega il recupero
+alla stessa richiesta senza nuova creazione. Il limite di attesa
 locale non cancella il job e non sostituisce il limite remoto. Un run hardware
-PTF12 richiede un precedente SV1 validato, inizializzazione e profondità uguali,
-e un ARN QPU esplicito; non è previsto un fallback.
+richiede un ARN QPU esplicito; non è previsto un fallback.
 Il worker conserva su S3 un checkpoint JSON incrementale delle valutazioni
 completate, separato dal risultato finale. Nel recupero dei job `FAILED` o
 `CANCELLED`, la traccia è associata al payload e pubblicata solo come diagnostica:

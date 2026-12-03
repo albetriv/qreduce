@@ -907,6 +907,8 @@ var QReduceCommon = (function () {
         if (family === "portfolio_mv") {
           delete savedFields.braketRoleArn;
           delete savedFields.braketBucket;
+          delete savedFields.braketSv1Run;
+          delete savedFields.braketQpuBudgetNote;
         }
         var missingAllowed = fields.filter(function (field) {
           return !Object.prototype.hasOwnProperty.call(savedFields, field.id) &&

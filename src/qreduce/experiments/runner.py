@@ -306,16 +306,20 @@ def _write_artifacts(
     if config["mis_solver_id"] == BuiltinMISSolverId.AWS_BRAKET_HYBRID:
         # The full trace is in the hash-checked round result. Put a concise
         # index in the manifest, including for unsuccessful publication attempts.
+        jobs = []
         for round_result in result.round_results:
             execution = round_result.mis_execution_result
             if execution and (audit := execution.effective_execution_parameters.get("aws_braket")):
-                manifest["aws_braket"] = redact_metadata(to_primitive({
+                entry = redact_metadata(to_primitive({
                     key: audit.get(key) for key in (
                         "job_arn", "job_state", "device_arn", "device_type", "problem_identity", "actual_cost",
                         "poll_error_category", "partial_diagnostic",
                     )
                 }))
-                break
+                jobs.append({"round_index": round_result.round_index, **entry})
+                manifest.setdefault("aws_braket", entry)  # Legacy single-job notebooks.
+        if jobs and "braket_run_id" in experiment_metadata:
+            manifest["aws_braket_rounds"] = jobs
 
     _write_json(directory / "run_manifest.json", manifest)
 

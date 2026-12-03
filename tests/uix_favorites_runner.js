@@ -155,15 +155,17 @@ async function main() {
   if (family === "portfolio_mv") {
     const source = launch();
     source.set("misSolver", "aws_braket_hybrid");
-    source.set("braketDevice", "sv1");
-    source.set("braketRegion", "us-east-1");
+    source.set("braketDevice", "ionq");
     source.set("braketProfile", "user-virginia");
     source.save("Braket precedente");
     const archive = JSON.parse(source.store.get(key));
     const entry = archive.entries[0];
     entry.fields.braketRoleArn = "arn:aws:iam::123456789012:role/OldRole";
     entry.fields.braketBucket = "old-bucket";
+    entry.fields.braketSv1Run = "old/sv1-run";
+    entry.fields.braketQpuBudgetNote = "old note";
     entry.command += " --role-arn " + entry.fields.braketRoleArn + " --bucket " + entry.fields.braketBucket;
+    entry.command += " --sv1-run old/sv1-run --qpu-budget-note 'old note'";
     source.dom.window.close();
     for (const imported of [false, true]) {
       const restored = launch(imported ? new Map() : new Map([[key, JSON.stringify(archive)]]));
@@ -174,12 +176,15 @@ async function main() {
         assert.equal(saved.command, entry.command);
         assert.equal("braketRoleArn" in saved.fields, false);
         assert.equal("braketBucket" in saved.fields, false);
+        assert.equal("braketSv1Run" in saved.fields, false);
+        assert.equal("braketQpuBudgetNote" in saved.fields, false);
       }
       restored.select(entry.name);
       restored.$("loadFavorite").click();
       const command = restored.$("cliPreview").textContent;
       assert.match(command, /braket preflight.*--profile user-virginia/);
-      assert.doesNotMatch(command, /--role-arn|--bucket/);
+      assert.match(command, /Forte-Enterprise-1/);
+      assert.doesNotMatch(command, /--role-arn|--bucket|--sv1-run|--qpu-budget-note/);
       assert.deepEqual(restored.errors, []);
       await new Promise(resolve => restored.w.setTimeout(resolve, 0));
       restored.dom.window.close();

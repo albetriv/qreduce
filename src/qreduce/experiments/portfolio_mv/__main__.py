@@ -42,8 +42,9 @@ from qreduce.models import ReductionPolicy
 _VALID_RECOVERY_POLICIES = ("fail", "retry_with_larger_domain")
 
 
-def _build_parser() -> argparse.ArgumentParser:
+def _build_parser(*, braket: bool = False) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
+        prog="portfolio_mv braket" if braket else None,
         description="Run a synthetic portfolio QReduce experiment.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
@@ -118,8 +119,9 @@ Examples:
     gen_group.add_argument(
         "--asset-count",
         type=int,
-        default=30,
-        help="Number of assets in the synthetic portfolio. Must be >= 6. Default: 30.",
+        default=None if braket else 30,
+        help="Number of synthetic portfolio assets (at least 6). "
+        + ("Required for Braket preflight, submit and recover." if braket else "Default: 30."),
     )
     gen_group.add_argument(
         "--risk-aversion",
@@ -201,7 +203,7 @@ Examples:
             "local_greedy", "dwave_simulated_annealing", "pasqal_local", "pasqal_cloud_emulator",
             "ibm_local_simulator", "ibm_cloud_qpu", "aws_braket_hybrid",
         ),
-        default="local_greedy",
+        default="aws_braket_hybrid" if braket else "local_greedy",
         help="MIS solver ID. Default: local_greedy. For AWS Braket use the 'braket' subcommand.",
     )
     solver_group.add_argument(
@@ -609,9 +611,15 @@ def _recover_ibm_main(argv: list[str]) -> int:
 def main() -> int:
     """CLI entry point."""
     if sys.argv[1:2] == ["braket"]:
-        from qreduce.experiments.portfolio_mv.braket_ptf12 import braket_main
+        if sys.argv[2:3] == ["ptf12"]:
+            from qreduce.experiments.portfolio_mv.braket_ptf12 import braket_main
 
-        return braket_main(sys.argv[2:])
+            return braket_main(sys.argv[3:])
+        from qreduce.experiments.portfolio_mv.braket import braket_main
+        return braket_main(
+            sys.argv[2:], build_parser=_build_parser, validate_args=_validate_args,
+            portfolio_run_kwargs=_portfolio_run_kwargs, configure_logging=_configure_logging,
+        )
     if sys.argv[1:2] == ["recover-pasqal"]:
         return _recover_pasqal_main(sys.argv[2:])
     if sys.argv[1:2] == ["recover-ibm"]:
@@ -624,30 +632,34 @@ def main() -> int:
         )
     args = parser.parse_args()
     if args.mis_solver_id == "aws_braket_hybrid":
-        parser.error("Use 'braket preflight' or 'braket submit' for the Braket PTF12 instance.")
+        parser.error("Use 'braket preflight' or 'braket submit' for AWS Braket.")
     _validate_args(parser, args)
 
-    # Configure logging
-    # Precedence: 1) --log-config, 2) QREDUCE_LOG_CONFIG env var, 3) repository default
     try:
-        if args.log_config:
-            # Explicit CLI argument takes precedence
-            configure_logging(args.log_config)
-        else:
-            # Let configure_logging handle env var and default
-            config_path = configure_logging()
-            if config_path is None:
-                # No env var set; try repository default
-                default_path = get_default_config_path()
-                if default_path:
-                    configure_logging(default_path)
+        _configure_logging(args.log_config)
     except (FileNotFoundError, LoggingConfigError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 
     command_line = log_run_command(args.run_id) if __name__ == "__main__" else None
 
-    # Build generation policy
+    run = run_portfolio_experiment(
+        args.run_id, output_root=args.output_root, command_line=command_line,
+        **_portfolio_run_kwargs(args),
+    )
+    print(run.run_directory)
+    return 0
+
+
+def _configure_logging(log_config):
+    if configure_logging(log_config) is None and not log_config:
+        default_config_path = get_default_config_path()
+        if default_config_path:
+            configure_logging(default_config_path)
+
+
+def _portfolio_run_kwargs(args):
+    """Resolve portfolio arguments identically for local and Braket commands."""
     generation_policy = default_generation_policy(
         args.asset_count,
         random_seed=args.generation_seed,
@@ -662,44 +674,34 @@ def main() -> int:
         near_duplicate_max_relative_variance_difference=args.near_duplicate_max_relative_variance_difference,
     )
 
-    # Build reduction policy (or None to use defaults)
-    reduction_policy = _build_reduction_policy(args)
-
-    # Run experiment
-    run = run_portfolio_experiment(
-        args.run_id,
-        output_root=args.output_root,
-        asset_count=args.asset_count,
-        risk_aversion=args.risk_aversion,
-        generation_policy=generation_policy,
-        graph_policy=graph_policy,
-        reduction_policy=reduction_policy,
-        mis_solver_id=args.mis_solver_id,
-        classical_solver_id=args.classical_solver_id,
-        classical_time_limit_seconds=args.classical_time_limit_seconds,
-        mis_num_reads=args.mis_num_reads,
-        pasqal_shots=args.pasqal_shots,
-        ibm_shots=args.ibm_shots,
-        ibm_seed=args.ibm_seed,
-        ibm_qaoa_reps=args.ibm_qaoa_reps,
-        ibm_qaoa_maxiter=args.ibm_qaoa_maxiter,
-        ibm_device=args.ibm_device,
-        ibm_wait_timeout_seconds=args.ibm_wait_timeout_seconds,
-        pasqal_emulator_service=args.pasqal_emulator_service,
-        mis_num_sweeps=args.mis_num_sweeps,
-        mis_embedding_profile=args.mis_embedding_profile,
-        mis_chain_strength=args.mis_chain_strength,
-        model_export_enabled=args.model_export,
-        model_export_path=args.model_export_path,
-        lower_bound=args.lower_bound,
-        upper_bound=args.upper_bound,
-        min_selected_assets=args.min_selected_assets,
-        max_selected_assets=args.max_selected_assets,
-        command_line=command_line,
-    )
-
-    print(run.run_directory)
-    return 0
+    return {
+        "asset_count": args.asset_count,
+        "risk_aversion": args.risk_aversion,
+        "generation_policy": generation_policy,
+        "graph_policy": graph_policy,
+        "reduction_policy": _build_reduction_policy(args),
+        "mis_solver_id": args.mis_solver_id,
+        "classical_solver_id": args.classical_solver_id,
+        "classical_time_limit_seconds": args.classical_time_limit_seconds,
+        "mis_num_reads": args.mis_num_reads,
+        "pasqal_shots": args.pasqal_shots,
+        "ibm_shots": args.ibm_shots,
+        "ibm_seed": args.ibm_seed,
+        "ibm_qaoa_reps": args.ibm_qaoa_reps,
+        "ibm_qaoa_maxiter": args.ibm_qaoa_maxiter,
+        "ibm_device": args.ibm_device,
+        "ibm_wait_timeout_seconds": args.ibm_wait_timeout_seconds,
+        "pasqal_emulator_service": args.pasqal_emulator_service,
+        "mis_num_sweeps": args.mis_num_sweeps,
+        "mis_embedding_profile": args.mis_embedding_profile,
+        "mis_chain_strength": args.mis_chain_strength,
+        "model_export_enabled": args.model_export,
+        "model_export_path": args.model_export_path,
+        "lower_bound": args.lower_bound,
+        "upper_bound": args.upper_bound,
+        "min_selected_assets": args.min_selected_assets,
+        "max_selected_assets": args.max_selected_assets,
+    }
 
 
 if __name__ == "__main__":

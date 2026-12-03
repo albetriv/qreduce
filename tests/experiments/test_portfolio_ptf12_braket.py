@@ -92,21 +92,27 @@ def test_saved_references_preserve_historical_braket_identity():
     assert identity.qubo_sha256 == "7ae0291ab3ea4678220b0fd2ef7cf9f06bd16f25b0fe0e29b58780218ef3c415"
 
 
-def test_cli_uses_sdk_defaults_without_resource_flags(monkeypatch, capsys):
+@pytest.mark.parametrize("device", [
+    SV1_ARN, "arn:aws:braket:us-east-1::device/qpu/ionq/Forte-Enterprise-1",
+])
+def test_cli_preflight_without_explicit_resources_or_sv1_comparison(device, monkeypatch, capsys):
     from qreduce.solving.mwis.aws_braket_client import BraketJobClient
 
     def preflight(client, *, qubit_count, shots):
         assert client.options.role_arn is None and client.options.bucket is None
+        assert client.options.device_arn == device
         assert qubit_count == 12 and shots == (128, 1024)
         return {"bucket_verified": False}
 
     monkeypatch.setattr(BraketJobClient, "preflight", preflight)
-    args = ["--run-id", "sv1_preflight", "--device-arn", SV1_ARN, "--region", "us-east-1",
+    args = ["--run-id", "test_preflight", "--device-arn", device, "--region", "us-east-1",
             "--reps", "1", "--max-evaluations", "12", "--evaluation-shots", "128",
             "--final-shots", "1024", "--local-wait-seconds", "180", "--remote-runtime-seconds", "600"]
     assert braket_main(["preflight", *args]) == 0
     assert '"bucket_verified": false' in capsys.readouterr().out
-    for flag in ("--role-arn", "--bucket"):
+    assert braket_main(["submit", *args]) == 1
+    assert "--confirm-budget" in capsys.readouterr().err
+    for flag in ("--role-arn", "--bucket", "--sv1-run", "--qpu-budget-note"):
         with pytest.raises(SystemExit) as error:
             braket_main(["preflight", *args, flag, "unused"])
         assert error.value.code == 2
@@ -152,11 +158,6 @@ def test_timeout_then_recover_and_validate_offline(tmp_path):
     assert completed.result.run_result.postcheck_status == "passed"
     view = load_braket_ptf12(tmp_path, "sv1_recovered", device_type="SIMULATOR")
     assert view.status == "validato", view.message
-    qpu = "arn:aws:braket:us-east-1::device/qpu/example/device"
-    *_, identity = build_braket_ptf12_inputs("qpu", qpu, common["config"], 60)
-    _check_target(qpu, common["config"], identity, completed.run_directory, None)
-    with pytest.raises(ValueError, match="--qpu-budget-note"):
-        _check_target(qpu, qaoa_config(1, 5, 8, 32), identity, completed.run_directory, None)
 
 
 @pytest.mark.parametrize("valid_checkpoint", [True, False])
@@ -212,17 +213,6 @@ def test_poll_failure_then_recover_cancelled_checkpoint(tmp_path, valid_checkpoi
         assert run.metadata["partial_diagnostic"] == "Invalid Braket partial checkpoint."
 
 
-def test_qpu_rejected_without_sv1(tmp_path):
-    client = FakeClient()
-    client.options = SimpleNamespace(
-        device_arn="arn:aws:braket:us-east-1::device/qpu/example/device"
-    )
-    with pytest.raises(ValueError, match="completed PTF12 SV1"):
-        run_ptf12_braket(
-            output_root=tmp_path,
-            run_id="qpu",
-            client=client,
-            config=qaoa_config(1, 4, 8, 32),
-            local_wait_seconds=60,
-        )
-    assert client.submissions == 0
+def test_unsupported_target_is_rejected_without_fallback():
+    with pytest.raises(ValueError, match="Select SV1 or an explicit Braket QPU ARN"):
+        _check_target("arn:aws:braket:::device/quantum-simulator/amazon/tn1")

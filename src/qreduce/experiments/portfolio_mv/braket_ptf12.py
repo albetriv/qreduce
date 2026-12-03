@@ -15,7 +15,6 @@ from qreduce.experiments.portfolio_mv.execution import UNIFIED_EXPERIMENT_ID
 from qreduce.experiments.portfolio_mv.identity import (
     PortfolioIdentity,
     loaded_portfolio_identity,
-    portfolio_identity,
     require_matching_identity,
 )
 from qreduce.experiments.portfolio_mv.inputs import DEFAULT_PORTFOLIO_OUTPUT_ROOT
@@ -142,8 +141,6 @@ def run_ptf12_braket(
     local_wait_seconds,
     resume=False,
     needs_sdk=True,
-    sv1_run=None,
-    qpu_budget_note=None,
     reference_root=DEFAULT_PORTFOLIO_OUTPUT_ROOT,
 ):
     """Run the fixed PTF12 pipeline, publishing results separately from the durable journal."""
@@ -160,7 +157,7 @@ def run_ptf12_braket(
         local_wait_seconds,
         reference_root=reference_root,
     )
-    _check_target(client.options.device_arn, config, identity, sv1_run, qpu_budget_note)
+    _check_target(client.options.device_arn)
     identity_record = asdict(identity)
     return run_experiment(
         UNIFIED_EXPERIMENT_ID,
@@ -170,8 +167,6 @@ def run_ptf12_braket(
         output_root=output_root,
         experiment_metadata={
             **metadata,
-            "braket_sv1_reference": str(sv1_run) if sv1_run else None,
-            "braket_qpu_budget_note": qpu_budget_note,
             "problem_identity": identity_record,
         },
         mis_solver_registry=MISSolverRegistry(
@@ -185,46 +180,16 @@ def run_ptf12_braket(
     )
 
 
-def _check_target(device, config, identity, sv1_run, qpu_budget_note):
-    if device == SV1_ARN:
-        if sv1_run or qpu_budget_note:
-            raise ValueError(
-                "SV1 does not accept a hardware comparison or budget note."
-            )
-        return
-    if ":device/qpu/" not in device:
+def _check_target(device):
+    if device != SV1_ARN and ":device/qpu/" not in device:
         raise ValueError(
             "Select SV1 or an explicit Braket QPU ARN; no fallback is permitted."
-        )
-    if not sv1_run:
-        raise ValueError(
-            "A validated completed PTF12 SV1 run is required before choosing a QPU."
-        )
-    from qreduce.notebooks.portfolio_mv_braket import load_braket_ptf12
-
-    sv1_path = Path(sv1_run).resolve()
-    validated = load_braket_ptf12(
-        sv1_path.parent, sv1_path.name, device_type="SIMULATOR"
-    )
-    if validated.status != "validato":
-        raise ValueError(
-            f"SV1 has not passed the offline evidence gate: {validated.message}"
-        )
-    require_matching_identity(identity, portfolio_identity(sv1_path))
-    qaoa = validated.metadata["qaoa"]
-    if any(qaoa[key] != config[key] for key in ("reps", "initial_parameters")):
-        raise ValueError(
-            "QPU and SV1 must use the same logical circuit depth and initial parameters."
-        )
-    if qaoa != config and not (qpu_budget_note and qpu_budget_note.strip()):
-        raise ValueError(
-            "Explain any QPU evaluation or shot differences with --qpu-budget-note."
         )
 
 
 def braket_main(argv):
     """Handle read-only preflight, explicit submission, recovery, or cancellation."""
-    parser = argparse.ArgumentParser(prog="portfolio_mv braket", description=__doc__)
+    parser = argparse.ArgumentParser(prog="portfolio_mv braket ptf12", description=__doc__)
     parser.add_argument("action", choices=("preflight", "submit", "recover", "cancel"))
     parser.add_argument("--mis-solver-id", choices=(SOLVER_ID,), default=SOLVER_ID)
     parser.add_argument(
@@ -250,13 +215,6 @@ def braket_main(argv):
         "--confirm-budget",
         action="store_true",
         help="Confirm the separately reviewed AWS budget.",
-    )
-    parser.add_argument(
-        "--sv1-run", help="Local verified SV1 artifact directory required for hardware."
-    )
-    parser.add_argument(
-        "--qpu-budget-note",
-        help="Explain changes in shots or evaluation limit versus SV1.",
     )
     args = parser.parse_args(argv)
     try:
@@ -294,13 +252,7 @@ def braket_main(argv):
             *_, identity = build_braket_ptf12_inputs(
                 args.run_id, args.device_arn, config, wait, reference_root=args.reference_root
             )
-            _check_target(
-                args.device_arn,
-                config,
-                identity,
-                args.sv1_run,
-                args.qpu_budget_note,
-            )
+            _check_target(args.device_arn)
             report = client.preflight(
                 qubit_count=12, shots=(args.evaluation_shots, args.final_shots)
             )
@@ -334,8 +286,6 @@ def braket_main(argv):
             config=config,
             local_wait_seconds=wait,
             resume=args.action == "recover",
-            sv1_run=args.sv1_run,
-            qpu_budget_note=args.qpu_budget_note,
             reference_root=args.reference_root,
         )
         print(f"{run.result.run_result.run_status.value}: {run.run_directory}")

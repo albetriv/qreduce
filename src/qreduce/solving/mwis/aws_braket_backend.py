@@ -199,10 +199,12 @@ class AWSBraketHybridMISBackend:
     backend_id = SOLVER_ID
 
     def __init__(
-        self, *, client=None, expected_identity=None, needs_sdk=True, resume=False
+        self, *, client=None, round_client_factory=None, expected_identity=None,
+        needs_sdk=True, resume=False,
     ):
         """Bind transport and optional trusted identity before pipeline execution."""
         self.client = client
+        self.round_client_factory = round_client_factory
         self.expected_identity = expected_identity
         self.needs_sdk = needs_sdk
         self.resume = resume
@@ -362,15 +364,19 @@ class AWSBraketHybridMISBackend:
             payload = job_payload(
                 compiled_job.compiled_problem.qubo, meta["device_arn"], config
             )
+            client = (
+                self.round_client_factory(request.round_index)
+                if self.round_client_factory is not None else self.client
+            )
             meta.update(
                 qaoa=dict(config),
-                resource_estimate=resource_estimate(self.client.options, config),
+                resource_estimate=resource_estimate(client.options, config),
             )
             phase = "submit"
             if self.resume:
-                arn = self.client.recover(payload=payload)
+                arn = client.recover(payload=payload)
             else:
-                report = self.client.preflight(
+                report = client.preflight(
                     qubit_count=len(request.node_order),
                     shots=(config["evaluation_shots"], config["final_shots"]),
                 )
@@ -382,7 +388,7 @@ class AWSBraketHybridMISBackend:
                     )
                 if monotonic() >= deadline:
                     raise TimeoutError
-                arn = self.client.submit(payload)
+                arn = client.submit(payload)
             if not arn:
                 raise BraketClientError(
                     "No correlated job found; no new job was submitted."
@@ -391,7 +397,7 @@ class AWSBraketHybridMISBackend:
             phase = "wait"
             while monotonic() < deadline:
                 try:
-                    state = self.client.state(arn)
+                    state = client.state(arn)
                 except Exception as error:  # noqa: BLE001 - SDK and transport errors vary
                     category = aws_error_category(error)
                     meta["poll_error_category"] = category
@@ -402,7 +408,7 @@ class AWSBraketHybridMISBackend:
                 if state in {"FAILED", "CANCELLED"}:
                     if self.resume:
                         try:
-                            partial = self.client.partial_evaluations(arn)
+                            partial = client.partial_evaluations(arn)
                             if partial is not None:
                                 meta["partial_evaluations"] = validate_partial_evaluations(
                                     partial, payload, arn,
@@ -416,7 +422,7 @@ class AWSBraketHybridMISBackend:
             else:
                 raise TimeoutError
             phase = "decode"
-            observation = self.client.describe_job(arn)
+            observation = client.describe_job(arn)
             if (
                 observation["device_arn"] != meta["device_arn"]
                 or observation["job_state"] != "COMPLETED"
@@ -425,7 +431,7 @@ class AWSBraketHybridMISBackend:
             ):
                 raise ValueError("Effective AWS job device or status mismatch.")
             meta.update(observation)
-            worker = self.client.result(arn)
+            worker = client.result(arn)
             counts = validate_worker_result(worker, payload, arn)
             if monotonic() >= deadline:
                 raise TimeoutError

@@ -20,34 +20,34 @@ def test_braket_catalog_scope(page):
 
 
 def test_braket_presets_and_transient_budget_consent():
-    sv1_run = "outputs/portfolio mv/verified sv1"
-    note = "shot diversi; budget verificato"
     result = run_steps("portfolio", [
         {"set": {"misSolver": BACKEND}, "verify": {
             "braketParams": {"visible": True}, "copyCommand": {"disabled": True},
             "braketBudgetConfirmed": {"disabled": True},
-            "css:#braketRoleArn, #braketBucket": {"count": 0},
+            "css:#braketRoleArn, #braketBucket, #braketSv1Run, #braketQpuBudgetNote": {"count": 0},
         }},
-        {"set": {"braketDevice": "sv1", "runId": "ptf12_new", "assetCount": "1",
-                 "maxRounds": "3", "classicalSolver": "scip", "braketRegion": "us-west-2",
+        {"set": {"braketDevice": "sv1", "runId": "portfolio_new", "assetCount": "20",
+                 "maxRounds": "3", "classicalSolver": "scip", "riskAversion": "0.25",
+                 "maxItems": "12", "braketRegion": "us-west-2",
                  "braketProfile": "my profile"},
-         "verify": {"copyCommand": {"disabled": False}, "braketQpuFields": {"visible": False}}},
+         "verify": {"copyCommand": {"disabled": False}, "summaryAssets": {"includes": "20"},
+                    "summaryReduction": {"includes": "3 round"}, "summaryClassical": {"includes": "scip"},
+                    "misSolverInfoContainer": {"includes": "esecuzione remota", "excludes": "PTF12"}}},
         {"set": {"braketBudgetConfirmed": True}, "verify": {"cliPreview": {"includes": "braket submit"}}},
         {"set": {"braketDevice": "ionq"}, "verify": {
-            "copyCommand": {"disabled": True}, "braketBudgetConfirmed": False,
-            "braketQpuFields": {"visible": True}, "braketRegionField": {"visible": False},
+            "copyCommand": {"disabled": False}, "braketBudgetConfirmed": False,
+            "braketRegionField": {"visible": False},
             "braketPresetArn": {"value": IONQ, "attributes": {"readonly": ""}},
             "braketIonqRegion": {"value": "us-east-1", "attributes": {"readonly": ""}},
         }},
-        {"set": {"braketSv1Run": sv1_run, "braketQpuBudgetNote": note},
-         "verify": {"copyCommand": {"disabled": False}}},
+        {"set": {"braketBudgetConfirmed": True}, "verify": {"cliPreview": {"includes": "braket submit"}}},
         {"set": {"braketBudgetConfirmed": True, "braketFinalShots": "1100"},
          "verify": {"braketBudgetConfirmed": False, "cliPreview": {"includes": "braket preflight"}}},
         {"set": {"braketDevice": "custom", "braketCustomArn": IONQ},
          "verify": {"copyCommand": {"disabled": True}}},
         {"set": {"braketCustomArn": CUSTOM}, "verify": {"copyCommand": {"disabled": False}}},
         {"set": {"braketBudgetConfirmed": True, "braketDevice": "sv1"},
-         "verify": {"braketBudgetConfirmed": False, "braketQpuFields": {"visible": False}}},
+         "verify": {"braketBudgetConfirmed": False}},
         {"set": {"braketBudgetConfirmed": True, "braketMaxEvaluations": "3"},
          "verify": {"copyCommand": {"disabled": True}, "braketBudgetConfirmed": False}},
         {"set": {"braketMaxEvaluations": "12", "braketBudgetConfirmed": True, "maxRounds": "0"},
@@ -56,22 +56,31 @@ def test_braket_presets_and_transient_budget_consent():
         {"set": {"maxRounds": "1"}, "verify": {"cliPreview": {"includes": "braket preflight"}}},
         {"set": {"braketBudgetConfirmed": True, "misSolver": "local_greedy"},
          "verify": {"braketParams": {"visible": False}, "braketBudgetConfirmed": False}},
+        {"set": {"misSolver": BACKEND, "assetCount": "1"},
+         "verify": {"copyCommand": {"disabled": True}, "braketBudgetConfirmed": {"disabled": True}}},
+        {"set": {"assetCount": "20", "braketBudgetConfirmed": True}},
+        {"set": {"braketBudgetConfirmed": True, "classicalSolver": "cplex"},
+         "verify": {"braketBudgetConfirmed": False,
+                    "cliPreview": {"includes": ["braket preflight", "--classical-solver-id cplex"]}}},
     ])
-    for index, action, arn, region, final, hardware in (
-        (1, "preflight", SV1, "us-west-2", "1024", False),
-        (2, "submit", SV1, "us-west-2", "1024", False),
-        (4, "preflight", IONQ, "us-east-1", "1024", True),
-        (7, "preflight", CUSTOM, "us-west-2", "1100", True),
-        (8, "preflight", SV1, "us-west-2", "1100", False),
+    for index, action, arn, region, final in (
+        (1, "preflight", SV1, "us-west-2", "1024"),
+        (2, "submit", SV1, "us-west-2", "1024"),
+        (3, "preflight", IONQ, "us-east-1", "1024"),
+        (4, "submit", IONQ, "us-east-1", "1024"),
+        (7, "preflight", CUSTOM, "us-west-2", "1100"),
+        (8, "preflight", SV1, "us-west-2", "1100"),
     ):
         tokens = shlex.split(result["steps"][index]["command"])
         assert tokens[:7] == ["poetry", "run", "python", "-m", "qreduce.experiments.portfolio_mv", "braket", action]
         if action == "submit":
             assert tokens.pop() == "--confirm-budget"
         assert dict(zip(tokens[7::2], tokens[8::2], strict=True)) == {
-            "--run-id": "ptf12_new", "--device-arn": arn, "--region": region,
+            "--run-id": "portfolio_new", "--asset-count": "20", "--risk-aversion": "0.25",
+            "--candidate-domain-max-items": "12",
+            "--max-reduction-rounds": "3", "--mis-solver-id": BACKEND,
+            "--device-arn": arn, "--region": region,
             "--profile": "my profile", "--reps": "1",
             "--max-evaluations": "12", "--evaluation-shots": "128", "--final-shots": final,
             "--local-wait-seconds": "180", "--remote-runtime-seconds": "600",
-            **({"--sv1-run": sv1_run, "--qpu-budget-note": note} if hardware else {}),
         }

@@ -1,5 +1,9 @@
 # PTF12 con Amazon Braket Hybrid Jobs
 
+Questa guida descrive il benchmark storico, ora accessibile con il percorso
+esplicito `portfolio_mv braket ptf12`. Per eseguire il problema configurato
+nella UIX o dalla CLI, vedere la [guida Portfolio MV](aws_braket_portfolio_mv.md).
+
 Installare le dipendenze nell'ambiente del repository con
 `poetry install --with experiments,notebooks`. Il comando rilegge problema e policy
 salvati di PTF12: 12 asset, 120 osservazioni, seed 42, avversione al rischio 0.1,
@@ -13,18 +17,6 @@ I notebook SV1 e QPU sono in `notebooks/experiments/portfolio_mv/` e non accedon
 ad AWS; con run assente o incompleto lo indicano esplicitamente.
 I notebook verificano problema, grafo e QUBO rispetto all'identità salvata dal
 job. Nei notebook `ptf_12_classic` è un benchmark opzionale per le allocazioni.
-
-## Configurazione UIX
-
-In Portfolio MV, con riduzione attiva, selezionare **AWS Braket Hybrid** nella
-scheda Solver. Usare un nuovo ID nella scheda Esperimento. Scegliere esplicitamente
-SV1, IonQ Forte Enterprise 1 o l'ARN di una QPU gate-based compatibile; per IonQ
-ARN e regione sono fissi. Le altre impostazioni del portafoglio non entrano
-nel comando. Compilare i campi AWS e QAOA, poi copiare `braket preflight` nel
-terminale. La pagina non richiede credenziali e non contatta AWS. Dopo aver
-esaminato il preflight e il budget per quella configurazione, spuntare la
-conferma per copiare `braket submit` con `--confirm-budget`. Una modifica al
-comando azzera la conferma; recupero e cancellazione restano operazioni CLI.
 
 ## Preflight SV1, poi invio
 
@@ -42,7 +34,7 @@ braket_args=(
   --reps 1 --max-evaluations 12 --evaluation-shots 128 --final-shots 1024
   --local-wait-seconds 180 --remote-runtime-seconds 600
 )
-python -m qreduce.experiments.portfolio_mv braket preflight "${braket_args[@]}"
+python -m qreduce.experiments.portfolio_mv braket ptf12 preflight "${braket_args[@]}"
 ```
 
 Preflight è in sola lettura: verifica identità PTF12, STS, device, capacità,
@@ -59,7 +51,7 @@ massimo carico configurato e non deduce il prezzo effettivo.
 Dopo la verifica operativa e di budget, inviare esplicitamente:
 
 ```bash
-python -m qreduce.experiments.portfolio_mv braket submit "${braket_args[@]}" --confirm-budget
+python -m qreduce.experiments.portfolio_mv braket ptf12 submit "${braket_args[@]}" --confirm-budget
 ```
 
 ## Recupero e cancellazione
@@ -68,14 +60,14 @@ Conservare il journal sotto `--output-root/.braket-jobs/` e gli stessi parametri
 di submit. Se la VPN cade o scade l'attesa, riprendere **lo stesso job**:
 
 ```bash
-python -m qreduce.experiments.portfolio_mv braket recover "${braket_args[@]}" \
+python -m qreduce.experiments.portfolio_mv braket ptf12 recover "${braket_args[@]}" \
   --local-wait-seconds 900 --publish-run-id ptf_12_aws_braket_sv1_recovered
 ```
 
 Il recupero può pubblicare in un ID diverso senza cambiare l'ID del journal.
 In caso di intento incerto cerca il job per nome e correlazione; se non lo
 trova, non crea un job nuovo. Consultare lo stato AWS prima di qualsiasi nuovo
-invio. Per annullare esplicitamente usare `braket cancel` con lo stesso binding
+invio. Per annullare esplicitamente usare `braket ptf12 cancel` con lo stesso binding
 AWS e lo stesso `--run-id`. Nessun timeout comporta cancellazione automatica.
 Per un job `FAILED` o `CANCELLED`, `recover` pubblica le eventuali valutazioni
 del checkpoint negli artefatti diagnostici del round. Il run non diventa un
@@ -85,16 +77,15 @@ poter scrivere (`s3:PutObject`) e il profilo locale deve poter leggere
 
 ## Analisi e passaggio a QPU
 
-Nel notebook SV1 selezionare l'ID effettivamente pubblicato, anche se recuperato.
-Verificare traccia, task, conteggi, distanza dall'MWIS esatto e post-check del
-portafoglio. Solo dopo un SV1 validato, impostare un ARN QPU gate-based esplicito
-e `--sv1-run` con il percorso locale del run SV1. Conservare profondità e punto
-iniziale; se cambiano budget di valutazioni o shot, spiegare il motivo con
-`--qpu-budget-note`. Ripetere preflight e conferma budget; non c'è fallback.
+Per eseguire su una QPU, impostare un ARN gate-based esplicito e verificare
+preflight e budget prima del submit; non c'è fallback. Un run SV1 non è un
+prerequisito. Se disponibile, è utile come confronto offline: nel notebook SV1
+selezionare l'ID effettivamente pubblicato, anche se recuperato, e verificare
+traccia, task, conteggi, distanza dall'MWIS esatto e post-check del portafoglio.
 
 Per il nuovo tentativo usare `--run-id ptf_12_aws_braket_ionq_forte_enterprise_1`,
 `--device-arn arn:aws:braket:us-east-1::device/qpu/ionq/Forte-Enterprise-1`,
-`--region us-east-1` e `--sv1-run outputs/portfolio_mv/ptf_12_aws_braket_sv1`.
+e `--region us-east-1`.
 L'SDK risolve il bucket dalla sessione del job. Il worker usa su IonQ una decomposizione
 equivalente del circuito logico; il preflight controlla i gate dichiarati,
 non l'esito della compilazione hardware. Verificare finestra, coda e budget
@@ -115,8 +106,7 @@ pubblicato il run IonQ. Un run QPU validato è confrontato offline con SV1,
 Aer, FEZ, Pulser e la baseline classica quando gli artefatti sono confrontabili.
 Le metriche MWIS restano distinte dal post-check e dalla qualità del portafoglio. Per un
 run incompleto, le valutazioni parziali disponibili sono mostrate in tabella e
-in un grafico senza punto di campionamento finale. Il requisito `--sv1-run`
-riguarda il comando QPU, non il notebook.
+in un grafico senza punto di campionamento finale.
 Prima di un altro submit, verificare compilazione e finestra del dispositivo
 separatamente dal preflight. I due tempi osservati (circa 17 e 24 minuti da
 creazione a completamento) non sono tempo puro di calcolo e non giustificano

@@ -321,7 +321,7 @@ class MeanVariancePortfolioAdapter:
 
     def validate_final_solution(
         self,
-        original_problem: PortfolioProblem,
+        original_problem: PortfolioProblem | PortfolioResidualProblem,
         solution: object,
         fixing_manifest: FixingManifest,
         tolerances: ClassicalSolveOptions,
@@ -331,6 +331,8 @@ class MeanVariancePortfolioAdapter:
         from collections.abc import Mapping
         if not isinstance(solution, Mapping):
             raise TypeError("Portfolio post-check expects a variable-value mapping.")
+        if isinstance(original_problem, PortfolioResidualProblem):
+            original_problem = original_problem.original_problem
         return validate_portfolio_solution(
             problem=original_problem,
             variable_values=solution,

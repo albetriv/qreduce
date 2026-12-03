@@ -166,16 +166,31 @@ def run_portfolio_experiment(
         max_selected_assets=max_selected_assets,
     )
 
-    # Apply reduction policy if provided, otherwise keep the default from inputs
-    config = inputs.config
-    if reduction_policy is not None:
-        config = replace(config, reduction=reduction_policy)
+    config, experiment_metadata = configure_portfolio_inputs(
+        inputs, reduction_policy, model_export_enabled, model_export_path,
+    )
     if mis_chain_strength is not None and config.reduction.max_reduction_rounds <= 0:
         raise ValueError("mis_chain_strength requires active reduction.")
     if mis_solver_id == "ibm_cloud_qpu" and config.reduction.max_reduction_rounds <= 0:
         raise ValueError("ibm_cloud_qpu requires active reduction.")
 
-    # Apply model export options
+    return run_experiment(
+        UNIFIED_EXPERIMENT_ID,
+        inputs.problem,
+        inputs.adapter,
+        config,
+        output_root=output_root,
+        ibm_client_factory=ibm_client_factory,
+        experiment_metadata=experiment_metadata,
+        command_line=command_line,
+    )
+
+
+def configure_portfolio_inputs(inputs, reduction_policy, model_export_enabled, model_export_path):
+    """Apply shared portfolio policy overrides and build artifact metadata."""
+    config = inputs.config
+    if reduction_policy is not None:
+        config = replace(config, reduction=reduction_policy)
     if model_export_enabled or model_export_path is not None:
         config = replace(
             config,
@@ -202,13 +217,4 @@ def run_portfolio_experiment(
     if inputs.generation_policy is not None:
         experiment_metadata["generation_policy"] = inputs.generation_policy
 
-    return run_experiment(
-        UNIFIED_EXPERIMENT_ID,
-        inputs.problem,
-        inputs.adapter,
-        config,
-        output_root=output_root,
-        ibm_client_factory=ibm_client_factory,
-        experiment_metadata=experiment_metadata,
-        command_line=command_line,
-    )
+    return config, experiment_metadata
