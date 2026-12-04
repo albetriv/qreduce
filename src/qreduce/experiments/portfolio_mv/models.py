@@ -356,6 +356,10 @@ class PortfolioResidualProblem:
             cardinality_count += 1
         return base_count + cardinality_count
 
+    def classical_fixings(self) -> tuple[tuple[str, float], ...]:
+        """Expose the assignments from the cumulative fixing manifest."""
+        return tuple(pair for entry in self.fixing_manifest.entries for pair in entry.variable_values.items())
+
     def build_classical_model(self) -> ClassicalOptimizationModel:
         """Compile the portfolio residual problem without importing a solver binding."""
         problem = self.original_problem

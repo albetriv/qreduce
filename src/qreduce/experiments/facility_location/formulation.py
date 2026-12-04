@@ -26,6 +26,14 @@ class FacilityLocationResidualProblem:
     original_problem: FacilityLocationProblem
     excluded_facilities: tuple[int, ...] = ()
 
+    def classical_fixings(self) -> tuple[tuple[str, float], ...]:
+        n = len(self.original_problem.demands)
+        return tuple(
+            (name, 0.0)
+            for i in self.excluded_facilities
+            for name in (delta_name(i), *(x_name(i, j) for j in range(n)))
+        )
+
     def build_classical_model(self) -> ClassicalOptimizationModel:
         p = self.original_problem
         m, n = len(p.capacities), len(p.demands)
@@ -43,7 +51,6 @@ class FacilityLocationResidualProblem:
             constraints.append(LinearConstraint(f"capacity_{i}", coefficients, LinearConstraintSense.LESS_EQUAL, 0))
             for j in range(n):
                 constraints.append(LinearConstraint(f"link_{i}_{j}", {x_name(i, j): 1, delta_name(i): -1}, LinearConstraintSense.LESS_EQUAL, 0))
-        for i in excluded:
-            for name in (delta_name(i), *(x_name(i, j) for j in range(n))):
-                constraints.append(LinearConstraint(f"fix_{name}", {name: 1}, LinearConstraintSense.EQUAL, 0))
+        for name, value in self.classical_fixings():
+            constraints.append(LinearConstraint(f"fix_{name}", {name: 1}, LinearConstraintSense.EQUAL, value))
         return ClassicalOptimizationModel(variables, objective, linear_constraints=tuple(constraints))

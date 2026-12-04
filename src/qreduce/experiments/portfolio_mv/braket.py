@@ -38,9 +38,10 @@ from qreduce.solving.mwis.registry import MISSolverRegistry
 from qreduce.status import RunStatus
 
 
-def _client_options(args, journal_dir, round_index):
-    suffix = f"-r{round_index}-{sha256(args.run_id.encode()).hexdigest()[:12]}"
-    name = args.run_id.replace("_", "-")[:50 - len(suffix)].rstrip("-") + suffix
+def _client_options(args, journal_dir, round_index, *, run_id=None):
+    run_id = args.run_id if run_id is None else run_id
+    suffix = f"-r{round_index}-{sha256(run_id.encode()).hexdigest()[:12]}"
+    name = run_id.replace("_", "-")[:50 - len(suffix)].rstrip("-") + suffix
     return BraketJobOptions(
         device_arn=args.device_arn, role_arn=None, bucket=None,
         job_name=name, journal_path=journal_dir / f"round-{round_index}.sqlite3",

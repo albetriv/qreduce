@@ -17,6 +17,8 @@ import pytest
 
 from qreduce.experiments.portfolio_mv.__main__ import (
     _build_parser as build_portfolio_parser,
+)
+from qreduce.experiments.portfolio_mv.__main__ import (
     _validate_args as validate_portfolio_args,
 )
 
@@ -84,9 +86,10 @@ def portfolio_parser():
 def test_mis_selection_is_required_only_for_reduction(page, rounds, solver_flag, monkeypatch):
     fields = {rounds: "1", "instancePath": "instance.txt", "runId": "uix_mis", "misSolver": ""}
     missing = run_js_generator(page, fields)
-    assert missing["copyDisabled"] and "Seleziona un backend MIS" in missing["errors"]["misSolver"]
+    message = "solo D-Wave" if page == "portfolio_sr" else "Seleziona un backend MIS"
+    assert missing["copyDisabled"] and message in missing["errors"]["misSolver"]
 
-    fields["misSolver"] = "ibm_local_simulator"
+    fields["misSolver"] = "dwave_simulated_annealing" if page == "portfolio_sr" else "ibm_local_simulator"
     active = run_js_generator(page, fields)
     assert active["isValid"], active
     assert solver_flag in shlex.split(active["command"])
@@ -98,7 +101,7 @@ def test_mis_selection_is_required_only_for_reduction(page, rounds, solver_flag,
     from importlib import import_module
     from types import SimpleNamespace
 
-    for result, expected in ((active, "ibm_local_simulator"), (baseline, None)):
+    for result, expected in ((active, fields["misSolver"]), (baseline, None)):
         tokens = shlex.split(result["command"])
         module = tokens[4]
         if page == "facility_location":
@@ -1263,10 +1266,10 @@ class TestPortfolioPasqalCloudBackend:
 
 
 class TestPortfolioSRPasqalBackend:
-    """Test Pasqal backend in portfolio_sr configurator."""
+    """Pasqal stays available through CLI/API, not the Sharpe configurator."""
 
-    def test_pasqal_sr_with_runtime_zero(self):
-        """Test that Pasqal in SR with runtime=0 is valid."""
+    @pytest.mark.parametrize("runtime", ["0", "120"])
+    def test_pasqal_sr_is_rejected(self, runtime):
         result = run_js_generator(
             "portfolio_sr",
             {
@@ -1274,41 +1277,12 @@ class TestPortfolioSRPasqalBackend:
                 "maxRounds": "1",
                 "misSolver": "pasqal_local",
                 "pasqalShots": "100",
-                "maxRuntime": "0",
+                "maxRuntime": runtime,
             },
         )
-        assert result["isValid"] is True
-        assert "--mis-solver-id pasqal_local" in result["command"]
-        assert "--max-end-to-end-runtime-seconds 0" in result["command"]
-
-    def test_pasqal_sr_exponential_notation(self):
-        """Test exponential notation conversion in SR (regression for parseInt vs Number)."""
-        result = run_js_generator(
-            "portfolio_sr",
-            {
-                "runId": "pasqal_sr_test",
-                "maxRounds": "1",
-                "misSolver": "pasqal_local",
-                "pasqalShots": "1e3",  # Should be 1000
-                "maxRuntime": "0",
-            },
-        )
-        assert result["isValid"] is True
-        assert "--pasqal-shots 1000" in result["command"]
-
-    def test_pasqal_sr_without_runtime_zero_invalid(self):
-        """Test that Pasqal SR without runtime=0 is invalid."""
-        result = run_js_generator(
-            "portfolio_sr",
-            {
-                "runId": "pasqal_sr_test",
-                "maxRounds": "1",
-                "misSolver": "pasqal_local",
-                "pasqalShots": "100",
-                "maxRuntime": "120",  # Not zero!
-            },
-        )
-        assert result["isValid"] is False
+        assert result["copyDisabled"]
+        assert "solo D-Wave" in result["errors"]["misSolver"]
+        assert "--mis-solver-id" not in result["command"]
 
 
 

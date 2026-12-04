@@ -25,7 +25,7 @@ def run_steps(page, steps):
 def test_actual_solver_notices_and_baseline(page):
     rounds = "rounds" if page == "facility_location" else "maxRounds"
     classical = "solver" if page == "facility_location" else "classicalSolver"
-    steps = [
+    steps = [] if page == "portfolio_sr" else [
         {"set": {rounds: "1", "misSolver": "ibm_local_simulator", classical: "scip"},
          "verify": {
              "misSolverInfoPanel": {"exists": False},
@@ -34,15 +34,21 @@ def test_actual_solver_notices_and_baseline(page):
              "embeddingWarningPanel": {"exists": False},
              "misBaselineNotice": {"count": 0},
          }},
-        {"set": {"misSolver": "dwave_simulated_annealing", classical: "cplex"},
+    ]
+    dwave_step = (
+        {"set": {rounds: "1", "misSolver": "dwave_simulated_annealing", classical: "cplex"},
          "verify": {
              "misSolverInfoPanel": {"visible": True, "includes": ["Ocean", "dwave-samplers"],
                                     "excludes": ["Aer", "Pulser"]},
              "classicalSolverInfoPanel": {"visible": True, "includes": ["CPLEX", "licenza"], "excludes": "PySCIPOpt"},
              "embeddingWarningPanel": {"exists": False},
-         }},
-    ]
-    if page != "facility_location":
+         }}
+    )
+    if page == "portfolio_sr":
+        del dwave_step["set"]["misSolver"]  # Exercise the default selection.
+        dwave_step["verify"]["misSolver"] = {"value": "dwave_simulated_annealing"}
+    steps.append(dwave_step)
+    if page == "portfolio":
         steps.append({"set": {"misSolver": "pasqal_local"}, "verify": {
             "misSolverInfoPanel": {"visible": True,
                                    "includes": ["Pulser/QuTiP", "12 nodi", "poetry install --with experiments"],
@@ -58,11 +64,13 @@ def test_actual_solver_notices_and_baseline(page):
             "misSolverInfoContainer": {"excludes": ["Ocean", "Pulser", "Aer", "minorminer"]},
             "classicalSolverInfoPanel": {"visible": True, "includes": "CPLEX"},
         }},
-        {"set": {rounds: "1", "misSolver": "ibm_local_simulator", classical: "scip"}, "verify": {
+        {"set": {rounds: "1", "misSolver": ("dwave_simulated_annealing" if page == "portfolio_sr"
+                                             else "ibm_local_simulator"), classical: "scip"}, "verify": {
             "misParamsCard": {"visible": True},
             "misBaselineNotice": {"count": 0},
-            "misSolverInfoPanel": {"exists": False},
-            "ibmShots": {"visible": True, "disabled": False},
+            "misSolverInfoPanel": ({"visible": True, "includes": "Ocean"} if page == "portfolio_sr"
+                                   else {"exists": False}),
+            "ibmShots": {"visible": page != "portfolio_sr", "disabled": page == "portfolio_sr"},
             "classicalSolverInfoPanel": {"includes": "SCIP", "excludes": "CPLEX"},
         }},
     ])
@@ -94,12 +102,11 @@ def test_panel_nodes_survive_unrelated_changes(page):
 def test_solver_panels_follow_reset_and_favorite_restore(page):
     rounds = "rounds" if page == "facility_location" else "maxRounds"
     classical = "solver" if page == "facility_location" else "classicalSolver"
-    backend = "dwave_simulated_annealing" if page == "facility_location" else "pasqal_local"
+    backend = "pasqal_local" if page == "portfolio" else "dwave_simulated_annealing"
     fields = {rounds: "1", "misSolver": backend, classical: "cplex",
               "favoriteName": "solver context"}
-    if page != "facility_location":
-        fields.update({"pasqalShots": "321",
-                       "maxRuntime" if page == "portfolio_sr" else "maxEndToEndRuntime": "0"})
+    if page == "portfolio":
+        fields.update({"pasqalShots": "321", "maxEndToEndRuntime": "0"})
     steps = [
         {"set": fields, "action": "saveFavorite"},
         {"action": "reset", "verify": {
@@ -108,7 +115,7 @@ def test_solver_panels_follow_reset_and_favorite_restore(page):
         {"set": {"favoritesList": "solver context"}, "action": "loadFavorite",
          "verify": {
              "misParamsCard": {"visible": True},
-             "misSolverInfoPanel": {"includes": "Ocean" if page == "facility_location" else "Pulser/QuTiP"},
+             "misSolverInfoPanel": {"includes": "Pulser/QuTiP" if page == "portfolio" else "Ocean"},
              "classicalSolverInfoPanel": {"includes": "CPLEX", "excludes": "PySCIPOpt"},
              "misBaselineNotice": {"count": 0},
          }},
@@ -130,7 +137,7 @@ def test_embedding_warnings_and_backend_values_are_retained(page):
     common_warnings = ["minorminer", "dwave-system", "dwave-graphs", "hardware reale"]
     pegasus_stats = ["Pegasus P16", "5.640 nodi", "40.484 collegamenti", "15 vicini per nodo"]
     zephyr_stats = ["Zephyr Z12", "4.800 nodi", "45.864 collegamenti", "20 vicini per nodo"]
-    result = run_steps(page, [
+    steps = [
         {"set": {"maxRounds": "1", "misSolver": "dwave_simulated_annealing",
                  "embeddingProfile": "pegasus_p16", reads: "123", sweeps: "456"},
          "verify": {**active, "embeddingWarningPanel": {
@@ -145,35 +152,42 @@ def test_embedding_warnings_and_backend_values_are_retained(page):
                                       "includes": zephyr_stats + common_warnings,
                                       "excludes": pegasus_stats}}},
         {"set": {"embeddingProfile": none}, "verify": {"embeddingWarningPanel": {"exists": False}}},
+    ]
+    solver_switch = [
         {"set": {"embeddingProfile": "pegasus_p16", "misSolver": "pasqal_local", "pasqalShots": "321"},
          "verify": {**inactive, "embeddingWarningPanel": {"exists": False}}},
         {"set": {"misSolver": "ibm_local_simulator"}, "verify": {
             **inactive, "pasqalShots": {"value": "321", "disabled": True},
             "embeddingWarningPanel": {"exists": False}}},
-        {"set": {"misSolver": "dwave_simulated_annealing", "maxRounds": "0"}, "verify": {
+    ] if page == "portfolio" else []
+    baseline_steps = [
+        {"set": {"misSolver": "dwave_simulated_annealing", "maxRounds": "0", "embeddingProfile": "pegasus_p16"}, "verify": {
             **inactive, "embeddingWarningPanel": {"exists": False}}},
         {"set": {"maxRounds": "1"}, "verify": {
             **active, "embeddingWarningPanel": {"visible": True, "count": 1,
                                                "includes": pegasus_stats, "excludes": zephyr_stats}}},
+    ]
+    last_switch = [
         {"set": {"misSolver": "pasqal_local"}, "verify": {
             "pasqalShots": {"value": "321", "disabled": False},
             "embeddingWarningPanel": {"exists": False}}},
-    ])
+    ] if page == "portfolio" else []
+    result = run_steps(page, steps + solver_switch + baseline_steps + last_switch)
     assert "--mis-embedding-profile pegasus_p16" in result["steps"][0]["command"]
     assert "--mis-embedding-profile zephyr_z12" in result["steps"][2]["command"]
     assert "--mis-embedding-profile" not in result["steps"][3]["command"]
-    assert "--mis-embedding-profile" not in result["steps"][6]["command"]
-    assert "--mis-embedding-profile pegasus_p16" in result["steps"][7]["command"]
+    baseline_index = len(steps) + len(solver_switch)
+    assert "--mis-embedding-profile" not in result["steps"][baseline_index]["command"]
+    assert "--mis-embedding-profile pegasus_p16" in result["steps"][baseline_index + 1]["command"]
 
 
-@pytest.mark.parametrize("page", ("portfolio", "portfolio_sr"))
-def test_pasqal_runtime_error_is_accessible_at_runtime_field(page):
-    runtime_field = "maxRuntime" if page == "portfolio_sr" else "maxEndToEndRuntime"
+def test_pasqal_runtime_error_is_accessible_at_runtime_field():
+    runtime_field = "maxEndToEndRuntime"
     in_runtime_field = f"css:.field:has(#{runtime_field}) #pasqalRuntimeError"
     invalid = {"attributes": {"aria-invalid": "true"}}
     # aria-describedby may also name a help paragraph or a tooltip.
     described = f'css:#{runtime_field}[aria-describedby~="pasqalRuntimeError"]'
-    result = run_steps(page, [
+    result = run_steps("portfolio", [
         {"set": {"runId": "budget_accessibility", "maxRounds": "1",
                  "misSolver": "pasqal_local", runtime_field: "60"}, "verify": {
             "pasqalRuntimeError": {"count": 1, "visible": True, "includes": "0"},
@@ -239,10 +253,11 @@ def test_contextual_commands_pass_full_cli_validation(page):
             _build_parser,
             _validate_args,
         )
-    runtime_field = "maxEndToEndRuntime" if page == "portfolio" else "maxRuntime"
-    result = run_steps(page, [
-        {"set": {"maxRounds": "1", "misSolver": "pasqal_local", runtime_field: "0", "pasqalShots": "123"}},
-        {"set": {"misSolver": "dwave_simulated_annealing"}},
+    steps = [
+        {"set": {"maxRounds": "1", "misSolver": "pasqal_local", "maxEndToEndRuntime": "0", "pasqalShots": "123"}},
+    ] if page == "portfolio" else []
+    result = run_steps(page, steps + [
+        {"set": {"maxRounds": "1", "misSolver": "dwave_simulated_annealing"}},
         {"set": {"maxRounds": "0"}},
     ])
     for step in result["steps"]:
@@ -266,7 +281,7 @@ def test_chain_strength_context_and_cli_roundtrip(page):
         )
 
     hidden = {"chainStrengthControls": {"visible": False}, "misChainStrength": {"disabled": True}}
-    result = run_steps(page, [
+    steps = [
         {"set": {"runId": "strength", "maxRounds": "1", "misSolver": "dwave_simulated_annealing"},
          "verify": hidden},
         {"set": {"embeddingProfile": "pegasus_p16"}, "verify": {
@@ -281,8 +296,11 @@ def test_chain_strength_context_and_cli_roundtrip(page):
         {"set": {"misChainStrength": "0.75"}},
         {"set": {"embeddingProfile": "zephyr_z12"}},
         {"set": {"embeddingProfile": "none" if page == "portfolio" else ""}, "verify": hidden},
-        {"set": {"embeddingProfile": "pegasus_p16", "misSolver": "ibm_local_simulator"}, "verify": hidden},
-        {"set": {"misSolver": "dwave_simulated_annealing", "maxRounds": "0"}, "verify": hidden},
+    ]
+    if page == "portfolio":
+        steps.append({"set": {"embeddingProfile": "pegasus_p16", "misSolver": "ibm_local_simulator"}, "verify": hidden})
+    result = run_steps(page, steps + [
+        {"set": {"misSolver": "dwave_simulated_annealing", "embeddingProfile": "pegasus_p16", "maxRounds": "0"}, "verify": hidden},
         {"set": {"maxRounds": "1", "chainStrengthMode": "auto"}},
     ])
     for index, step in enumerate(result["steps"]):

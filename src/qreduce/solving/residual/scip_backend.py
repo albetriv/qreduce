@@ -4,6 +4,11 @@ from importlib import import_module as _import_module
 from time import perf_counter
 from typing import Any
 
+from qreduce.solving.residual.backend_preparation import (
+    attach_preparation,
+    preparation_result,
+    remaining_request,
+)
 from qreduce.solving.residual.capabilities import ClassicalRuntimeCapabilities
 from qreduce.solving.residual.contracts import (
     ClassicalSolveRequest,
@@ -14,6 +19,10 @@ from qreduce.solving.residual.model import (
     ClassicalOptimizationModel,
     ClassicalVariableType,
     LinearConstraintSense,
+)
+from qreduce.solving.residual.preparation import (
+    ResidualFixingError,
+    prepare_classical_model,
 )
 from qreduce.status import ClassicalSolverStatus, TerminalReason
 
@@ -73,32 +82,58 @@ class ScipClassicalBackend:
                 TerminalReason.UNSUPPORTED_PROBLEM_STRUCTURE,
                 "ScipClassicalBackend requires a ClassicalModelProvider residual problem.",
             )
-        try:
-            scip_module = _import_module("pyscipopt")
-        except (ImportError, ModuleNotFoundError):
-            return _failure_result(
-                request,
-                ClassicalSolverStatus.UNAVAILABLE,
-                TerminalReason.CLASSICAL_BACKEND_UNAVAILABLE,
-                "The optional PySCIPOpt binding is not importable.",
-            )
         started_at = perf_counter()
+        prepared = None
+        preparation_elapsed = 0.0
+        native_columns = native_rows = None
         try:
-            generic_model = reduced_problem.build_classical_model()
+            prepared = prepare_classical_model(
+                reduced_problem,
+                primal_feasibility_tolerance=request.primal_feasibility_tolerance,
+            )
+            preparation_elapsed = perf_counter() - started_at
+            terminal = preparation_result(prepared, remaining_request(request, preparation_elapsed), preparation_elapsed)
+            if terminal is not None:
+                return attach_preparation(terminal, prepared, preparation_elapsed)
+            try:
+                scip_module = _import_module("pyscipopt")
+            except ImportError:
+                result = _failure_result(
+                    request,
+                    ClassicalSolverStatus.UNAVAILABLE,
+                    TerminalReason.CLASSICAL_BACKEND_UNAVAILABLE,
+                    "The optional PySCIPOpt binding is not importable.",
+                    runtime_seconds=perf_counter() - started_at,
+                )
+                return attach_preparation(result, prepared, preparation_elapsed)
+            generic_model = prepared.model
+            assert generic_model is not None
             model, variables = _build_scip_model(scip_module, generic_model)
-            effective_parameters = _configure_model(model, request)
+            native_columns = model.getNVars()
+            native_rows = model.getNConss()
             if request.model_export_enabled:
                 model.writeProblem(request.model_export_path)
+            elapsed = perf_counter() - started_at
+            solve_request = remaining_request(request, elapsed)
+            terminal = preparation_result(prepared, solve_request, elapsed)
+            if terminal is not None:
+                return attach_preparation(terminal, prepared, preparation_elapsed, native_columns=native_columns, native_rows=native_rows)
+            effective_parameters = _configure_model(model, solve_request)
             model.optimize()
-            return _result_from_model(model, variables, request, perf_counter() - started_at, effective_parameters)
+            result = _result_from_model(model, variables, solve_request, perf_counter() - started_at, effective_parameters)
+            return attach_preparation(result, prepared, preparation_elapsed, native_columns=native_columns, native_rows=native_rows)
         except Exception as error:  # noqa: BLE001 - third-party runtime failures are normalized.
-            return _failure_result(
+            result = _failure_result(
                 request,
                 ClassicalSolverStatus.FAILED,
-                _terminal_reason_for_scip_exception(error),
+                TerminalReason.UNSUPPORTED_PROBLEM_STRUCTURE if isinstance(error, ResidualFixingError)
+                else _terminal_reason_for_scip_exception(error),
                 f"{type(error).__name__}: {error}",
                 runtime_seconds=perf_counter() - started_at,
             )
+        if prepared is not None:
+            result = attach_preparation(result, prepared, preparation_elapsed, native_columns=native_columns, native_rows=native_rows)
+        return result
 
 
 def _build_scip_model(scip_module: Any, generic_model: ClassicalOptimizationModel) -> tuple[Any, dict[str, Any]]:
@@ -135,6 +170,8 @@ def _build_scip_model(scip_module: Any, generic_model: ClassicalOptimizationMode
         )
     else:
         model.setObjective(linear_objective, sense="minimize")
+    if generic_model.objective_offset:
+        model.addObjoffset(generic_model.objective_offset)
     for constraint in generic_model.linear_constraints:
         expression = scip_module.quicksum(coefficient * variables[name] for name, coefficient in constraint.coefficients.items())
         if constraint.sense is LinearConstraintSense.EQUAL:
@@ -190,6 +227,9 @@ def _configure_model(model: Any, request: ClassicalSolveRequest) -> dict[str, ob
         model.setParam("randomization/randomseedshift", request.random_seed)
         effective_parameters["random_seed"] = request.random_seed
     for parameter, value in request.solver_parameters.items():
+        if parameter == "limits/time" and request.configured_end_to_end_runtime_seconds > 0:
+            value = min(float(value), request.effective_time_limit_seconds)
+            effective_parameters["time_limit_seconds"] = value
         model.setParam(parameter, value)
         effective_parameters[parameter] = value
     return effective_parameters

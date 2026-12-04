@@ -313,6 +313,8 @@ def _run_round_with_recovery(
                 _started_at=started_at,
                 _round_index=round_index,
                 _model_export_write_path=_model_export_write_path,
+                _original_problem=original_problem,
+                _previous_manifests=tuple(previous_manifests),
             )
 
         last_result = result
@@ -573,6 +575,7 @@ def _run_classical_and_postcheck(
                 time_limit_seconds=request_time_limit,
                 remaining_end_to_end_seconds=remaining,
                 mip_gap_tolerance=config.classical_solve.mip_gap_tolerance,
+                primal_feasibility_tolerance=config.classical_solve.primal_feasibility_tolerance,
                 threads=config.classical_solve.threads,
                 random_seed=config.classical_solve.random_seed,
                 model_export_enabled=config.classical_solve.model_export_enabled,
@@ -596,7 +599,7 @@ def _run_classical_and_postcheck(
         )
 
     # Check classical result
-    if not classical_result.solver_claimed_feasible:
+    if not classical_result.has_usable_solution:
         return _make_round_result(
             config, PipelineStage.CLASSICAL,
             RunStatus.FAILED,
@@ -995,7 +998,7 @@ def _build_pipeline_result(
                 ) / len(original_item_ids)
 
     # Calculate residual_problem_optimality_claim if not set
-    if residual_claim == "unavailable" and classical_result and classical_result.solver_claimed_feasible:
+    if residual_claim == "unavailable" and classical_result and classical_result.has_usable_solution:
         residual_claim = "certified_optimal" if classical_result.is_optimal else (
             "gap_bounded" if classical_result.gap is not None else "feasible_incumbent"
         )

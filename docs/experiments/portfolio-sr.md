@@ -94,6 +94,21 @@ zero quando la volatilità calcolata non è positiva. Nei risultati, lo Sharpe
 ricostruito, da massimizzare, è distinto dal gap del MIQP effettivamente risolto.
 L'ottimalità del residuo non certifica quella del problema originale.
 
+Prima della traduzione per CPLEX o SCIP, il preparatore sostituisce i pesi
+scalati e le selezioni fissati dal manifest cumulativo. Le righe di asset
+esclusi che dipendono ancora da `x_scale` restano nel modello. L'export
+contiene il modello nativo compatto; gli artifact riportano dimensioni
+prima/dopo e mappa per ricostruire la soluzione completa. Il risultato è
+equivalente al MIQP con gli stessi fissaggi, non al problema senza riduzione.
+
+Per ripetere la regressione CPLEX 1016 senza rieseguire la riduzione, impostare
+`QREDUCE_SR1016_RUN_DIR` alla directory della run storica (250 asset, 126
+esclusioni, con `problem.json` e `run_result.json`) ed eseguire con pytest
+`tests/experiments/portfolio_sr/test_compaction_1016.py`. Il test strutturale
+non richiede CPLEX; lo smoke test usa il binding locale con un timeout di
+2 secondi. Nessuno dei due verifica la soglia sperimentale dell'1% rispetto
+alla baseline.
+
 ## 3. CLI unificata
 
 ```bash
@@ -140,12 +155,12 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 
 | Parametro | Significato, valori e default |
 |---|---|
-| `--mis-solver-id` | Obbligatorio con riduzione attiva: `dwave_simulated_annealing`, `pasqal_local` o `ibm_local_simulator`. Omettere per la baseline. `pasqal_local` richiede esplicitamente `--max-end-to-end-runtime-seconds 0`, perché l'emulatore locale non applica deadline. |
+| `--mis-solver-id` | Obbligatorio con riduzione attiva. CLI e API accettano tutti i backend del catalogo (vedi sotto). La baseline non accetta questo parametro né le altre opzioni MIS. |
 | `--classical-solver-id` | Solver classico: `scip` (default) o `cplex`. |
 | `--classical-time-limit-seconds` | Limite in secondi per solve classico; default 60.0, zero disabilita il limite. |
-| `--ibm-shots` | Numero intero di shot IBM Aer da `1` a `100000` inclusi; default `100`. Ammesso solo con `ibm_local_simulator`. |
+| `--ibm-shots` | Intero da `1` a `100000`; default `100` per Aer, `1024` per IBM QPU. |
 | `--ibm-seed` | Seed IBM Aer, intero tra `0` e `4294967295`; default `17`. Ammesso solo con `ibm_local_simulator`. |
-| `--pasqal-shots` | Numero intero positivo di shot, solo con `pasqal_local`; default effettivo 100. |
+| `--pasqal-shots` | Intero positivo per Pasqal locale o cloud; default `100`. |
 | `--mis-num-reads`, `--mis-num-sweeps` | Interi positivi opzionali per `dwave_simulated_annealing`; omessi usano i default del backend. |
 | `--mis-embedding-profile` | `none`, `pegasus_p16` o `zephyr_z12`; omesso non impone un profilo. I profili diversi da `none` richiedono `dwave_simulated_annealing` e riduzione attiva (`--max-reduction-rounds` maggiore di zero). |
 | `--mis-chain-strength` | Override finito e maggiore di zero, ammesso soltanto con riduzione attiva, `dwave_simulated_annealing` e profilo `pegasus_p16` o `zephyr_z12`. Omesso: Auto bilanciato (`0.375 * lambda_edge` effettiva del QUBO). |
@@ -161,6 +176,45 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 | `--max-recovery-attempts` | Numero massimo di tentativi di recovery; default 0. |
 
 Per fissare la forza in una run embedded, aggiungere per esempio `--mis-chain-strength 0.75`. Per riprodurre una run storica, usare il suo `_chain_strength` registrato: le nuove run senza override usano `balanced_v1`, non la precedente politica `uniform_torque_compensation`. È un'euristica per il simulatore locale, non un default per QPU; non modifica il repair.
+
+### Solver MIS: configuratore, CLI e API
+
+Il configuratore **Portfolio SR** mostra solo **D-Wave**, già selezionato. Un
+preferito importato con un altro backend viene segnalato e non viene caricato né
+convertito. Il configuratore usa un nuovo archivio locale, senza migrare quello precedente.
+Con zero round il comando non contiene opzioni MIS. Il solver classico resta
+selezionabile separatamente (`scip` o `cplex`).
+
+La CLI e le API `run_sharpe_portfolio_experiment` e
+`run_sharpe_portfolio_from_inputs` supportano tutti i backend registrati:
+
+| Backend | Opzioni specifiche |
+| --- | --- |
+| `dwave_simulated_annealing` | Campionamento, profilo di embedding e forza delle catene. |
+| `ibm_local_simulator` | Shot, seed, `--ibm-qaoa-reps` e `--ibm-qaoa-maxiter`. |
+| `ibm_cloud_qpu` | Richiede `--ibm-device` e `--ibm-qaoa-maxiter`; ammette shot, `--ibm-qaoa-reps` e `--ibm-wait-timeout-seconds` (default `60`). Il journal si trova in `.ibm-qpu-jobs/` sotto la radice degli artifact. |
+| `pasqal_local` | Shot; richiede `--max-end-to-end-runtime-seconds 0` (in Python, impostarlo nella policy di riduzione), perché l'emulatore locale non applica deadline. |
+| `pasqal_cloud_emulator` | Shot e `--pasqal-emulator-service emu_free` esplicito. I riferimenti persistono in `.pasqal-cloud-jobs/`. |
+| `aws_braket_hybrid` | Richiede target, regione e budget espliciti. Il preflight non invia job. |
+
+Le opzioni IBM e Pasqal usano in Python gli stessi nomi della CLI, con underscore
+al posto dei trattini. Per Braket, eseguire prima un preflight, per esempio:
+
+```bash
+poetry run python -m qreduce.experiments.portfolio_sr --run-id sr-braket \
+  --asset-count 8 --mis-solver-id aws_braket_hybrid --braket-action preflight \
+  --device-arn arn:aws:braket:::device/quantum-simulator/amazon/sv1 --region us-east-1 \
+  --remote-runtime-seconds 600 --local-wait-seconds 120 \
+  --reps 1 --max-evaluations 4 --evaluation-shots 8 --final-shots 32
+```
+
+Dopo aver esaminato la stima delle risorse e i costi, usare le stesse impostazioni
+con `--braket-action submit --confirm-budget`. In Python passare
+`braket=SharpeBraketOptions(...)` e `mis_solver_id="aws_braket_hybrid"`:
+l'azione predefinita è `preflight` e restituisce il report come dizionario;
+`action="submit", confirm_budget=True` esegue la pipeline e restituisce un
+`ExperimentRun`. Ogni round verifica il target prima di inviare; i journal
+Braket di Sharpe sono separati da quelli di Portfolio MV (`.braket-jobs-sr/`).
 
 ## 5. Directory degli artifact
 

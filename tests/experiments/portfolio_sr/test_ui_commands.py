@@ -39,12 +39,12 @@ for (const [id, value] of Object.entries({runId:'ui-test', returnConvention:'log
 // Model the catalog select and its optgroups, including the browser's default
 // selection, instead of bypassing catalog initialization.
 const catalogSelect = elements.misSolver;
-catalogSelect.groups = [];
+catalogSelect.options = [];
 catalogSelect.getAttribute = name => name === 'data-mis-family' ? 'portfolio_sr' : null;
-catalogSelect.replaceChildren = () => { catalogSelect.groups = []; catalogSelect.value = ''; };
-catalogSelect.appendChild = group => {
-  if (!group.options) return;
-  catalogSelect.groups.push(group);
+catalogSelect.replaceChildren = () => { catalogSelect.options = []; catalogSelect.value = ''; };
+catalogSelect.appendChild = option => {
+  catalogSelect.options.push(option);
+  if (option.defaultSelected) catalogSelect.value = option.value;
 };
 const context = {document: {
   getElementById(id) { return elements[id] || {value:'', checked:false}; },
@@ -61,7 +61,7 @@ vm.createContext(context);
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), context);
 for (const [id, value] of Object.entries(JSON.parse(process.argv[3]))) {
   if (id === 'misSolver') {
-    if (!catalogSelect.groups.some(group => group.options.some(option => option.value === value))) {
+    if (!catalogSelect.options.some(option => option.value === value)) {
       throw new Error('Backend missing from UI catalog: ' + value);
     }
     catalogSelect.value = value;

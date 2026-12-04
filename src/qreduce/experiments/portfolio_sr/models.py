@@ -521,6 +521,10 @@ class TransformedSharpeProblem:
         """Count the compiled linear rows without constructing the quadratic objective."""
         return len(self._build_linear_constraints())
 
+    def classical_fixings(self) -> tuple[tuple[str, float], ...]:
+        """Expose the assignments from the cumulative fixing manifest."""
+        return tuple(pair for entry in self.fixing_manifest.entries for pair in entry.variable_values.items())
+
     def build_classical_model(self) -> ClassicalOptimizationModel:
         """Compile to solver-agnostic optimization model."""
         problem = self.original_problem

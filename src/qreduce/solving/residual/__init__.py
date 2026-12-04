@@ -4,6 +4,7 @@ from .capabilities import ClassicalRuntimeCapabilities
 from .contracts import ClassicalBackend, ClassicalSolveRequest, ClassicalSolveResult
 from .cplex_backend import CplexClassicalBackend
 from .model import (
+    ClassicalFixingProvider,
     ClassicalModelProvider,
     ClassicalOptimizationModel,
     ClassicalVariable,
@@ -11,6 +12,15 @@ from .model import (
     LinearConstraint,
     LinearConstraintSense,
     QuadraticObjectiveTerm,
+)
+from .preparation import (
+    ModelDimensions,
+    PreparationAudit,
+    PreparationStatus,
+    PreparedResidual,
+    ResidualFixingError,
+    compact_residual,
+    prepare_classical_model,
 )
 from .registry import (
     ClassicalSolverRegistry,
@@ -21,6 +31,7 @@ from .scip_backend import ScipClassicalBackend
 
 __all__ = [
     "ClassicalBackend",
+    "ClassicalFixingProvider",
     "ClassicalModelProvider",
     "ClassicalOptimizationModel",
     "ClassicalRuntimeCapabilities",
@@ -32,8 +43,15 @@ __all__ = [
     "CplexClassicalBackend",
     "LinearConstraint",
     "LinearConstraintSense",
+    "ModelDimensions",
+    "PreparationAudit",
+    "PreparationStatus",
+    "PreparedResidual",
     "QuadraticObjectiveTerm",
+    "ResidualFixingError",
     "ScipClassicalBackend",
     "UnknownClassicalSolverError",
     "builtin_classical_solver_registry",
+    "compact_residual",
+    "prepare_classical_model",
 ]

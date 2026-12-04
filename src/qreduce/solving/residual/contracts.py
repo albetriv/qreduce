@@ -7,6 +7,11 @@ from types import MappingProxyType
 from typing import Protocol
 
 from qreduce.artifacts.metadata import redact_metadata, to_primitive
+from qreduce.solving.residual.preparation import (
+    DEFAULT_PRIMAL_FEASIBILITY_TOLERANCE,
+    PreparationAudit,
+    PreparationStatus,
+)
 from qreduce.status import ClassicalSolverStatus, TerminalReason
 
 
@@ -23,6 +28,7 @@ class ClassicalSolveRequest:
             A value of 0 means no global time limit was configured (unlimited).
             This field is required to correctly distinguish "unlimited" from
             "exhausted" time limit states.
+        primal_feasibility_tolerance: Absolute tolerance for constant rows in residual preparation.
     """
 
     run_id: str
@@ -37,6 +43,7 @@ class ClassicalSolveRequest:
     model_export_path: str | None = None
     solver_parameters: Mapping[str, object] = field(default_factory=dict)
     requested_solver_id: str = "unspecified"
+    primal_feasibility_tolerance: float = DEFAULT_PRIMAL_FEASIBILITY_TOLERANCE
 
     def __post_init__(self) -> None:
         if not self.run_id.strip():
@@ -48,6 +55,7 @@ class ClassicalSolveRequest:
         _require_nonnegative_finite(self.configured_end_to_end_runtime_seconds, "configured_end_to_end_runtime_seconds")
         if self.mip_gap_tolerance is not None:
             _require_nonnegative_finite(self.mip_gap_tolerance, "mip_gap_tolerance")
+        _require_nonnegative_finite(self.primal_feasibility_tolerance, "primal_feasibility_tolerance")
         if self.threads is not None and self.threads < 1:
             raise ValueError("threads must be at least one when supplied.")
         if self.model_export_enabled and (self.model_export_path is None or not self.model_export_path.strip()):
@@ -132,8 +140,23 @@ class ClassicalSolveResult:
     diagnostic_message: str | None = None
     requested_solver_id: str = "unspecified"
     effective_solver_id: str | None = None
+    preparation: PreparationAudit | None = None
+    preparation_runtime_seconds: float | None = None
+    native_columns_before_presolve: int | None = None
+    native_rows_before_presolve: int | None = None
+    solution_determined_by_preparation: bool = field(init=False)
+
+    @property
+    def has_usable_solution(self) -> bool:
+        """Indicate whether the result can be sent to independent post-check."""
+        return self.solver_claimed_feasible or self.solution_determined_by_preparation
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "solution_determined_by_preparation", (
+            self.preparation is not None
+            and self.preparation.status is PreparationStatus.FULLY_FIXED
+            and self.classical_solver_status is ClassicalSolverStatus.OPTIMAL
+        ))
         _require_nonnegative_finite(self.runtime_seconds, "runtime_seconds")
         if not self.requested_solver_id.strip():
             raise ValueError("requested_solver_id cannot be blank.")

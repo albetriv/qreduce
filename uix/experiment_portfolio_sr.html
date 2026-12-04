@@ -395,7 +395,9 @@
               <!-- PARAM_DESC: Backend MWIS. La scelta è obbligatoria solo con riduzione attiva. -->
               <div class="field">
                 <label for="misSolver">Solver MIS <span class="param">--mis-solver-id</span></label>
-                <select id="misSolver" data-mis-family="portfolio_sr"></select>
+                <select id="misSolver" data-mis-family="portfolio_sr">
+                  <option value="dwave_simulated_annealing" selected>D-Wave</option>
+                </select>
                 <p class="error" role="status"></p>
               </div>
               <!-- PARAM_DESC: Solver classico: scip o cplex. -->
@@ -670,7 +672,7 @@
       recoveryInfeasible: 'fail',
       recoveryDomainTooSmall: 'fail',
       maxRecovery: 0,
-      misSolver: '',
+      misSolver: 'dwave_simulated_annealing',
       classicalSolver: 'scip',
       classicalTimeout: 60,
     };

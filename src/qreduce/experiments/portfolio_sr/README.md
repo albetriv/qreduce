@@ -194,6 +194,11 @@ equivalenti delle binarie a peso zero possono produrre conteggi diversi.
 Byte identici di `problem.json` descrivono lo stesso input, non dimostrano che
 run di versioni diverse abbiano risolto lo stesso modello: export, mapping e
 fixing possono differire.
+Per CPLEX e SCIP, `classical_result.preparation` registra i fissaggi sostituiti,
+l'offset e le dimensioni prima e dopo la compattazione. I conteggi nativi prima
+del presolve sono separati (SCIP può aggiungere un epigrafo). L'export contiene
+il modello nativo compatto, mentre la soluzione usata dall'analisi conserva
+tutti i pesi scalati e le binarie, inclusi i valori fissati e ricostruiti.
 Nel confronto UIX, una mappa `lower_bounds` è mostrata per ticker, con minimo
 zero per i ticker omessi, anziché come minimo uniforme.
 Il confronto usa le tolleranze registrate dal postcheck: verifica la coerenza
@@ -226,8 +231,13 @@ Il file contiene prezzi, non rendimenti. Il preprocessing:
 
 ### CLI
 
-Con riduzione attiva occorre scegliere `--mis-solver-id`; con zero round
-si omette. La pipeline elabora tutte le bitstring distinte ricevute.
+La tendina MIS del configuratore Portfolio SR espone solo D-Wave. La CLI e le
+API Python accettano tutti i backend registrati, incluse le integrazioni remote.
+Per opzioni dei provider, journal persistenti e preflight/conferma Braket, vedere
+la [guida Portfolio SR](../../../../docs/experiments/portfolio-sr.md#solver-mis-configuratore-cli-e-api).
+
+Con riduzione attiva occorre scegliere `--mis-solver-id`; con zero round si
+omettono tutte le opzioni MIS. La pipeline elabora tutte le bitstring distinte ricevute.
 
 ```bash
 # Single-pass con 50 asset (default)

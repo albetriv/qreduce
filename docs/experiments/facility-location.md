@@ -44,6 +44,10 @@ $$
 Quando la riduzione esclude una sede, il modello residuo aggiunge i fissaggi
 $\delta_i=0$ e $x_{ij}=0$ per tutti i suoi clienti. Questi fissaggi
 sono euristici e non garantiscono la conservazione dell'ottimo originale.
+Prima della traduzione per CPLEX o SCIP, la compattazione sostituisce i valori
+delle aperture e assegnazioni delle sedi escluse cumulativamente. Il risultato
+conserva la mappa per ricostruire tutte le variabili prima del post-check;
+l'export contiene invece il modello nativo compatto.
 
 ## 3. CLI unificata
 

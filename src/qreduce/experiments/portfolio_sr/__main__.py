@@ -10,14 +10,15 @@ Execution modes (controlled by --max-reduction-rounds):
 """
 
 import argparse
+import json
 import math
 import sys
 from dataclasses import replace
 from datetime import date
 
-from qreduce.config import validate_chain_strength, validate_timeout_value
+from qreduce.config import validate_timeout_value
 from qreduce.experiments._cli_logging import log_run_command
-from qreduce.experiments.ibm_options import validate_ibm_options
+from qreduce.experiments.portfolio_sr.braket import SharpeBraketOptions
 from qreduce.experiments.portfolio_sr.execution import (
     _build_classical_solve_options,
     _build_mis_execution_options,
@@ -37,6 +38,8 @@ from qreduce.logging_config import (
     get_default_config_path,
 )
 from qreduce.models import ReductionPolicy
+from qreduce.solving.solver_ids import BuiltinMISSolverId
+from qreduce.status import RunStatus
 
 _VALID_RECOVERY_POLICIES = ("fail", "retry_with_larger_domain")
 
@@ -225,7 +228,7 @@ Examples:
     solver_group = parser.add_argument_group("Solver options")
     solver_group.add_argument(
         "--mis-solver-id",
-        choices=("dwave_simulated_annealing", "pasqal_local", "ibm_local_simulator"),
+        choices=tuple(solver.value for solver in BuiltinMISSolverId),
         help="MIS solver ID (required when reduction is active).",
     )
     solver_group.add_argument(
@@ -240,9 +243,14 @@ Examples:
         default=60.0,
         help="Time limit per classical solve. Default: 60.0.",
     )
-    solver_group.add_argument("--ibm-shots", type=int, help="IBM Aer shots (default: 100).")
+    solver_group.add_argument("--ibm-shots", type=int, help="IBM shots (Aer: 100; QPU: 1024).")
     solver_group.add_argument("--ibm-seed", type=int, help="IBM Aer simulator seed (default: 17).")
-    solver_group.add_argument("--pasqal-shots", type=int, help="Pasqal local shots (default: 100).")
+    solver_group.add_argument("--ibm-qaoa-reps", type=int)
+    solver_group.add_argument("--ibm-qaoa-maxiter", type=int, help="Required for IBM QPU.")
+    solver_group.add_argument("--ibm-device", help="Explicit IBM QPU backend name.")
+    solver_group.add_argument("--ibm-wait-timeout-seconds", type=float)
+    solver_group.add_argument("--pasqal-shots", type=int, help="Pasqal local or cloud shots (default: 100).")
+    solver_group.add_argument("--pasqal-emulator-service", choices=("emu_free",))
     solver_group.add_argument(
         "--mis-num-reads",
         type=int,
@@ -266,6 +274,15 @@ Examples:
         help=("Positive finite chain strength for local Pegasus/Zephyr embedding with reduction active. "
               "If omitted: 0.375 * effective lambda_edge."),
     )
+
+    braket_group = parser.add_argument_group("AWS Braket options (require aws_braket_hybrid)")
+    braket_group.add_argument("--braket-action", choices=("preflight", "submit"))
+    braket_group.add_argument("--confirm-budget", action="store_true")
+    for name in ("device-arn", "region", "profile", "instance-type", "s3-prefix"):
+        braket_group.add_argument(f"--{name}")
+    for name in ("remote-runtime-seconds", "reps", "max-evaluations", "evaluation-shots", "final-shots"):
+        braket_group.add_argument(f"--{name}", type=int)
+    braket_group.add_argument("--local-wait-seconds", type=float)
 
     # Reduction policy configuration
     reduction_group = parser.add_argument_group("Reduction policy options")
@@ -368,12 +385,6 @@ def _parse_sector_constraints(
 
 def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """Validate argument combinations."""
-    try:
-        validate_ibm_options(args.mis_solver_id, args.ibm_shots, args.ibm_seed)
-    except ValueError as exc:
-        parser.error(str(exc))
-    if args.pasqal_shots is not None and (args.mis_solver_id != "pasqal_local" or args.pasqal_shots < 1):
-        parser.error("--pasqal-shots requires pasqal_local and a positive integer")
     if args.model_export_path and not args.model_export:
         parser.error("--model-export-path requires --model-export")
 
@@ -419,29 +430,10 @@ def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         parser.error("pasqal_local requires --max-end-to-end-runtime-seconds=0; "
                      "the local emulator cannot enforce a deadline")
 
-    # D-Wave parameters require D-Wave solver
-    if (
-        (args.mis_num_reads is not None or args.mis_num_sweeps is not None)
-        and args.mis_solver_id != "dwave_simulated_annealing"
-    ):
-        parser.error("--mis-num-reads and --mis-num-sweeps require --mis-solver-id=dwave_simulated_annealing")
-
-    if args.mis_chain_strength is not None:
-        error = validate_chain_strength(
-            args.mis_chain_strength,
-            embedding_profile=args.mis_embedding_profile,
-            solver_id=args.mis_solver_id,
-            reduction_active=args.max_reduction_rounds is None or args.max_reduction_rounds > 0,
-        )
-        if error:
-            parser.error(f"--mis-chain-strength: {error}")
-
-    # Embedding profile validation
-    if args.mis_embedding_profile is not None and args.mis_embedding_profile != "none":
-        if args.mis_solver_id != "dwave_simulated_annealing":
-            parser.error("--mis-embedding-profile requires --mis-solver-id=dwave_simulated_annealing")
-        if args.max_reduction_rounds == 0:
-            parser.error("--mis-embedding-profile requires reduction enabled")
+    try:
+        _build_mis_execution_options(rounds=args.max_reduction_rounds, **_mis_kwargs(args))
+    except ValueError as exc:
+        parser.error(str(exc))
 
     # Time limit validation
     if args.classical_time_limit_seconds is not None:
@@ -494,16 +486,40 @@ def _asset_selection_from_args(args):
     return tickers, count
 
 
+def _mis_kwargs(args):
+    names = (
+        "mis_solver_id", "mis_num_reads", "mis_num_sweeps", "mis_embedding_profile", "mis_chain_strength",
+        "pasqal_shots", "pasqal_emulator_service", "ibm_shots", "ibm_seed", "ibm_qaoa_reps",
+        "ibm_qaoa_maxiter", "ibm_device", "ibm_wait_timeout_seconds",
+    )
+    kwargs = {name: getattr(args, name) for name in names}
+    required = ("device_arn", "region", "remote_runtime_seconds", "local_wait_seconds", "reps",
+                "max_evaluations", "evaluation_shots", "final_shots")
+    aws = {name: getattr(args, name) for name in (*required, "profile", "instance_type", "s3_prefix")}
+    if args.mis_solver_id == BuiltinMISSolverId.AWS_BRAKET_HYBRID:
+        missing = ["--" + name.replace("_", "-") for name in required if aws[name] is None]
+        if args.braket_action is None:
+            missing.insert(0, "--braket-action")
+        if missing:
+            raise ValueError(f"aws_braket_hybrid requires {', '.join(missing)}.")
+        if args.braket_action == "submit" and not args.confirm_budget:
+            raise ValueError("Review the preflight and AWS budget, then pass --confirm-budget.")
+        kwargs["braket"] = SharpeBraketOptions(
+            action=args.braket_action, confirm_budget=args.confirm_budget,
+            **{name: value for name, value in aws.items() if value is not None},
+        )
+    elif args.braket_action or args.confirm_budget or any(value is not None for value in aws.values()):
+        raise ValueError("Braket options require --mis-solver-id=aws_braket_hybrid.")
+    return kwargs
+
+
 def _resolved_config_from_args(args):
     """Resolve replay settings without loading the input dataset or running solvers."""
     tickers, count = _asset_selection_from_args(args)
     policy = _build_reduction_policy(args, len(tickers) if tickers is not None else count)
-    mis = _build_mis_execution_options(
-        rounds=policy.max_reduction_rounds, mis_solver_id=args.mis_solver_id,
-        mis_num_reads=args.mis_num_reads, mis_num_sweeps=args.mis_num_sweeps,
-        mis_embedding_profile=args.mis_embedding_profile, mis_chain_strength=args.mis_chain_strength,
-        pasqal_shots=args.pasqal_shots, ibm_shots=args.ibm_shots, ibm_seed=args.ibm_seed,
-    )
+    if args.mis_solver_id == BuiltinMISSolverId.AWS_BRAKET_HYBRID:
+        raise ValueError("AWS Braket is not supported by automatic portfolio replay.")
+    mis = _build_mis_execution_options(rounds=policy.max_reduction_rounds, **_mis_kwargs(args))
     classical = _build_classical_solve_options(
         classical_solver_id=args.classical_solver_id,
         classical_time_limit_seconds=args.classical_time_limit_seconds,
@@ -535,7 +551,8 @@ def main() -> int:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 
-    command_line = log_run_command(args.run_id) if __name__ == "__main__" else None
+    command_line = (log_run_command(args.run_id)
+                    if __name__ == "__main__" and args.braket_action != "preflight" else None)
 
     explicit_tickers, effective_asset_count = _asset_selection_from_args(args)
 
@@ -576,16 +593,9 @@ def main() -> int:
             max_positions=args.max_positions,
             min_selected_assets=args.min_selected_assets,
             graph_policy=graph_policy,
-            mis_solver_id=args.mis_solver_id,
             classical_solver_id=args.classical_solver_id,
             classical_time_limit_seconds=args.classical_time_limit_seconds,
-            mis_num_reads=args.mis_num_reads,
-            pasqal_shots=args.pasqal_shots,
-            ibm_shots=args.ibm_shots,
-            ibm_seed=args.ibm_seed,
-            mis_num_sweeps=args.mis_num_sweeps,
-            mis_embedding_profile=args.mis_embedding_profile,
-            mis_chain_strength=args.mis_chain_strength,
+            **_mis_kwargs(args),
             reduction_policy=reduction_policy,
             model_export_enabled=args.model_export,
             model_export_path=args.model_export_path,
@@ -595,7 +605,12 @@ def main() -> int:
             command_line=command_line,
         )
 
+        if isinstance(run, dict):
+            print(json.dumps(run, indent=2))
+            return 0
         print(run.run_directory)
+        if args.braket_action == "submit" and run.result.run_result.run_status is not RunStatus.SUCCESS:
+            return 1
         return 0
 
     except Exception as e:  # noqa: BLE001 - CLI catch-all for user-friendly errors

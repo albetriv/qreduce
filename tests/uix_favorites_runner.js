@@ -6,7 +6,8 @@ const { JSDOM } = require("jsdom");
 
 const root = path.join(__dirname, "..", "uix");
 const family = process.argv[2];
-const key = "qreduce.uix.favorites.v1." + family;
+const previousKey = "qreduce.uix.favorites.v1." + family;
+const key = family === "portfolio_sr" ? "qreduce.uix.favorites.v2.portfolio_sr" : previousKey;
 const common = fs.readFileSync(path.join(root, "assets", "common.js"), "utf8");
 const html = fs.readFileSync(path.join(root, "experiment_" + family + ".html"), "utf8");
 
@@ -88,6 +89,11 @@ async function verifyLegacyChainStrength() {
 }
 
 async function main() {
+  if (family !== "portfolio_sr") await verifyIbmLocal();
+  await verifyFavorites();
+}
+
+async function verifyIbmLocal() {
   const ibm = launch();
   if (family === "facility_location") ibm.set("instancePath", "instance.txt");
   ibm.set(family === "facility_location" ? "rounds" : "maxRounds", "1");
@@ -117,16 +123,35 @@ async function main() {
   assert.doesNotMatch(ibm.$("cliPreview").textContent, /--ibm-(shots|seed)/);
   await new Promise(resolve => ibm.w.setTimeout(resolve, 0));
   ibm.dom.window.close();
+}
+
+async function verifyFavorites() {
   // Old archives store flat option IDs; grouped options must remain restorable.
   const catalogApp = launch();
   const expectedGroups = {
     portfolio_mv: [["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator", "ibm_cloud_qpu"]], ["Pasqal", ["pasqal_local", "pasqal_cloud_emulator"]], ["AWS", ["aws_braket_hybrid"]]],
-    portfolio_sr: [["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator"]], ["Pasqal", ["pasqal_local"]]],
+    portfolio_sr: [],
     facility_location: [["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator"]]],
   }[family];
   const solver = catalogApp.$("misSolver");
   assert.deepEqual(Array.from(solver.querySelectorAll("optgroup"), group => [group.label, Array.from(group.children, option => option.value)]), expectedGroups);
-  assert.equal(solver.options[0].value, "");
+  if (family === "portfolio_sr") {
+    assert.deepEqual(Array.from(solver.options, o => [o.value, o.textContent]), [["dwave_simulated_annealing", "D-Wave"]]);
+    assert.equal(solver.value, "dwave_simulated_annealing");
+    assert.match(catalogApp.$("cliPreview").textContent, /--mis-solver-id\s+dwave_simulated_annealing/);
+    catalogApp.set("misNumReads", "15");
+    catalogApp.set("maxRounds", "0");
+    assert.equal(solver.disabled, true);
+    assert.doesNotMatch(catalogApp.$("cliPreview").textContent, /--(?:mis-|ibm-|pasqal-)/);
+    catalogApp.set("misNumReads", "");
+    catalogApp.set("maxRounds", "1");
+    catalogApp.set("misSolver", "ibm_local_simulator");
+    assert.equal(catalogApp.$("copyCommand").disabled, true);
+    assert.doesNotMatch(catalogApp.$("cliPreview").textContent, /--mis-solver-id/);
+    catalogApp.set("misSolver", "dwave_simulated_annealing");
+  } else {
+    assert.equal(solver.options[0].value, "");
+  }
   if (family === "facility_location") catalogApp.set("instancePath", "instance.txt");
   catalogApp.save("Archivio precedente");
   const legacy = JSON.parse(catalogApp.store.get(key));
@@ -138,7 +163,8 @@ async function main() {
   delete legacy.entries[0].fields.ibmWaitTimeout;
   delete legacy.entries[0].fields.ibmQaoaMaxiter;
   delete legacy.entries[0].fields.ibmQaoaReps;
-  for (const [, values] of expectedGroups) for (const value of values) {
+  const compatibleValues = family === "portfolio_sr" ? ["dwave_simulated_annealing"] : expectedGroups.flatMap(([, values]) => values);
+  for (const value of compatibleValues) {
     legacy.entries[0].fields.misSolver = value;
     const restored = launch(new Map([[key, JSON.stringify(legacy)]]));
     restored.select("Archivio precedente");
@@ -151,6 +177,27 @@ async function main() {
     assert.deepEqual(restored.errors, []);
     await new Promise(resolve => restored.w.setTimeout(resolve, 0));
     restored.dom.window.close();
+  }
+  if (family === "portfolio_sr") {
+    for (const backend of ["ibm_local_simulator", "pasqal_local", "ibm_cloud_qpu", "pasqal_cloud_emulator", "aws_braket_hybrid"]) {
+      legacy.entries[0].fields.misSolver = backend;
+      legacy.entries[0].fields.runId = "incompatible-run";
+      const raw = JSON.stringify(legacy);
+      const stored = launch(new Map([[previousKey, raw]]));
+      assert.equal(stored.$("loadFavorite").disabled, true);
+      assert.equal(stored.$("importFavorites").disabled, false);
+      stored.save("Nuovo preferito D-Wave");
+      assert.equal(JSON.parse(stored.store.get(key)).entries[0].fields.misSolver, "dwave_simulated_annealing");
+      assert.equal(stored.store.get(previousKey), raw);
+      stored.dom.window.close();
+      const imported = launch();
+      const before = imported.$("cliPreview").textContent;
+      await imported.importData(legacy);
+      assert.match(imported.$("favoritesMessage").textContent, /Backend MIS incompatibile/);
+      assert.equal(imported.$("cliPreview").textContent, before);
+      assert.equal(imported.store.has(key), false);
+      imported.dom.window.close();
+    }
   }
   if (family === "portfolio_mv" || family === "portfolio_sr") await verifyLegacyChainStrength();
   if (family === "portfolio_mv") {
@@ -519,14 +566,14 @@ async function main() {
     const original = JSON.stringify(legacyArchive);
     const rejectedImport = launch(new Map([[key, before]]));
     await rejectedImport.importData(legacyArchive);
-    assert.match(rejectedImport.$("favoritesMessage").textContent, /rifiutata.*misSolver/);
+    assert.match(rejectedImport.$("favoritesMessage").textContent, /rifiutata.*(?:misSolver|Backend MIS incompatibile)/);
     assert.equal(rejectedImport.store.get(key), before);
     assert.equal(JSON.stringify(legacyArchive), original);
     rejectedImport.dom.window.close();
 
     const legacyStore = new Map([[key, original]]);
     const rejectedStorage = launch(legacyStore);
-    assert.match(rejectedStorage.$("favoritesStorage").textContent, /incompatibile.*misSolver/);
+    assert.match(rejectedStorage.$("favoritesStorage").textContent, /incompatibile.*(?:misSolver|Backend MIS incompatibile)/);
     assert.equal(rejectedStorage.$("saveFavorite").disabled, true);
     assert.equal(rejectedStorage.$("importFavorites").disabled, true);
     rejectedStorage.save("Non salvare");

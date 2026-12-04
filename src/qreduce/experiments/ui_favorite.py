@@ -275,8 +275,6 @@ _SOLVERS = {
     },
     "portfolio_sr": {
         "dwave_simulated_annealing",
-        "pasqal_local",
-        "ibm_local_simulator",
     },
     "facility_location": {
         "dwave_simulated_annealing",
@@ -418,6 +416,9 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         raise ValueError(f"Unsupported misSolver: {fields['misSolver']}")
     if rounds and not fields["misSolver"]:
         raise ValueError("An explicit MIS solver is required when reduction is active")
+    if family == "portfolio_sr" and not fields["misSolver"]:
+        # The sole option remains selected even when the baseline disables the control.
+        fields["misSolver"] = "dwave_simulated_annealing"
     if family == "portfolio_sr" and fields["embeddingProfile"] == "none":
         raise ValueError("The SR UI represents no embedding as an empty value")
     if (

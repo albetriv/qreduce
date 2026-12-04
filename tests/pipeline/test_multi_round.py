@@ -25,10 +25,18 @@ from qreduce.mwis import ReductionGraph
 from qreduce.pipeline import run_pipeline
 from qreduce.pipeline.unified import PipelineRunResult
 from qreduce.solving.mwis import MISSolverRegistry, RawMISSample
-from qreduce.solving.mwis.dwave_simulated_annealing_backend import DWaveSimulatedAnnealingMISBackend
+from qreduce.solving.mwis.dwave_simulated_annealing_backend import (
+    DWaveSimulatedAnnealingMISBackend,
+)
 from qreduce.solving.residual import (
+    ClassicalOptimizationModel,
     ClassicalSolveResult,
     ClassicalSolverRegistry,
+    ClassicalVariable,
+    ClassicalVariableType,
+    LinearConstraint,
+    LinearConstraintSense,
+    PreparationStatus,
 )
 from qreduce.status import (
     AdoptionStatus,
@@ -408,6 +416,90 @@ class RecordingClassicalSolver:
 
 
 # --- Tests ---
+
+
+@pytest.mark.parametrize("mode", ["single", "multi", "two_rounds", "infeasible", "recovery"])
+def test_pipeline_adopts_complete_preparation_or_recovers_from_constant_row(mode, monkeypatch):
+    class FixtureBackend(DWaveSimulatedAnnealingMISBackend):
+        def solve(self, compiled_job, request):
+            result = super().solve(compiled_job, request)
+            delta = (1, 0, 0)
+            if mode == "two_rounds":
+                delta = (1, 1, 0) if len(request.node_order) == 3 else (1, 0)
+            return replace(result, samples=(RawMISSample("s", request.node_order, delta, 10),))
+
+    class Residual(SimpleResidualProblem):
+        def classical_fixings(self):
+            return {f"delta_{item}": int(item in self.retained_ids) for item in self.original.items}
+
+        def build_classical_model(self):
+            values = self.classical_fixings()
+            return ClassicalOptimizationModel(
+                tuple(ClassicalVariable(name, ClassicalVariableType.BINARY) for name in values),
+                linear_objective=values,
+                linear_constraints=tuple(
+                    LinearConstraint(f"require_{name}", {name: 1}, LinearConstraintSense.EQUAL, value)
+                    for name, value in values.items()
+                ) + ((LinearConstraint("must_include_b", {"delta_b": 1}, LinearConstraintSense.EQUAL, int(mode != "two_rounds")),)
+                      if mode in {"infeasible", "recovery", "two_rounds"} else ()),
+            )
+
+    checked = []
+
+    class Adapter(SimpleAdapter):
+        def build_fixing_manifest(self, problem, retained):
+            excluded = tuple(item for item in self.identify_reducible_items(problem) if item not in retained)
+            return FixingManifest(retained, excluded, tuple(
+                FixingEntry(item, {f"delta_{item}": 0.0}, "fixture_exclusion") for item in excluded
+            ), "test")
+
+        def restrict_problem(self, problem, retained, manifest):
+            return Residual(getattr(problem, "original", problem), retained, manifest)
+
+        def build_residual_model(self, problem, fixing_manifest):
+            return problem
+
+        def validate_final_solution(self, original, values, manifest, tolerances, solver_objective_value=None):
+            checked.append((original, dict(values), manifest, solver_objective_value))
+            return super().validate_final_solution(original, values, manifest, tolerances, solver_objective_value)
+
+    # Neither a fully fixed residual nor a contradiction needs native SCIP.
+    monkeypatch.setattr("qreduce.solving.residual.scip_backend._import_module", lambda _: object())
+    problem = SimpleProblem([SimpleItem("a", 3), SimpleItem("b", 2), SimpleItem("c", 1)],
+                            [("a", "c")] if mode == "two_rounds" else [("a", "b"), ("a", "c")])
+    config = make_multi_round_config(
+        max_rounds=3 if mode in {"multi", "recovery", "two_rounds"} else 1,
+        max_recovery=2 if mode == "recovery" else 0,
+        recovery_on_infeasible="retry_with_larger_domain" if mode in {"recovery", "two_rounds"} else "fail",
+        classical_solver_id="scip",
+    )
+    registry = MISSolverRegistry(include_builtins=False)
+    registry.register("dwave_simulated_annealing", FixtureBackend)
+    result = run_pipeline(problem, Adapter(), config, mis_solver_registry=registry)
+    classical = result.classical_result
+    if mode == "infeasible":
+        assert result.run_result.terminal_reason is TerminalReason.CLASSICAL_SOLVER_INFEASIBLE
+        assert classical.preparation.status is PreparationStatus.INFEASIBLE
+        assert classical.preparation.violated_row == "must_include_b"
+        assert checked == []
+        return
+
+    assert result.run_result.adoption_status is AdoptionStatus.ADOPTED
+    assert classical.solution_determined_by_preparation and not classical.solver_claimed_feasible
+    assert result.to_dict()["classical_result"]["solution_determined_by_preparation"] is True
+    assert len(checked) == 1
+    original, values, manifest, objective = checked[0]
+    assert original is problem
+    assert manifest.excluded_item_ids == result.cumulative_fixing_manifest.excluded_item_ids
+    assert values == {f"delta_{item}": int(item in manifest.retained_item_ids) for item in problem.items}
+    assert objective == len(manifest.retained_item_ids)
+    if mode == "recovery":
+        assert result.recovery_attempts[0].trigger_reason is TerminalReason.CLASSICAL_SOLVER_INFEASIBLE
+        assert values["delta_b"] == 1
+    if mode == "two_rounds":
+        assert len(result.round_results) == 2
+        assert result.round_results[0].classical_result.preparation.status is PreparationStatus.INFEASIBLE
+        assert set(manifest.excluded_item_ids) == {"b", "c"}
 
 
 def test_all_distinct_samples_are_processed_without_retrying_rejected_domain():

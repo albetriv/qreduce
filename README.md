@@ -1,14 +1,14 @@
 # QReduce
 
 QReduce riduce il dominio combinatorio di grandi problemi di ottimizzazione
-mista prima del solve classico del problema residuo.
+mista prima di risolvere il problema residuo.
 
-Usa **Maximum Weight Independent Set (MWIS)** per selezionare un sottoinsieme di
-decisioni binarie da mantenere attive. Le decisioni escluse vengono fissate
-esplicitamente; obiettivo e vincoli hard del problema originale restano
-responsabilita` del solver classico.
+Usa **Maximum Weight Independent Set (MWIS)** per proporre quali decisioni
+binarie lasciare disponibili al solver del residuo. Lasciare disponibile una
+decisione non significa attivarla: il solver ne sceglie il valore nel rispetto
+dei vincoli e in funzione dell'obiettivo del modello originale.
 
-La QUBO MWIS e` un problema ausiliario di riduzione: i suoi termini quadratici
+La QUBO del MWIS è un problema ausiliario di riduzione: i suoi termini quadratici
 non vengono sommati all'obiettivo di dominio.
 
 ## Come funziona
@@ -25,15 +25,54 @@ applicazione esterna
 **Flusso interno:**
 
 ```text
-problema MILP/MIQP (vincoli lineari)
+problema MILP/MIQP con vincoli lineari e variabili binarie riducibili
   -> grafo di conflitto/ridondanza
   -> MWIS canonico (QUBO e/o BQM/Ising)
   -> esecuzione del MIS solver
   -> validazione, repair e candidate domain
-  -> fixing delle decisioni escluse
-  -> solve classico del problema residuo
-  -> post-check della soluzione finale
+  -> fissaggio a zero delle decisioni escluse
+  -> risoluzione del problema residuo
+  -> verifica della soluzione finale
 ```
+
+**Quali problemi può ridurre QReduce?** Il modello può essere un MILP (obiettivo
+lineare) o un MIQP (obiettivo quadratico), in entrambi i casi con vincoli lineari.
+L'obiettivo può includere variabili binarie, intere non binarie e continue. Per
+esempio, il termine `10 * δ_attiva` è lineare e può rappresentare il costo
+fisso di attivazione. Per eseguire la riduzione, l'adapter individua nel modello
+le variabili binarie di attivazione o selezione che ha senso poter fissare a zero.
+Vincoli quadratici, conici, indicatori o non lineari richiedono una riformulazione
+o un'estensione esplicita del contratto. Per i dettagli, vedi le
+[specifiche](./docs/specifications.md).
+
+**Che cosa rappresenta il grafo?** Ogni nodo rappresenta una decisione binaria
+riducibile; il suo peso indica la priorità con cui lasciarla disponibile. Un arco
+indica che due decisioni non vanno mantenute insieme nella stessa candidata
+MWIS. Può riflettere un'incompatibilità del modello oppure una regola euristica,
+come la ridondanza tra due titoli molto correlati. L'arco non aggiunge un vincolo
+al modello originale: se si combinano più candidate, i due nodi possono restare
+entrambi disponibili nel residuo.
+
+**Che cosa significa fissare una decisione?** Il *fixing* impone un valore prima
+che il solver risolva il residuo. Il bit «tieni/escludi» del MWIS non è il valore
+della binaria nel modello: se la decisione resta nel dominio candidato finale,
+il solver può ancora scegliere 0 oppure 1; se resta fuori, la binaria viene
+fissata a zero. La riduzione può agire anche indirettamente su altre variabili:
+se una quantità intera non negativa può essere positiva solo quando la binaria
+«produrre» vale 1, fissare quella binaria a zero impone di non produrre.
+Lasciarla disponibile consente al solver di decidere se produrre e quanto.
+
+**Chi risolve il residuo?** La riduzione MWIS e la risoluzione del residuo sono
+due fasi distinte. Come nella [home di QReduce](./uix/index.html#home), lo schema
+generale può prevedere un solver classico o un backend basato su QPU anche per
+la seconda fase. **Nell'implementazione attuale, il residuo è risolto da un
+solver classico; le QPU sono supportate nella fase di riduzione MWIS.** La
+preparazione per CPLEX e SCIP sostituisce i fissaggi espliciti prima di
+tradurre il modello nativo. Il backend ricostruisce i valori eliminati prima
+del post-check, che verifica vincoli originali e fissaggi. L'export contiene
+il modello nativo compatto; il risultato conserva la mappa di ricostruzione
+e le dimensioni. Un ottimo sul residuo non certifica l'ottimo globale del
+problema di partenza.
 
 L'applicazione mantiene la responsabilita` del modello di dominio, della scelta
 della policy, delle metriche di qualita` e dell'adozione del risultato. QReduce
@@ -46,11 +85,6 @@ a zero round non ne usano uno. Il backend restituisce tutte le bitstring
 logiche distinte osservate nel campionamento finale, con le occorrenze.
 La pipeline elabora tutte le bitstring distinte ricevute. La policy di
 riduzione decide poi quante candidate usare per costruire il dominio residuo.
-
-Il contratto residuale corrente supporta MILP e MIQP con vincoli lineari.
-Vincoli quadratici, conici, indicatori o non lineari richiedono una
-riformulazione o un'estensione esplicita del contratto. Le specifiche
-dettagliate sono in [`docs/specifications.md`](./docs/specifications.md).
 
 Per orientarsi tra mapping, campionamento e hardware, vedi le guide visuali
 [D-Wave](docs/dwave-guida-visuale.md) e [Pasqal](docs/pasqal-guida-visuale.md).

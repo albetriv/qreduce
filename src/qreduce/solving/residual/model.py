@@ -1,7 +1,7 @@
 """Solver-agnostic mathematical representation of residual MILP and MIQP models."""
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
@@ -84,15 +84,18 @@ class QuadraticObjectiveTerm:
 
 @dataclass(frozen=True, slots=True)
 class ClassicalOptimizationModel:
-    """Canonical minimization model compiled by a domain adapter, not a solver backend."""
+    """Canonical minimization polynomial, including its constant objective offset."""
 
     variables: tuple[ClassicalVariable, ...]
     linear_objective: Mapping[str, float] = field(default_factory=dict)
     quadratic_objective: tuple[QuadraticObjectiveTerm, ...] = ()
     linear_constraints: tuple[LinearConstraint, ...] = ()
+    objective_offset: float = 0.0
 
     def __post_init__(self) -> None:
         variables = tuple(self.variables)
+        if not math.isfinite(self.objective_offset):
+            raise ValueError("Objective offset must be finite.")
         variable_names = tuple(variable.name for variable in variables)
         if not variables or len(set(variable_names)) != len(variable_names):
             raise ValueError("Model variables must be non-empty and have unique names.")
@@ -143,4 +146,13 @@ class ClassicalModelProvider(Protocol):
             constraints only. Quadratic, conic, or nonlinear constraints
             require contract extension.
         """
+        ...
+
+
+@runtime_checkable
+class ClassicalFixingProvider(Protocol):
+    """Optional extension exposing explicit assignments enforced by the residual."""
+
+    def classical_fixings(self) -> Mapping[str, float] | Iterable[tuple[str, float]]:
+        """Return assignments already enforced by the model, not inferred from rows."""
         ...

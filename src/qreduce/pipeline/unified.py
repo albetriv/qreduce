@@ -444,6 +444,7 @@ def _run_classical_only(
                     time_limit_seconds=request_time_limit,
                     remaining_end_to_end_seconds=remaining,
                     mip_gap_tolerance=config.classical_solve.mip_gap_tolerance,
+                    primal_feasibility_tolerance=config.classical_solve.primal_feasibility_tolerance,
                     threads=config.classical_solve.threads,
                     random_seed=config.classical_solve.random_seed,
                     model_export_enabled=config.classical_solve.model_export_enabled,
@@ -469,7 +470,7 @@ def _run_classical_only(
             )
 
     # Check classical result
-    if not classical_result.solver_claimed_feasible:
+    if not classical_result.has_usable_solution:
         return _make_pipeline_result(
             config, PipelineStage.CLASSICAL, RunStatus.FAILED,
             classical_result.terminal_reason or TerminalReason.CLASSICAL_SOLVER_INFEASIBLE,
@@ -535,7 +536,7 @@ def _run_classical_only(
     elapsed = perf_counter() - started_at
     primal = postcheck_result.objective_recomputed if adoption == AdoptionStatus.ADOPTED else None
     residual_claim = "unavailable"
-    if classical_result.solver_claimed_feasible:
+    if classical_result.has_usable_solution:
         residual_claim = "certified_optimal" if classical_result.is_optimal else (
             "gap_bounded" if classical_result.gap is not None else "feasible_incumbent"
         )

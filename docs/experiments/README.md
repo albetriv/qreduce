@@ -23,124 +23,14 @@ esperimenti end-to-end.
 
 ## Prove CLI locali
 
-Con il gruppo Poetry `experiments` installato, i seguenti comandi
-confrontano un round D-Wave locale e una baseline SCIP per ciascuna famiglia.
-Gli artefatti rimangono separati in `.cline-tmp/`.
+Installare il gruppo Poetry `experiments` e lanciare la pipeline relativa ad un determinato experiments.
 
 ```bash
-poetry run python -m qreduce.experiments.portfolio_mv --run-id mv-local \
-  --asset-count 8 --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing \
-  --mis-num-reads 32 --output-root .cline-tmp/docs-mv
-poetry run python -m qreduce.experiments.portfolio_mv --run-id mv-classic \
-  --asset-count 8 --max-reduction-rounds 0 --output-root .cline-tmp/docs-mv
+poetry install --with experiments
 
-poetry run python -m qreduce.experiments.portfolio_sr --run-id sr-local \
-  --asset-count 8 --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing \
-  --mis-num-reads 32 --output-root .cline-tmp/docs-sr
-poetry run python -m qreduce.experiments.portfolio_sr --run-id sr-classic \
-  --asset-count 8 --max-reduction-rounds 0 --output-root .cline-tmp/docs-sr
-
-mkdir -p .cline-tmp
-PERCORSO_ISTANZA=.cline-tmp/docs-facility-instance.txt
-printf '%s\n' '3 1 5 0 5 0 5 0 3 0 0 0' > "$PERCORSO_ISTANZA"
-poetry run python -m qreduce.experiments.facility_location.run "$PERCORSO_ISTANZA" \
-  --run-id facility-local --rounds 1 --mis-solver dwave_simulated_annealing \
-  --mis-num-reads 32 --output-root .cline-tmp/docs-facility
-poetry run python -m qreduce.experiments.facility_location.run "$PERCORSO_ISTANZA" \
-  --run-id facility-classic --rounds 0 --output-root .cline-tmp/docs-facility
+poetry run python -m qreduce.experiments.portfolio_mv ...
+poetry run python -m qreduce.experiments.portfolio_sr ...
 ```
-
-## IBM Aer negli esperimenti
-
-`facility_location`, `portfolio_mv` e `portfolio_sr` espongono il solver MIS
-`ibm_local_simulator`. Richiede `poetry install --with experiments`; usa solo il
-simulatore locale, non IBM cloud o QPU. È una euristica QAOA variazionale con
-COBYLA, limitata a grafi da 1 a 20 variabili, senza garanzia di ottimalità.
-Non supporta deadline di compilazione o esecuzione: un limite MIS positivo
-è incompatibile e un limite temporale globale non interrompe il simulatore. La baseline
-senza round non usa il solver MIS.
-
-Con riduzione attiva la scelta del backend MIS è obbligatoria: usare
-`--mis-solver-id` per i portfolio o `--mis-solver` per Facility Location;
-il sottocomando MV `braket` seleziona già il backend. Per una baseline con
-zero round omettere l'opzione. La pipeline elabora tutte le bitstring distinte
-ricevute dal backend e conserva gli esiti grezzi per la diagnostica.
-
-In Aer, `--ibm-shots` accetta interi da 1 a 100000 inclusi (default 100).
-L'opzione `--ibm-seed` (intero tra 0 e 4294967295) è riservata ad Aer. Il seed
-predefinito è 17 per i due Portfolio e il valore di `--seed` per Facility
-Location, normalmente 7. Per i nomi dei selettori e gli altri parametri si
-vedano le rispettive schede. I campioni sono candidati per la riduzione,
-non soluzioni certificate del problema originale.
-
-Solo Portfolio MV espone anche `ibm_cloud_qpu`, con un dispositivo esplicito,
-riduzione attiva e recupero dei singoli job del round senza nuovi invii. Vedere
-[le opzioni e i limiti di Portfolio MV](portfolio-mv.md#ibm-runtime-su-qpu).
-
-## IBM Runtime su QPU
-
-Installa il gruppo con `poetry install --with experiments` e configura le
-[credenziali IBM](../../README.md#ibm-aer-e-ibm-runtime-su-qpu).
-Sostituisci `NOME_DISPOSITIVO` con un dispositivo disponibile nella tua istanza
-IBM. Questo comando può inviare lavoro a hardware reale: verifica quota e costi.
-È un esempio operativo, non un'istruzione a eseguire ora una prova hardware;
-il nuovo percorso variazionale è implementato e validato offline con test
-mirati IBM e documentazione. La prova hardware resta pendente e richiede un
-limiti espliciti per job, shot e tempo; non si dichiara superata l'intera suite.
-
-```bash
-poetry run python -m qreduce.experiments.portfolio_mv \
-  --run-id ibm001 --asset-count 6 --max-reduction-rounds 1 \
-  --mis-solver-id ibm_cloud_qpu --ibm-device NOME_DISPOSITIVO \
-  --ibm-qaoa-reps 2 --ibm-qaoa-maxiter 10 \
-  --ibm-shots 1024 --ibm-wait-timeout-seconds 60
-```
-
-La QPU usa QAOA variazionale con COBYLA, non più parametri fissi.
-`--ibm-qaoa-reps` ha default `2`; `--ibm-qaoa-maxiter` è un intero positivo
-obbligatorio esplicito, senza default QPU (Aer mantiene `100`). Ogni livello
-parte da gamma `0.8` e beta `0.4`; inizializzazione e scala non sono dichiarate
-equivalenti ad Aer. Ogni valutazione usa `--ibm-shots` e il campionamento finale
-separato usa gli stessi shot, al miglior punto effettivamente valutato:
-
-```text
-jobs_per_round <= maxiter + 1
-total_shots_per_round <= shots * (maxiter + 1)
-```
-
-Solo il campionamento finale fornisce le bitstring MIS con le occorrenze;
-gli shot di ottimizzazione non entrano in questi conteggi.
-
-Il journal riserva il round una sola volta e registra gli invii con identità
-`<round>/qaoa/eval:N` e `<round>/qaoa/final`: nessun riavvio automatico o
-rilancio di COBYLA è consentito per lo stesso run/round.
-Conserva gli artefatti esatti dell'invio e i parametri, non conteggi durevoli:
-i risultati sono letti dal job remoto in sola lettura durante il recupero.
-Il timeout locale non annulla il job. Con la stessa istanza IBM, leggi il
-campionamento finale senza inviare un altro job:
-
-```bash
-poetry run python -m qreduce.experiments.portfolio_mv recover-ibm \
-  --run-id ibm001 --round-index 0 --final --ibm-wait-timeout-seconds 60
-```
-
-`--final` è il default per i round variazionali. In alternativa usa
-`--evaluation-index N` (indice da zero), mutuamente esclusivo con `--final`,
-per recuperare una valutazione. Il recupero non crea un finale mancante,
-non riprende COBYLA e non riavvia la pipeline del portafoglio. I journal legacy
-a singolo job per round restano recuperabili senza questi selettori.
-
-Se l'invio ha avuto esito incerto, cerca nell'istanza IBM il tag di correlazione
-riportato da `recover-ibm`. Se trovi un ID candidato, aggiungi
-`--reconcile-job-id ID_CANDIDATO` al comando per verificarlo e registrarlo;
-poi ripeti il recupero senza l'opzione. Non inviare di nuovo il job.
-
-La fase 1 storica a parametri fissi è già riuscita: run
-`ptf_12_reduce_ibm_qpu`, job `dc6s39uq4uuc73ac3cj0` su `ibm_marrakesh`, 1000 shot.
-I problemi Aer e QPU sono identici; gli obiettivi finali del portafoglio sono
-rispettivamente `-0.12650455010750242` e `-0.11897876290435219`. Questo risultato
-non valida il nuovo ciclo variazionale; nessun nuovo job hardware viene avviato
-nell'ambito dell'aggiornamento documentale.
 
 ## Infrastruttura condivisa
 
@@ -209,33 +99,6 @@ L'opzione `--output-root` sostituisce questo default: il runner usa
 
 Il `run_id` deve essere unico nella root di output; directory esistenti non
 vengono sovrascritte.
-
-## Relazione tra runner e notebook
-
-Il notebook `notebooks/experiments/portfolio_mv/ptf_12_ibm_fez.ipynb` visualizza
-la run salvata `ptf_12_reduce_qpu` senza contattare IBM o inviare job.
-Mostra limite di valutazioni e stato dell'ottimizzatore, tabella dei job, andamento del costo
-QUBO con campionamento finale separato, grafo, campioni e allocazioni.
-Le allocazioni finali includono per default la baseline `ptf_12_classic` e il
-confronto richiede lo stesso problema originale. Se gli artefatti della baseline
-non sono disponibili, impostare `BASELINE_RUN_ID = None` per mostrare solo il
-run QPU. La diagnostica exact è classica e
-limitata al grafo MWIS del round. I metadati mancanti dei run storici non
-vengono ricostruiti; la logica riutilizzabile risiede in
-`src/qreduce/notebooks/portfolio_mv.py`, non nel notebook.
-
-I notebook leggono artifact già prodotti tramite `load_experiment_run` e non
-eseguono direttamente la pipeline. La logica di analisi risiede nei moduli
-Python (`analysis.py`); i notebook si occupano di visualizzazione e
-presentazione.
-
-## Aggiungere una nuova famiglia
-
-1. Creare `src/qreduce/experiments/<famiglia>/` con adapter, models, policy.
-2. Implementare `ReducibleProblemAdapter` per la semantica di dominio.
-3. Aggiungere entry point CLI (es. `single_pass.py`, `multi_round.py`).
-4. Creare `notebooks/experiments/<famiglia>/` per l'analisi.
-5. Documentare comandi e parametri in `docs/experiments/<famiglia>.md`.
 
 ## Famiglie disponibili
 
@@ -374,36 +237,3 @@ locali e altri valori configurati; condividerlo consapevolmente.
    il ripristino; importare nuovamente e controllare i suffissi dei duplicati.
 5. Ripetere per tutti i configuratori; provare JSON errati e di altra famiglia.
 
-### Configurazione del grafo di riduzione
-
-In tutti e tre i configuratori, la card **Costruzione del grafo MWIS** si trova
-nella tab **Riduzione**. Facility Location non ha una tab Graph Policy separata.
-Questi parametri definiscono lo screening euristico, non i vincoli del problema.
-
-In baseline i controlli del grafo sono disabilitati, i loro valori sono conservati
-e i relativi flag non vengono aggiunti al comando. Riattivando la riduzione,
-i valori tornano utilizzabili e vengono nuovamente validati. Nei portfolio le
-tolleranze di rendimento e varianza sono utilizzate soltanto in modalità
-`near_duplicate`; in `correlation_only` rimangono conservate ma inattive.
-
-### Test dei configuratori
-
-I test in `tests/test_uix_js_execution.py` eseguono il JavaScript effettivo
-dei configuratori tramite Node.js e jsdom, verificando che i comandi generati
-siano accettati dai parser Python.
-
-**Setup opzionale per i test JavaScript:**
-
-```bash
-npm install   # installa jsdom come dev dependency
-```
-
-I test saltano automaticamente se Node.js o jsdom non sono disponibili.
-La suite principale (`pytest tests/`) funziona anche senza Node.js; i test
-JavaScript sono verifiche aggiuntive sulla coerenza UI/CLI.
-
-**Cosa verificano i test:**
-- Validazione: campi numerici, intervalli, interi vs decimali
-- Transizioni di modalità: da riduzione a baseline e viceversa
-- Comandi parsabili: i comandi generati sono accettati da argparse
-- Equivalenza formati: inline e multilinea producono gli stessi argomenti

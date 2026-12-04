@@ -31,6 +31,7 @@ from qreduce.pipeline.classical_execution import (
     execute_classical_solver,
 )
 from qreduce.pipeline.context import validate_logical_counts
+from qreduce.pipeline.rounds import cumulative_fixing_manifest
 from qreduce.solving.mwis import (
     MISBackendRequest,
     MISBackendResult,
@@ -188,6 +189,8 @@ def _execute_reduction_round_with_counts(
     _model_export_write_path: str | None = None,
     _started_at: float | None = None,
     _round_index: int = 0,
+    _original_problem: object | None = None,
+    _previous_manifests: tuple[FixingManifest, ...] = (),
 ) -> RoundExecutionResult:
     """Validate mandatory logical counts and preserve them across partial outcomes."""
     validation = validate_resolved_run_config(config)
@@ -208,6 +211,8 @@ def _execute_reduction_round_with_counts(
         _model_export_write_path=_model_export_write_path,
         _started_at=_started_at,
         _round_index=_round_index,
+        _original_problem=_original_problem,
+        _previous_manifests=_previous_manifests,
     )
     if result.mis_execution_result is not None:
         execution = result.mis_execution_result
@@ -228,7 +233,7 @@ def _execute_reduction_round_with_counts(
         result, original_variable_counts=original_counts,
         residual_variable_counts=tracking_adapter.residual_counts,
     )
-    return _evaluate_round_domain_metrics(problem, adapter, result)
+    return _evaluate_round_domain_metrics(problem if _original_problem is None else _original_problem, adapter, result)
 
 
 def _evaluate_round_domain_metrics(
@@ -279,6 +284,8 @@ def _execute_reduction_round(
     _model_export_write_path: str | None = None,
     _started_at: float | None = None,
     _round_index: int = 0,
+    _original_problem: object | None = None,
+    _previous_manifests: tuple[FixingManifest, ...] = (),
 ) -> RoundExecutionResult:
     """Run one reduction using built-in solver factories and optional extensions."""
     assert config.mis_solver_id is not None and config.mis_execution is not None
@@ -853,6 +860,7 @@ def _execute_reduction_round(
                 time_limit_seconds=config.classical_solve.time_limit_seconds,
                 remaining_end_to_end_seconds=remaining_time_limit,
                 mip_gap_tolerance=config.classical_solve.mip_gap_tolerance,
+                primal_feasibility_tolerance=config.classical_solve.primal_feasibility_tolerance,
                 random_seed=config.classical_solve.random_seed,
                 threads=config.classical_solve.threads,
                 model_export_enabled=config.classical_solve.model_export_enabled,
@@ -879,7 +887,7 @@ def _execute_reduction_round(
                                            ranked_distinct, valid_samples,
                                            selected_samples, retained_item_ids),
             )
-    if not classical_result.solver_claimed_feasible:
+    if not classical_result.has_usable_solution:
         return _failed(
             config,
             PipelineStage.CLASSICAL,
@@ -908,10 +916,15 @@ def _execute_reduction_round(
     with logging_context(stage="postcheck"):
         logger.debug("Starting post-check validation")
         try:
+            original = problem if _original_problem is None else _original_problem
+            manifest = fixing_manifest
+            if _previous_manifests:
+                original_items = tuple(adapter.identify_reducible_items(original))
+                manifest = cumulative_fixing_manifest(original_items, (*_previous_manifests, fixing_manifest))
             postcheck = adapter.validate_final_solution(
-                problem,
+                original,
                 dict(classical_result.variable_values),
-                fixing_manifest,
+                manifest,
                 config.classical_solve,
                 solver_objective_value=classical_result.objective_value,
             )

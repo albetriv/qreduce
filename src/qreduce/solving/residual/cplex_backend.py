@@ -4,6 +4,11 @@ from importlib import import_module as _import_module
 from time import perf_counter
 from typing import Any
 
+from qreduce.solving.residual.backend_preparation import (
+    attach_preparation,
+    preparation_result,
+    remaining_request,
+)
 from qreduce.solving.residual.capabilities import ClassicalRuntimeCapabilities
 from qreduce.solving.residual.contracts import (
     ClassicalSolveRequest,
@@ -15,6 +20,10 @@ from qreduce.solving.residual.model import (
     ClassicalOptimizationModel,
     ClassicalVariableType,
     LinearConstraintSense,
+)
+from qreduce.solving.residual.preparation import (
+    ResidualFixingError,
+    prepare_classical_model,
 )
 from qreduce.status import ClassicalSolverStatus, TerminalReason
 
@@ -68,42 +77,59 @@ class CplexClassicalBackend:
                 diagnostic_message="CplexClassicalBackend requires a ClassicalModelProvider residual problem.",
                 requested_solver_id=request.requested_solver_id,
             )
-        try:
-            cplex_module = _import_module("cplex")
-        except (ImportError, ModuleNotFoundError):
-            return ClassicalSolveResult(
-                classical_solver_status=ClassicalSolverStatus.UNAVAILABLE,
-                terminal_reason=TerminalReason.CLASSICAL_BACKEND_UNAVAILABLE,
-                solver_claimed_feasible=False,
-                objective_value=None,
-                best_bound=None,
-                gap=None,
-                is_optimal=False,
-                is_time_limited=False,
-                runtime_seconds=0.0,
-                remaining_time_at_start_seconds=request.remaining_end_to_end_seconds,
-                diagnostic_message="The optional CPLEX Python binding is not importable.",
-                requested_solver_id=request.requested_solver_id,
-            )
         started_at = perf_counter()
+        prepared = None
+        preparation_elapsed = 0.0
+        native_columns = native_rows = None
         try:
-            generic_model = reduced_problem.build_classical_model()
+            prepared = prepare_classical_model(
+                reduced_problem,
+                primal_feasibility_tolerance=request.primal_feasibility_tolerance,
+            )
+            preparation_elapsed = perf_counter() - started_at
+            terminal = preparation_result(prepared, remaining_request(request, preparation_elapsed), preparation_elapsed)
+            if terminal is not None:
+                return attach_preparation(terminal, prepared, preparation_elapsed)
+            try:
+                cplex_module = _import_module("cplex")
+            except ImportError:
+                result = _failure_result(
+                    request,
+                    ClassicalSolverStatus.UNAVAILABLE,
+                    TerminalReason.CLASSICAL_BACKEND_UNAVAILABLE,
+                    "The optional CPLEX Python binding is not importable.",
+                    runtime_seconds=perf_counter() - started_at,
+                )
+                return attach_preparation(result, prepared, preparation_elapsed)
+            generic_model = prepared.model
+            assert generic_model is not None
             model = _build_cplex_model(cplex_module, generic_model)
             variable_names = generic_model.variable_names
-            effective_parameters = _configure_model(model, request)
+            native_columns = model.variables.get_num()
+            native_rows = model.linear_constraints.get_num()
             if request.model_export_enabled:
                 model.write(request.model_export_path)
+            elapsed = perf_counter() - started_at
+            solve_request = remaining_request(request, elapsed)
+            terminal = preparation_result(prepared, solve_request, elapsed)
+            if terminal is not None:
+                return attach_preparation(terminal, prepared, preparation_elapsed, native_columns=native_columns, native_rows=native_rows)
+            effective_parameters = _configure_model(model, solve_request)
             model.solve()
-            return _result_from_model(
+            result = _result_from_model(
                 model=model,
                 variable_names=variable_names,
-                request=request,
+                request=solve_request,
                 runtime_seconds=perf_counter() - started_at,
                 effective_parameters=effective_parameters,
             )
+            return attach_preparation(result, prepared, preparation_elapsed, native_columns=native_columns, native_rows=native_rows)
         except Exception as error:  # noqa: BLE001 - Binding-specific errors must become serializable results.
-            terminal_reason = _terminal_reason_for_cplex_exception(error)
-            return ClassicalSolveResult(
+            terminal_reason = (
+                TerminalReason.UNSUPPORTED_PROBLEM_STRUCTURE if isinstance(error, ResidualFixingError)
+                else _terminal_reason_for_cplex_exception(error)
+            )
+            result = ClassicalSolveResult(
                 classical_solver_status=(
                     ClassicalSolverStatus.UNAVAILABLE
                     if terminal_reason is TerminalReason.CLASSICAL_BACKEND_UNAVAILABLE
@@ -121,6 +147,9 @@ class CplexClassicalBackend:
                 diagnostic_message=f"CPLEX solve failed: {type(error).__name__}: {error}",
                 requested_solver_id=request.requested_solver_id,
             )
+        if prepared is not None:
+            result = attach_preparation(result, prepared, preparation_elapsed, native_columns=native_columns, native_rows=native_rows)
+        return result
 
 
 def _configure_model(model: Any, request: ClassicalSolveRequest) -> dict[str, object]:
@@ -179,8 +208,10 @@ def _result_from_model(
         terminal_reason = TerminalReason.CLASSICAL_SOLVER_FAILED
     objective_value = solution.get_objective_value() if has_solution else None
     variable_values = dict(zip(variable_names, solution.get_values(variable_names), strict=True)) if has_solution else {}
-    best_bound = _optional_solution_value(solution, "get_best_objective")
-    gap = _optional_solution_value(solution.MIP, "get_mip_relative_gap") if hasattr(solution, "MIP") else None
+    best_bound = _optional_solution_value(solution.MIP, "get_best_objective")
+    gap = _optional_solution_value(solution.MIP, "get_mip_relative_gap") if has_solution else None
+    if is_optimal and best_bound is None:
+        best_bound, gap = objective_value, 0.0
     return ClassicalSolveResult(
         classical_solver_status=normalized_status,
         terminal_reason=terminal_reason,
@@ -208,6 +239,8 @@ def _failure_result(
     status: ClassicalSolverStatus,
     terminal_reason: TerminalReason,
     diagnostic_message: str,
+    *,
+    runtime_seconds: float = 0.0,
 ) -> ClassicalSolveResult:
     return ClassicalSolveResult(
         classical_solver_status=status,
@@ -218,7 +251,7 @@ def _failure_result(
         gap=None,
         is_optimal=False,
         is_time_limited=False,
-        runtime_seconds=0.0,
+        runtime_seconds=runtime_seconds,
         remaining_time_at_start_seconds=request.remaining_end_to_end_seconds,
         diagnostic_message=diagnostic_message,
         requested_solver_id=request.requested_solver_id,
@@ -229,6 +262,8 @@ def _build_cplex_model(cplex_module: Any, generic_model: ClassicalOptimizationMo
     """Translate the solver-independent polynomial model into the CPLEX API."""
     model = cplex_module.Cplex()
     model.objective.set_sense(model.objective.sense.minimize)
+    if generic_model.objective_offset:
+        model.objective.set_offset(generic_model.objective_offset)
     type_by_variable = {
         ClassicalVariableType.BINARY: model.variables.type.binary,
         ClassicalVariableType.CONTINUOUS: model.variables.type.continuous,

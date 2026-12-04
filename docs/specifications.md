@@ -1215,6 +1215,52 @@ un solver specifico. Il chiamante registra il backend coerente con il proprio
 per il proprio solo scopo. L'indisponibilita` del backend richiesto deve produrre
 failure esplicita; non e` ammesso fallback silenzioso verso un solver differente.
 
+### 14.1 Compattazione esatta del residuo
+
+CPLEX e SCIP condividono un preparatore indipendente dal solver. Il dominio
+continua a costruire il modello esteso con `build_classical_model()` e può
+esporre i fissaggi già imposti tramite `classical_fixings()`. Senza questa
+estensione, o senza assegnazioni, il modello è tradotto invariato. Il preparatore
+non deduce fissaggi dai nomi delle righe, dai bounds o da altre relazioni.
+
+Il preparatore valida nomi, valori finiti, tipi, bounds e concordanza fra
+assegnazioni ripetute. Dati di fixing non validi sono un errore di contratto
+(`unsupported_problem_structure`), non una prova di inammissibilità.
+Sostituisce i valori fissati nelle righe e nel polinomio obiettivo, senza
+scartare coefficienti in base a una soglia. Solo per le righe divenute
+costanti, confronta la violazione assoluta con `primal_feasibility_tolerance`
+della richiesta, condivisa con il post-check della pipeline (default `1e-6`
+per chiamate dirette). Elimina le righe costanti soddisfatte entro tolleranza;
+una violazione oltre tolleranza produce `infeasible` con il nome della riga.
+L'obiettivo riscritto include la costante nel modello
+nativo, sulla stessa scala di obiettivo, best bound e gap.
+
+Il tempo di preparazione, traduzione ed export riduce il budget end-to-end
+disponibile al solve. Se non ci sono variabili libere e tutte le righe sono
+soddisfatte, il preparatore determina soluzione e obiettivo senza invocare
+il solver. CPLEX e SCIP caricano il binding solo se la preparazione non ha
+già determinato un esito terminale. Il risultato completamente fissato è
+`optimal`, con `solution_determined_by_preparation`
+vero e `solver_claimed_feasible` falso. Non viene scritto un modello nativo
+vuoto. Con un incumbent nativo, il backend ricostruisce i valori fissati solo
+se sono presenti tutti i valori delle variabili libere. Il post-check riceve
+sempre problema originale, soluzione completa e manifest cumulativo.
+
+Negli artifact, `preparation` contiene stato, `fixed_values`,
+`objective_offset`, `violated_row` e dimensioni `before`/`after` (colonne,
+righe e termini quadratici del modello indipendente dal solver).
+`preparation_runtime_seconds` misura costruzione e compattazione in Python.
+`native_columns_before_presolve` e `native_rows_before_presolve` contano
+anche eventuali ausiliarie, come l'epigrafo SCIP; sono distinti dai conteggi
+logici di dominio e non cambiano la semantica dei campi legacy
+`variable_count` e `constraint_count`. L'export contiene il modello nativo
+compatto; la mappa di ricostruzione e l'offset restano nel risultato per l'audit.
+
+L'equivalenza riguarda esclusivamente il residuo con lo stesso insieme di
+fissaggi, non l'ottimo originale. Un futuro compilatore QPU può riusare
+modello compatto e mappa; questa trasformazione non introduce QUBO,
+discretizzazioni, penalità né embedding.
+
 ## 15. Post-check della soluzione finale
 
 Ogni soluzione restituita dal backend classico deve essere verificata indipendentemente attraverso l'adapter di dominio.

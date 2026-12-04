@@ -64,8 +64,10 @@ def test_missing_pyscipopt_binding_returns_explicit_unavailable(monkeypatch) -> 
     monkeypatch.setattr("qreduce.solving.residual.scip_backend._import_module", raise_missing_binding)
 
     class GenericResidualProblem:
-        def build_classical_model(self):  # pragma: no cover - import must fail first.
-            raise AssertionError("model construction must not happen without PySCIPOpt")
+        def build_classical_model(self):
+            return ClassicalOptimizationModel(
+                variables=(ClassicalVariable("x", ClassicalVariableType.CONTINUOUS, 0, 1),),
+            )
 
     result = ScipClassicalBackend().solve(GenericResidualProblem(), make_request())
 

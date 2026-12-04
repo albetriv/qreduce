@@ -11,17 +11,18 @@ var QReduceCommon = (function () {
 
   let toastTimer = null;
 
-  // Only backends accepted by each experiment's CLI belong in this catalog.
+  // Backends exposed by each configurator (CLI support may be broader).
+  const sharpeUiSolver = "dwave_simulated_annealing";
   const misBackendCatalog = [
     { label: "D-Wave", options: [
       { value: "dwave_simulated_annealing", label: "Simulated annealing locale", families: ["portfolio_mv", "portfolio_sr", "facility_location"] }
     ] },
     { label: "IBM", options: [
-      { value: "ibm_local_simulator", label: "Simulatore locale Aer", families: ["portfolio_mv", "portfolio_sr", "facility_location"] },
+      { value: "ibm_local_simulator", label: "Simulatore locale Aer", families: ["portfolio_mv", "facility_location"] },
       { value: "ibm_cloud_qpu", label: "QPU IBM Runtime", families: ["portfolio_mv"] }
     ] },
     { label: "Pasqal", options: [
-      { value: "pasqal_local", label: "Emulatore locale", families: ["portfolio_mv", "portfolio_sr"] },
+      { value: "pasqal_local", label: "Emulatore locale", families: ["portfolio_mv"] },
       { value: "pasqal_cloud_emulator", label: "Emulatore cloud", families: ["portfolio_mv"] }
     ] },
     { label: "AWS", options: [
@@ -33,6 +34,14 @@ var QReduceCommon = (function () {
     document.querySelectorAll("select[data-mis-family]").forEach(function (select) {
       const family = select.getAttribute("data-mis-family");
       select.replaceChildren();
+      if (family === "portfolio_sr") {
+        const option = document.createElement("option");
+        option.value = sharpeUiSolver;
+        option.textContent = "D-Wave";
+        option.defaultSelected = true;
+        select.appendChild(option);
+        return;
+      }
       const placeholder = document.createElement("option");
       placeholder.value = "";
       placeholder.textContent = "Seleziona un backend MIS";
@@ -64,7 +73,9 @@ var QReduceCommon = (function () {
       });
     });
     if (!backendValid && reportError) {
-      reportError("misSolver", "Seleziona un backend MIS per attivare la riduzione.");
+      reportError("misSolver", solver.dataset.misFamily === "portfolio_sr"
+        ? "Portfolio SR supporta solo D-Wave in questo configuratore."
+        : "Seleziona un backend MIS per attivare la riduzione.");
     }
     return backendValid;
   }
@@ -820,7 +831,9 @@ var QReduceCommon = (function () {
     var form = $("configForm");
     var host = document.querySelector("aside.summary");
     if (!form || !host || $("favoritesPanel")) return;
-    var key = "qreduce.uix.favorites.v1." + family;
+    // The D-Wave-only configurator starts with a separate local archive.
+    var key = family === "portfolio_sr" ? "qreduce.uix.favorites.v2.portfolio_sr"
+      : "qreduce.uix.favorites.v1." + family;
     var storage = null;
     var blocked = false;
     var entries = [];
@@ -919,6 +932,10 @@ var QReduceCommon = (function () {
         if (names.has(normalized(item.name))) throw new Error("Nomi duplicati nell'archivio.");
         names.add(normalized(item.name));
         var savedFields = Object.assign(Object.create(null), item.fields);
+        if (family === "portfolio_sr" && savedFields.misSolver === "" && Number(savedFields.maxRounds) === 0) {
+          // Legacy baseline favorites had no MIS choice, and still emit no MIS flags.
+          savedFields.misSolver = sharpeUiSolver;
+        }
         if (family === "portfolio_mv") {
           delete savedFields.braketRoleArn;
           delete savedFields.braketBucket;
@@ -939,6 +956,9 @@ var QReduceCommon = (function () {
             throw new Error("Campo mancante: " + field.id);
           }
           var saved = savedFields[field.id];
+          if (family === "portfolio_sr" && field.id === "misSolver" && saved !== sharpeUiSolver) {
+            throw new Error("Backend MIS incompatibile con Portfolio SR (solo D-Wave): " + saved);
+          }
           if (typeof saved !== (field.type === "checkbox" ? "boolean" : "string") ||
               (field.tagName === "SELECT" && !Array.from(field.options).some(function (o) { return o.value === saved; })) ||
               (field.readOnly && saved !== field.value)) {

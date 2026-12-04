@@ -27,8 +27,17 @@ from qreduce.config import (
     validate_chain_strength,
     validate_timeout_value,
 )
-from qreduce.experiments.ibm_options import validate_ibm_options
+from qreduce.experiments.ibm_options import (
+    IBM_QPU_DEFAULT_SHOTS,
+    IBM_QPU_DEFAULT_WAIT_SECONDS,
+    validate_ibm_options,
+)
 from qreduce.experiments.mis_options import validate_mis_selection
+from qreduce.experiments.portfolio_mv.inputs import validate_ibm_qaoa_options
+from qreduce.experiments.portfolio_sr.braket import (
+    SharpeBraketOptions,
+    run_sharpe_braket,
+)
 from qreduce.experiments.portfolio_sr.inputs import (
     DEFAULT_OUTPUT_ROOT,
     DEFAULT_SP500_CSV,
@@ -50,8 +59,8 @@ from qreduce.models import (
     ResolvedRunConfig,
     RunIdentity,
 )
-from qreduce.solving.mwis import builtin_mis_solver_registry
 from qreduce.solving.residual import builtin_classical_solver_registry
+from qreduce.solving.solver_ids import BuiltinMISSolverId
 from qreduce.status import PostcheckMode
 
 logger = logging.getLogger(__name__)
@@ -64,8 +73,14 @@ def _build_mis_execution_options(
     *,
     mis_num_reads: int | None = None,
     pasqal_shots: int | None = None,
+    pasqal_emulator_service: str | None = None,
     ibm_shots: int | None = None,
     ibm_seed: int | None = None,
+    ibm_qaoa_reps: int | None = None,
+    ibm_qaoa_maxiter: int | None = None,
+    ibm_device: str | None = None,
+    ibm_wait_timeout_seconds: float | None = None,
+    braket: SharpeBraketOptions | None = None,
     mis_num_sweeps: int | None = None,
     mis_embedding_profile: str | None = None,
     mis_chain_strength: float | None = None,
@@ -79,10 +94,36 @@ def _build_mis_execution_options(
     Embedding profile goes in compilation_parameters.
     """
     validate_mis_selection(rounds, mis_solver_id)
+    if braket is not None and (rounds == 0 or mis_solver_id != BuiltinMISSolverId.AWS_BRAKET_HYBRID):
+        raise ValueError("Braket options require aws_braket_hybrid and active reduction.")
     if rounds == 0:
+        options = {
+            "--mis-chain-strength": mis_chain_strength,
+            "--mis-embedding-profile": mis_embedding_profile,
+            "--mis-num-reads": mis_num_reads,
+            "--mis-num-sweeps": mis_num_sweeps,
+            "--pasqal-shots": pasqal_shots,
+            "--pasqal-emulator-service": pasqal_emulator_service,
+            "--ibm-shots": ibm_shots,
+            "--ibm-seed": ibm_seed,
+            "--ibm-qaoa-reps": ibm_qaoa_reps,
+            "--ibm-qaoa-maxiter": ibm_qaoa_maxiter,
+            "--ibm-device": ibm_device,
+            "--ibm-wait-timeout-seconds": ibm_wait_timeout_seconds,
+            "--mis-solver-id": mis_solver_id,
+        }
+        for flag, value in options.items():
+            if value is not None:
+                raise ValueError(f"{flag}: requires active reduction (--max-reduction-rounds > 0).")
         return None
+    if mis_solver_id == BuiltinMISSolverId.AWS_BRAKET_HYBRID:
+        if braket is None:
+            raise ValueError("aws_braket_hybrid requires explicit Braket preflight or submission options.")
+        braket.validate()
     provider_parameters: dict[str, object] = {}
     compilation_parameters: dict[str, object] = {}
+    requested_device_id = execution_time_limit_seconds = None
+    random_seed = 17
 
     # D-Wave specific parameters
     if mis_num_reads is not None:
@@ -90,7 +131,7 @@ def _build_mis_execution_options(
             raise ValueError(
                 "mis_num_reads requires mis_solver_id='dwave_simulated_annealing'"
             )
-        if not isinstance(mis_num_reads, int) or mis_num_reads <= 0:
+        if type(mis_num_reads) is not int or mis_num_reads <= 0:
             raise ValueError("mis_num_reads must be a positive integer")
         provider_parameters["num_reads"] = mis_num_reads
 
@@ -99,7 +140,7 @@ def _build_mis_execution_options(
             raise ValueError(
                 "mis_num_sweeps requires mis_solver_id='dwave_simulated_annealing'"
             )
-        if not isinstance(mis_num_sweeps, int) or mis_num_sweeps <= 0:
+        if type(mis_num_sweeps) is not int or mis_num_sweeps <= 0:
             raise ValueError("mis_num_sweeps must be a positive integer")
         provider_parameters["num_sweeps"] = mis_num_sweeps
 
@@ -108,7 +149,7 @@ def _build_mis_execution_options(
             mis_chain_strength, embedding_profile=mis_embedding_profile, solver_id=mis_solver_id,
         )
         if error:
-            raise ValueError(error)
+            raise ValueError(f"--mis-chain-strength: {error}")
 
     if mis_embedding_profile is not None and mis_embedding_profile != "none":
         if mis_solver_id != "dwave_simulated_annealing":
@@ -126,22 +167,50 @@ def _build_mis_execution_options(
         if mis_chain_strength is not None:
             compilation_parameters["chain_strength"] = mis_chain_strength
 
-    if pasqal_shots is not None and mis_solver_id != "pasqal_local":
-        raise ValueError("pasqal_shots requires mis_solver_id='pasqal_local'.")
-    if mis_solver_id == "pasqal_local":
+    pasqal_solvers = (BuiltinMISSolverId.PASQAL_LOCAL, BuiltinMISSolverId.PASQAL_CLOUD_EMULATOR)
+    if pasqal_shots is not None and mis_solver_id not in pasqal_solvers:
+        raise ValueError("pasqal_shots requires pasqal_local or pasqal_cloud_emulator.")
+    if mis_solver_id in pasqal_solvers:
         shots = 100 if pasqal_shots is None else pasqal_shots
         if isinstance(shots, bool) or not isinstance(shots, int) or shots < 1:
             raise ValueError("pasqal_shots must be a positive integer.")
         provider_parameters["shots"] = shots
+        random_seed = None
+    if mis_solver_id == BuiltinMISSolverId.PASQAL_CLOUD_EMULATOR:
+        if pasqal_emulator_service != "emu_free":
+            raise ValueError("pasqal_cloud_emulator requires explicit pasqal_emulator_service='emu_free'.")
+        compilation_parameters["_emulator_service"] = pasqal_emulator_service
+    elif pasqal_emulator_service is not None:
+        raise ValueError("pasqal_emulator_service requires pasqal_cloud_emulator.")
 
-    validate_ibm_options(mis_solver_id, ibm_shots, ibm_seed)
-    if mis_solver_id == "ibm_local_simulator":
-        shots = 100 if ibm_shots is None else ibm_shots
-        provider_parameters["shots"] = shots
+    validate_ibm_options(mis_solver_id, ibm_shots, ibm_seed,
+                         device=ibm_device, wait_timeout_seconds=ibm_wait_timeout_seconds)
+    validate_ibm_qaoa_options(mis_solver_id, ibm_qaoa_reps, ibm_qaoa_maxiter)
+    if mis_solver_id in (BuiltinMISSolverId.IBM_LOCAL_SIMULATOR, BuiltinMISSolverId.IBM_CLOUD_QPU):
+        if ibm_qaoa_reps is not None:
+            provider_parameters["qaoa_reps"] = ibm_qaoa_reps
+        if ibm_qaoa_maxiter is not None:
+            provider_parameters["qaoa_maxiter"] = ibm_qaoa_maxiter
+        if mis_solver_id == BuiltinMISSolverId.IBM_CLOUD_QPU:
+            random_seed = None
+            requested_device_id = ibm_device.strip()
+            execution_time_limit_seconds = (
+                IBM_QPU_DEFAULT_WAIT_SECONDS if ibm_wait_timeout_seconds is None else ibm_wait_timeout_seconds
+            )
+            provider_parameters["shots"] = IBM_QPU_DEFAULT_SHOTS if ibm_shots is None else ibm_shots
+        else:
+            provider_parameters["shots"] = 100 if ibm_shots is None else ibm_shots
+            random_seed = 17 if ibm_seed is None else ibm_seed
+
+    if braket is not None:
+        random_seed = None
+        requested_device_id = braket.device_arn
+        provider_parameters.update(qaoa=braket.qaoa(), local_wait_seconds=braket.local_wait_seconds)
 
     return MISExecutionOptions(
-        random_seed=(None if mis_solver_id == "pasqal_local" else
-                     ibm_seed if mis_solver_id == "ibm_local_simulator" and ibm_seed is not None else 17),
+        random_seed=random_seed,
+        requested_device_id=requested_device_id,
+        execution_time_limit_seconds=execution_time_limit_seconds,
         repair_enabled=False,
         repair_max_iterations=0,
         minimum_candidate_jaccard_distance=0.0,
@@ -248,8 +317,14 @@ def run_sharpe_portfolio_experiment(
     classical_time_limit_seconds: float | None = None,
     mis_num_reads: int | None = None,
     pasqal_shots: int | None = None,
+    pasqal_emulator_service: str | None = None,
     ibm_shots: int | None = None,
     ibm_seed: int | None = None,
+    ibm_qaoa_reps: int | None = None,
+    ibm_qaoa_maxiter: int | None = None,
+    ibm_device: str | None = None,
+    ibm_wait_timeout_seconds: float | None = None,
+    braket: SharpeBraketOptions | None = None,
     mis_num_sweeps: int | None = None,
     mis_embedding_profile: str | None = None,
     mis_chain_strength: float | None = None,
@@ -264,7 +339,7 @@ def run_sharpe_portfolio_experiment(
     selection_order: str = "alphabetical",
     random_seed: int | None = None,
     command_line: str | None = None,
-) -> ExperimentRun:
+) -> ExperimentRun | dict[str, object]:
     """Run a Sharpe portfolio experiment with QReduce.
 
     Args:
@@ -289,7 +364,15 @@ def run_sharpe_portfolio_experiment(
         classical_solver_id: Classical solver ID ("scip" or "cplex").
         classical_time_limit_seconds: Per-solve time limit. None=default (60s), 0=no limit.
         mis_num_reads: D-Wave num_reads parameter.
-        pasqal_shots: Local Pasqal shot count.
+        pasqal_shots: Pasqal shot count (local or cloud).
+        pasqal_emulator_service: Explicit 'emu_free' service for Pasqal Cloud.
+        ibm_shots: Shot count for Aer or IBM QPU.
+        ibm_seed: Aer-only random seed.
+        ibm_qaoa_reps: Optional IBM QAOA depth.
+        ibm_qaoa_maxiter: IBM optimizer limit; required for QPU.
+        ibm_device: Explicit IBM QPU backend name.
+        ibm_wait_timeout_seconds: IBM QPU wait limit in seconds.
+        braket: Explicit Braket options; preflight returns a report without running a job.
         mis_num_sweeps: D-Wave num_sweeps parameter.
         mis_embedding_profile: D-Wave embedding profile.
         mis_chain_strength: Optional positive override for local embedding chain couplings.
@@ -301,7 +384,7 @@ def run_sharpe_portfolio_experiment(
         random_seed: Random seed for reproducibility.
 
     Returns:
-        ExperimentRun with result and artifact directory.
+        ExperimentRun with result and artifact directory, or a read-only Braket preflight report.
 
     Raises:
         ValueError: If risk_free_rate != 0.0, or if D-Wave parameters
@@ -345,17 +428,21 @@ def run_sharpe_portfolio_experiment(
             has_cardinality=inputs.problem.has_selection_binaries,
             min_selected_assets=inputs.problem.min_selected_assets,
         )
-    _validate_reduction_cardinality(reduction_policy, inputs.problem.min_selected_assets)
-    if mis_chain_strength is not None and reduction_policy.max_reduction_rounds <= 0:
-        raise ValueError("mis_chain_strength requires active reduction.")
+    _validate_reduction_policy(reduction_policy, inputs.problem.min_selected_assets, mis_solver_id)
 
     # Build execution options
     mis_execution = _build_mis_execution_options(
         rounds=reduction_policy.max_reduction_rounds,
         mis_num_reads=mis_num_reads,
         pasqal_shots=pasqal_shots,
+        pasqal_emulator_service=pasqal_emulator_service,
         ibm_shots=ibm_shots,
         ibm_seed=ibm_seed,
+        ibm_qaoa_reps=ibm_qaoa_reps,
+        ibm_qaoa_maxiter=ibm_qaoa_maxiter,
+        ibm_device=ibm_device,
+        ibm_wait_timeout_seconds=ibm_wait_timeout_seconds,
+        braket=braket,
         mis_num_sweeps=mis_num_sweeps,
         mis_embedding_profile=mis_embedding_profile,
         mis_chain_strength=mis_chain_strength,
@@ -408,13 +495,20 @@ def run_sharpe_portfolio_experiment(
         reduction_policy.max_reduction_rounds,
     )
 
-    # Run experiment via shared runner
+    return _run_sharpe(inputs, config, braket, output_root, metadata, command_line)
+
+
+def _run_sharpe(inputs, config, braket, output_root, metadata, command_line=None):
+    if braket is not None:
+        return run_sharpe_braket(
+            EXPERIMENT_ID, inputs, config, braket,
+            output_root=output_root, metadata=metadata, command_line=command_line,
+        )
     return run_experiment(
         EXPERIMENT_ID,
         inputs.problem,
         inputs.adapter,
         config,
-        mis_solver_registry=builtin_mis_solver_registry() if mis_execution is not None else None,
         classical_solver_registry=builtin_classical_solver_registry(),
         output_root=output_root,
         experiment_metadata=metadata,
@@ -427,6 +521,14 @@ def _validate_reduction_cardinality(policy: ReductionPolicy, minimum: int | None
         raise ValueError("candidate_domain_max_items must be at least min_selected_assets.")
 
 
+def _validate_reduction_policy(policy: ReductionPolicy, minimum: int | None, solver_id: str | None) -> None:
+    _validate_reduction_cardinality(policy, minimum)
+    if (policy.max_reduction_rounds > 0 and solver_id == BuiltinMISSolverId.PASQAL_LOCAL
+            and policy.max_end_to_end_runtime_seconds != 0):
+        raise ValueError("pasqal_local requires max_end_to_end_runtime_seconds=0; "
+                         "the local emulator cannot enforce a deadline.")
+
+
 def run_sharpe_portfolio_from_inputs(
     run_id: str,
     inputs: SharpePortfolioInputs,
@@ -437,19 +539,26 @@ def run_sharpe_portfolio_from_inputs(
     classical_time_limit_seconds: float | None = None,
     mis_num_reads: int | None = None,
     pasqal_shots: int | None = None,
+    pasqal_emulator_service: str | None = None,
     ibm_shots: int | None = None,
     ibm_seed: int | None = None,
+    ibm_qaoa_reps: int | None = None,
+    ibm_qaoa_maxiter: int | None = None,
+    ibm_device: str | None = None,
+    ibm_wait_timeout_seconds: float | None = None,
+    braket: SharpeBraketOptions | None = None,
     mis_num_sweeps: int | None = None,
     mis_embedding_profile: str | None = None,
     mis_chain_strength: float | None = None,
     model_export_enabled: bool = False,
     model_export_path: str | None = None,
     output_root: str | Path = DEFAULT_OUTPUT_ROOT,
-) -> ExperimentRun:
+) -> ExperimentRun | dict[str, object]:
     """Run experiment from pre-built inputs.
 
     This is useful for benchmark comparisons where you want to reuse
-    the same inputs across multiple configurations.
+    the same inputs across multiple configurations. Backend options and Braket
+    preflight behavior are the same as in run_sharpe_portfolio_experiment.
 
     Args:
         run_id: Unique identifier for this run.
@@ -459,7 +568,7 @@ def run_sharpe_portfolio_from_inputs(
         classical_solver_id: Classical solver ID.
         classical_time_limit_seconds: Per-solve time limit. None=default, 0=no limit.
         mis_num_reads: D-Wave num_reads parameter.
-        pasqal_shots: Local Pasqal shot count.
+        pasqal_shots: Pasqal shot count (local or cloud).
         mis_num_sweeps: D-Wave num_sweeps parameter.
         mis_embedding_profile: D-Wave embedding profile.
         mis_chain_strength: Optional positive override for local embedding chain couplings.
@@ -468,7 +577,7 @@ def run_sharpe_portfolio_from_inputs(
         output_root: Root directory for artifacts.
 
     Returns:
-        ExperimentRun with result and artifact directory.
+        ExperimentRun with result and artifact directory, or a read-only Braket preflight report.
     """
     # Use default reduction policy if not provided
     if reduction_policy is None:
@@ -477,17 +586,21 @@ def run_sharpe_portfolio_from_inputs(
             has_cardinality=inputs.problem.has_selection_binaries,
             min_selected_assets=inputs.problem.min_selected_assets,
         )
-    _validate_reduction_cardinality(reduction_policy, inputs.problem.min_selected_assets)
-    if mis_chain_strength is not None and reduction_policy.max_reduction_rounds <= 0:
-        raise ValueError("mis_chain_strength requires active reduction.")
+    _validate_reduction_policy(reduction_policy, inputs.problem.min_selected_assets, mis_solver_id)
 
     # Build execution options
     mis_execution = _build_mis_execution_options(
         rounds=reduction_policy.max_reduction_rounds,
         mis_num_reads=mis_num_reads,
         pasqal_shots=pasqal_shots,
+        pasqal_emulator_service=pasqal_emulator_service,
         ibm_shots=ibm_shots,
         ibm_seed=ibm_seed,
+        ibm_qaoa_reps=ibm_qaoa_reps,
+        ibm_qaoa_maxiter=ibm_qaoa_maxiter,
+        ibm_device=ibm_device,
+        ibm_wait_timeout_seconds=ibm_wait_timeout_seconds,
+        braket=braket,
         mis_num_sweeps=mis_num_sweeps,
         mis_embedding_profile=mis_embedding_profile,
         mis_chain_strength=mis_chain_strength,
@@ -519,13 +632,4 @@ def run_sharpe_portfolio_from_inputs(
         "graph_policy": inputs.graph_policy.to_dict(),
     }
 
-    return run_experiment(
-        EXPERIMENT_ID,
-        inputs.problem,
-        inputs.adapter,
-        config,
-        mis_solver_registry=builtin_mis_solver_registry() if mis_execution is not None else None,
-        classical_solver_registry=builtin_classical_solver_registry(),
-        output_root=output_root,
-        experiment_metadata=metadata,
-    )
+    return _run_sharpe(inputs, config, braket, output_root, metadata)

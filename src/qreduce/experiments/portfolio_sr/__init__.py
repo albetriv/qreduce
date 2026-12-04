@@ -22,11 +22,15 @@ See README.md for methodological comparison with Mattesi et al. (2024).
 """
 
 from qreduce.experiments.portfolio_sr.adapter import SharpePortfolioAdapter
+from qreduce.experiments.portfolio_sr.braket import SharpeBraketOptions
 from qreduce.experiments.portfolio_sr.datasets import (
     SP500Dataset,
     load_sp500_prices,
 )
-from qreduce.experiments.portfolio_sr.execution import run_sharpe_portfolio_experiment
+from qreduce.experiments.portfolio_sr.execution import (
+    run_sharpe_portfolio_experiment,
+    run_sharpe_portfolio_from_inputs,
+)
 from qreduce.experiments.portfolio_sr.inputs import (
     SharpePortfolioInputs,
     build_sharpe_portfolio_inputs,
@@ -44,6 +48,7 @@ __all__ = [
     "ReturnConvention",
     "SP500Dataset",
     "SectorConstraints",
+    "SharpeBraketOptions",
     "SharpeGraphPolicy",
     # Adapter
     "SharpePortfolioAdapter",
@@ -56,4 +61,5 @@ __all__ = [
     "load_sp500_prices",
     # Execution
     "run_sharpe_portfolio_experiment",
+    "run_sharpe_portfolio_from_inputs",
 ]
