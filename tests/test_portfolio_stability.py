@@ -33,7 +33,8 @@ def _arrange(monkeypatch, tmp_path, name, *, wrong_factor=False, wrong_problem=F
         metadata[case.graph_key] = {case.threshold_key: threshold, "edge_mode": "different" if wrong_factor and run_id == first else "fixed"}
         return ExperimentRunArtifacts(
             run_directory=path,
-            manifest={"run_id": run_id, "experiment_id": case.experiment, "run_status": "success"},
+            manifest={"run_id": run_id, "experiment_id": case.experiment, "run_status": "success",
+                      "is_classical_only": baseline},
             config={"run_identity": {"run_id": run_id}, "reduction": {"max_reduction_rounds": 0 if baseline else 1}},
             experiment_metadata=metadata,
             problem={"instance": [1, 3] if wrong_problem and run_id == first else [1, 2]},
@@ -43,7 +44,6 @@ def _arrange(monkeypatch, tmp_path, name, *, wrong_factor=False, wrong_problem=F
                                          "is_optimal": certified, "gap": 0 if certified else 0.02},
                     "residual_problem_optimality_claim": "certified_optimal" if certified else "unavailable",
                     "postcheck_result": {"postcheck_feasible": run_id != first, "objective_recomputed": 1.0}},
-            canonical_mwis_problem=None,
         )
 
     monkeypatch.setattr("qreduce.experiments.portfolio_stability.load_experiment_run", load)

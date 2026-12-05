@@ -4,8 +4,8 @@ from dataclasses import replace
 
 import pytest
 
-from qreduce.config import validate_resolved_run_config
 from qreduce.domains.contracts import FixingManifest
+from qreduce.experiments.configuration import validate_experiment_config
 from qreduce.experiments.portfolio_sr.__main__ import (
     _build_parser,
     _build_reduction_policy,
@@ -72,7 +72,7 @@ def test_baseline_inactive_candidate_cap_does_not_conflict_with_minimum():
         "alignment", reduction_policy=policy, mis_solver_id=None,
         mis_execution=None, classical_solve=_build_classical_solve_options(),
     )
-    assert validate_resolved_run_config(config).is_valid
+    assert validate_experiment_config(config).is_valid
     assert policy.candidate_domain_max_items == 2
 
 

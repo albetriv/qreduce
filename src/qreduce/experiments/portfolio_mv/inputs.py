@@ -3,12 +3,13 @@
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from qreduce.config import (
-    resolve_mis_sampling,
+from qreduce.config import validate_chain_strength, validate_timeout_value
+from qreduce.experiments.configuration import (
     DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS,
     DEFAULT_END_TO_END_RUNTIME_SECONDS,
-    validate_chain_strength,
-    validate_timeout_value,
+    ExperimentConfig,
+    ExperimentReductionPolicy,
+    resolve_experiment_sampling,
 )
 from qreduce.experiments.ibm_options import (
     IBM_QPU_DEFAULT_SHOTS,
@@ -26,8 +27,6 @@ from qreduce.models import (
     ClassicalSolveOptions,
     LambdaEdgePolicy,
     MISExecutionOptions,
-    ReductionPolicy,
-    ResolvedRunConfig,
     RunIdentity,
 )
 from qreduce.status import PostcheckMode
@@ -64,7 +63,7 @@ __all__ = [
 ]
 
 
-def default_reduction_policy(asset_count: int = 30) -> ReductionPolicy:
+def default_reduction_policy(asset_count: int = 30) -> ExperimentReductionPolicy:
     """Create the default reduction policy for portfolio experiments.
 
     This is a lightweight factory that does not generate portfolio data.
@@ -76,7 +75,7 @@ def default_reduction_policy(asset_count: int = 30) -> ReductionPolicy:
             Must be >= 6. Default is 30.
 
     Returns:
-        ReductionPolicy with default parameters for portfolio experiments.
+        ExperimentReductionPolicy with default parameters for portfolio experiments.
 
     Raises:
         ValueError: If asset_count < 6.
@@ -89,7 +88,7 @@ def default_reduction_policy(asset_count: int = 30) -> ReductionPolicy:
     # Minimum is 3 to allow meaningful reduction
     candidate_domain_max_items = max(3, (asset_count * 3) // 5)
 
-    return ReductionPolicy(
+    return ExperimentReductionPolicy(
         max_reduction_rounds=1,
         candidate_domain_min_items=1,
         candidate_domain_max_items=candidate_domain_max_items,
@@ -135,7 +134,7 @@ class SyntheticPortfolioInputs:
     problem: PortfolioProblem
     graph_policy: PortfolioGraphPolicy
     adapter: MeanVariancePortfolioAdapter
-    config: ResolvedRunConfig
+    config: ExperimentConfig
     generation_policy: "SyntheticPortfolioGenerationPolicy | None" = None
 
 
@@ -146,7 +145,7 @@ def build_synthetic_portfolio_inputs(
     risk_aversion: float = 1.0,
     generation_policy: "SyntheticPortfolioGenerationPolicy | None" = None,
     graph_policy: PortfolioGraphPolicy | None = None,
-    reduction_policy: ReductionPolicy | None = None,
+    reduction_policy: ExperimentReductionPolicy | None = None,
     mis_solver_id: str | None = None,
     classical_solver_id: str = "scip",
     classical_time_limit_seconds: float | None = None,
@@ -260,7 +259,7 @@ def build_synthetic_portfolio_inputs(
     )
     problem = portfolio_data.to_problem()
 
-    config = ResolvedRunConfig(
+    config = ExperimentConfig(
         schema_version="1.0",
         reduction=reduction,
         lambda_edge=2.0,
@@ -420,7 +419,7 @@ def build_synthetic_portfolio_inputs(
         problem=problem,
         graph_policy=graph_policy,
         adapter=MeanVariancePortfolioAdapter(graph_policy),
-        config=resolve_mis_sampling(config),
+        config=resolve_experiment_sampling(config),
         generation_policy=generation_policy,
     )
 

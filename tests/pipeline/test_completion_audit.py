@@ -10,7 +10,7 @@ from qreduce.mwis import (
     build_mwis_qubo,
     qubo_to_ising,
 )
-from qreduce.pipeline.single_pass import (
+from qreduce.reduction.engine import (
     _build_completion_policy,
     _candidate_records,
     _select_diverse_samples_with_audit,

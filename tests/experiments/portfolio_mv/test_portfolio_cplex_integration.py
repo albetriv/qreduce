@@ -5,20 +5,22 @@ from dataclasses import replace
 
 import pytest
 
+from qreduce.experiments.configuration import (
+    ExperimentConfig,
+    ExperimentReductionPolicy,
+)
 from qreduce.experiments.portfolio_mv import (
     MeanVariancePortfolioAdapter,
     PortfolioGraphPolicy,
     PortfolioProblem,
 )
+from qreduce.experiments.workflow import run_workflow
 from qreduce.models import (
     ClassicalSolveOptions,
     LambdaEdgePolicy,
     MISExecutionOptions,
-    ReductionPolicy,
-    ResolvedRunConfig,
     RunIdentity,
 )
-from qreduce.pipeline import run_pipeline
 from qreduce.status import (
     ClassicalSolverStatus,
     PostcheckMode,
@@ -35,11 +37,11 @@ pytestmark = [
 ]
 
 
-def make_live_config() -> ResolvedRunConfig:
+def make_live_config() -> ExperimentConfig:
     """Build the deterministic configuration for this live experiment path."""
-    return ResolvedRunConfig(
+    return ExperimentConfig(
         schema_version="1.0",
-        reduction=ReductionPolicy(1, 1, 3, 1, 0.1, 3, 60.0),
+        reduction=ExperimentReductionPolicy(1, 1, 3, 1, 0.1, 3, 60.0),
         lambda_edge=2.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
@@ -66,7 +68,7 @@ def test_cplex_solves_portfolio_after_dwave_simulated_annealing_reduction(
     portfolio_problem: PortfolioProblem,
 ) -> None:
     """Run only where a CPLEX binding and usable local license are available."""
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         MeanVariancePortfolioAdapter(
             PortfolioGraphPolicy("integration-policy", "1", 0.25, edge_mode="correlation_only")
@@ -100,7 +102,7 @@ def test_cplex_exports_residual_model(portfolio_problem, tmp_path) -> None:
     config = replace(config, classical_solve=replace(
         config.classical_solve, model_export_enabled=True, model_export_path=str(path)
     ))
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         MeanVariancePortfolioAdapter(PortfolioGraphPolicy("integration-policy", "1", 0.25, edge_mode="correlation_only")),
         config,

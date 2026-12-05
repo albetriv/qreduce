@@ -12,29 +12,37 @@ from dataclasses import replace
 
 import pytest
 
+from qreduce.experiments.configuration import (
+    ExperimentConfig,
+    ExperimentReductionPolicy,
+)
 from qreduce.experiments.portfolio_mv import (
     MeanVariancePortfolioAdapter,
     PortfolioGraphPolicy,
     PortfolioProblem,
 )
+from qreduce.experiments.workflow import run_workflow
 from qreduce.models import (
     ClassicalSolveOptions,
     LambdaEdgePolicy,
     MISExecutionOptions,
-    ReductionPolicy,
-    ResolvedRunConfig,
     RunIdentity,
 )
-from qreduce.pipeline import run_pipeline
 from qreduce.solving.mwis import MISCompletionStatus, MISSolverRegistry
-from qreduce.solving.mwis.dwave_simulated_annealing_backend import DWaveSimulatedAnnealingMISBackend
-from qreduce.status import PipelineStage, TerminalReason
+from qreduce.solving.mwis.dwave_simulated_annealing_backend import (
+    DWaveSimulatedAnnealingMISBackend,
+)
 from qreduce.solving.residual import (
     ClassicalSolveRequest,
     ClassicalSolveResult,
     ClassicalSolverRegistry,
 )
-from qreduce.status import ClassicalSolverStatus, PostcheckMode
+from qreduce.status import (
+    ClassicalSolverStatus,
+    PipelineStage,
+    PostcheckMode,
+    TerminalReason,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -44,11 +52,11 @@ def make_config(
     time_limit_seconds: float = 60.0,
     max_end_to_end_runtime_seconds: float = 60.0,
     max_reduction_rounds: int = 1,
-) -> ResolvedRunConfig:
+) -> ExperimentConfig:
     """Build a deterministic configuration for timeout tests."""
-    return ResolvedRunConfig(
+    return ExperimentConfig(
         schema_version="1.0",
-        reduction=ReductionPolicy(
+        reduction=ExperimentReductionPolicy(
             max_reduction_rounds=max_reduction_rounds,
             candidate_domain_min_items=1,
             candidate_domain_max_items=3,
@@ -133,7 +141,7 @@ def test_single_pass_timeout_without_samples_preserves_cause_and_metadata(
     classical = RecordingBackend()
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("test_backend", lambda: classical)
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem, make_adapter(), make_config(),
         mis_solver_registry=registry, classical_solver_registry=classical_registry,
     )
@@ -168,7 +176,7 @@ def test_single_pass_timeout_with_samples_and_completed_empty_keep_existing_beha
     classical = RecordingBackend()
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("test_backend", lambda: classical)
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem, make_adapter(), make_config(),
         mis_solver_registry=registry, classical_solver_registry=classical_registry,
     )
@@ -189,7 +197,7 @@ def test_single_pass_timeout_clamped_to_remaining_time_limit(portfolio_problem: 
     # Timeout is 60s, but time_limit is only 5s
     config = make_config(time_limit_seconds=60.0, max_end_to_end_runtime_seconds=5.0)
 
-    run_pipeline(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
+    run_workflow(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
 
     # The backend must have been called
     assert len(backend.requests) >= 1, "Backend should have been invoked"
@@ -211,7 +219,7 @@ def test_single_pass_unlimited_timeout_uses_remaining_time_limit(portfolio_probl
     # Timeout is unlimited (0), time_limit is 30s
     config = make_config(time_limit_seconds=0.0, max_end_to_end_runtime_seconds=30.0)
 
-    run_pipeline(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
+    run_workflow(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
 
     assert len(backend.requests) >= 1, "Backend should have been invoked"
     request = backend.requests[0]
@@ -234,7 +242,7 @@ def test_single_pass_unlimited_time_limit_completes_without_limit(portfolio_prob
     # Both unlimited
     config = make_config(time_limit_seconds=0.0, max_end_to_end_runtime_seconds=0.0)
 
-    run_pipeline(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
+    run_workflow(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
 
     assert len(backend.requests) >= 1, "Backend should have been invoked"
     request = backend.requests[0]
@@ -254,7 +262,7 @@ def test_single_pass_finite_timeout_with_unlimited_time_limit(portfolio_problem:
     # Timeout is 10s, time_limit is unlimited
     config = make_config(time_limit_seconds=10.0, max_end_to_end_runtime_seconds=0.0)
 
-    run_pipeline(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
+    run_workflow(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
 
     assert len(backend.requests) >= 1, "Backend should have been invoked"
     request = backend.requests[0]
@@ -284,7 +292,7 @@ def test_multi_round_time_limit_shared_between_rounds_deterministic(portfolio_pr
         max_reduction_rounds=3,
     )
 
-    run_pipeline(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
+    run_workflow(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
 
     # Must have been invoked at least once
     assert len(backend.requests) >= 1, "Backend should have been invoked"
@@ -318,7 +326,7 @@ def test_multi_round_with_unlimited_time_limit(portfolio_problem: PortfolioProbl
         max_reduction_rounds=2,
     )
 
-    run_pipeline(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
+    run_workflow(portfolio_problem, make_adapter(), config, classical_solver_registry=registry)
 
     assert len(backend.requests) >= 1, "Backend should have been invoked"
     # All requests should be unlimited
@@ -347,7 +355,7 @@ def test_pipeline_completes_successfully_with_unlimited_time_limit_scip(portfoli
     # Override to use real SCIP
     config = replace(base_config, classical_solve=replace(base_config.classical_solve, classical_solver_id="scip"))
 
-    result = run_pipeline(portfolio_problem, make_adapter(), config)
+    result = run_workflow(portfolio_problem, make_adapter(), config)
 
     # Should complete successfully (not fail due to timeout issues)
     assert result.run_result.run_status == RunStatus.SUCCESS, \

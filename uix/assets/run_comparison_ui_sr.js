@@ -328,6 +328,7 @@
       // SR uses importRunSharpe and adaptSharpePortfolio
       const imported = await core.importRunSharpe(catalog.get(id));
       if (version !== versions[index]) return;
+      if (imported.errors.length) throw new Error(imported.errors.join('; '));
       const run = core.adaptSharpePortfolio(imported);
       if (run.id !== id) throw new Error('Il run-id non coincide con il catalogo.');
       runs[index] = run;

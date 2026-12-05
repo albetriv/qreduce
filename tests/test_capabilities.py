@@ -3,12 +3,14 @@
 from dataclasses import replace
 
 from qreduce.capabilities import RuntimeCapabilities, validate_backend_compatibility
+from qreduce.experiments.configuration import (
+    ExperimentConfig,
+    ExperimentReductionPolicy,
+)
 from qreduce.models import (
     ClassicalSolveOptions,
     LambdaEdgePolicy,
     MISExecutionOptions,
-    ReductionPolicy,
-    ResolvedRunConfig,
     RunIdentity,
 )
 from qreduce.status import (
@@ -20,11 +22,11 @@ from qreduce.status import (
 )
 
 
-def make_config(**changes: object) -> ResolvedRunConfig:
+def make_config(**changes: object) -> ExperimentConfig:
     """Build a complete valid resolved configuration for capability tests."""
-    config = ResolvedRunConfig(
+    config = ExperimentConfig(
         schema_version="1.0",
-        reduction=ReductionPolicy(1, 1, 5, 2, 0.1, 3, 60.0),
+        reduction=ExperimentReductionPolicy(1, 1, 5, 2, 0.1, 3, 60.0),
         lambda_edge=2.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,

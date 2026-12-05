@@ -8,6 +8,25 @@ const folderSR = name => { const dir = path.join(__dirname, '../outputs/portfoli
 const load = async name => adaptPortfolio(await importRun(folder(name)));
 const loadSR = async name => adaptSharpePortfolio(await importRunSharpe(folderSR(name)));
 
+test('both importers accept only the active artifact schema', async () => {
+  for (const [fixture, importArtifacts, adapt] of [
+    [synthetic, importRun, adaptPortfolio],
+    [syntheticSR, importRunSharpe, adaptSharpePortfolio]
+  ]) {
+    assert.deepEqual((await importArtifacts(fixture(true))).errors, []);
+    for (const version of ['1.0', '99', undefined, 1.1]) {
+      const files = fixture(true);
+      change(files, 'run_manifest.json', m => m.artifact_schema_version = version);
+      files['run_result.json'] = 'not JSON';
+      const imported = await importArtifacts(files);
+      assert.equal(imported.errors.length, 1);
+      assert.match(imported.errors[0], /Unsupported artifact schema version: .*expected 1\.1/);
+      assert.deepEqual(imported.data, {});
+      assert.equal(adapt(imported).solution, null);
+    }
+  }
+});
+
 test('contradictory classical evidence and selection block comparison', async () => {
   for (const mutate of [
     f => change(f, 'run_manifest.json', m => m.has_reduction = true),

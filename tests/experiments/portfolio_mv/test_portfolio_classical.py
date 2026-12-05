@@ -3,13 +3,13 @@
 import pytest
 
 from qreduce.experiments import load_experiment_run
+from qreduce.experiments.configuration import ExperimentReductionPolicy
 from qreduce.experiments.portfolio_mv.execution import run_portfolio_experiment
-from qreduce.models import ReductionPolicy
 
 
-def _classical_policy(asset_count: int) -> ReductionPolicy:
+def _classical_policy(asset_count: int) -> ExperimentReductionPolicy:
     """Create a classical-only reduction policy."""
-    return ReductionPolicy(
+    return ExperimentReductionPolicy(
         max_reduction_rounds=0,
         candidate_domain_min_items=1,
         candidate_domain_max_items=asset_count,
@@ -20,9 +20,9 @@ def _classical_policy(asset_count: int) -> ReductionPolicy:
     )
 
 
-def _multi_round_policy(asset_count: int) -> ReductionPolicy:
+def _multi_round_policy(asset_count: int) -> ExperimentReductionPolicy:
     """Create a multi-round reduction policy."""
-    return ReductionPolicy(
+    return ExperimentReductionPolicy(
         max_reduction_rounds=3,
         candidate_domain_min_items=1,
         candidate_domain_max_items=asset_count,

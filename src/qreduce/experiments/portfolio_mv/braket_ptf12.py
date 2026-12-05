@@ -8,8 +8,12 @@ from math import isfinite
 from pathlib import Path
 
 from qreduce.artifacts.metadata import sha256_hex
-from qreduce.config import validate_resolved_run_config
 from qreduce.experiments.artifacts import ExperimentArtifactError, load_experiment_run
+from qreduce.experiments.configuration import (
+    ExperimentConfig,
+    ExperimentReductionPolicy,
+    validate_experiment_config,
+)
 from qreduce.experiments.portfolio_mv.adapter import MeanVariancePortfolioAdapter
 from qreduce.experiments.portfolio_mv.execution import UNIFIED_EXPERIMENT_ID
 from qreduce.experiments.portfolio_mv.identity import (
@@ -28,11 +32,9 @@ from qreduce.models import (
     LambdaEdgePolicy,
     MISExecutionOptions,
     PolicyProvenance,
-    ReductionPolicy,
-    ResolvedRunConfig,
     RunIdentity,
 )
-from qreduce.pipeline.single_pass import build_canonical_mwis_problem
+from qreduce.reduction import build_canonical_mwis_problem
 from qreduce.solving.mwis.aws_braket_backend import (
     SOLVER_ID,
     SV1_ARN,
@@ -77,7 +79,7 @@ def build_braket_ptf12_inputs(
     problem = PortfolioProblem(**reference.problem)
     graph_policy = PortfolioGraphPolicy(**reference.experiment_metadata["portfolio_graph_policy"])
     adapter = MeanVariancePortfolioAdapter(graph_policy)
-    reduction = ReductionPolicy(**saved_config["reduction"])
+    reduction = ExperimentReductionPolicy(**saved_config["reduction"])
     lambda_edge = saved_config["lambda_edge"]
     if reduction.max_reduction_rounds != 1 or lambda_edge != 2.0:
         raise ValueError("PTF12 requires one reduction round and lambda_edge = 2.0.")
@@ -86,7 +88,7 @@ def build_braket_ptf12_inputs(
     provenance = dict(saved_config["policy_provenance"])
     if provenance.get("policy_selection_status") is not None:
         provenance["policy_selection_status"] = PolicySelectionStatus(provenance["policy_selection_status"])
-    resolved = ResolvedRunConfig(
+    resolved = ExperimentConfig(
         schema_version=saved_config["schema_version"],
         reduction=reduction,
         lambda_edge=lambda_edge,
@@ -106,10 +108,10 @@ def build_braket_ptf12_inputs(
         run_identity=RunIdentity(run_id),
         policy_provenance=PolicyProvenance(**provenance),
     )
-    validation = validate_resolved_run_config(resolved)
+    validation = validate_experiment_config(resolved)
     if not validation.is_valid:
         raise ValueError("; ".join(issue.message for issue in validation.issues))
-    canonical = build_canonical_mwis_problem(problem, adapter, resolved)
+    canonical = build_canonical_mwis_problem(problem, adapter, resolved.for_round(0))
     if (
         len(canonical.graph.node_ids) != 12
         or len(canonical.graph.edges) != 2

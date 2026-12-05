@@ -53,7 +53,7 @@ loggers:
     handlers: [console, file]
     propagate: false
 
-  qreduce.pipeline:
+  qreduce.reduction:
     level: DEBUG
 
   qreduce.solving:

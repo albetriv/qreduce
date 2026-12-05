@@ -17,6 +17,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from qreduce.experiments.configuration import ExperimentReductionPolicy
 from qreduce.experiments.portfolio_mv.inputs import (
     DEFAULT_PORTFOLIO_OUTPUT_ROOT,
     build_synthetic_portfolio_inputs,
@@ -24,7 +25,6 @@ from qreduce.experiments.portfolio_mv.inputs import (
 )
 from qreduce.experiments.portfolio_mv.models import PortfolioGraphPolicy
 from qreduce.experiments.runner import ExperimentRun, run_experiment
-from qreduce.models import ReductionPolicy
 
 if TYPE_CHECKING:
     from qreduce.experiments.portfolio_mv.models import (
@@ -43,7 +43,7 @@ def run_portfolio_experiment(
     risk_aversion: float = 1.0,
     generation_policy: "SyntheticPortfolioGenerationPolicy | None" = None,
     graph_policy: PortfolioGraphPolicy | None = None,
-    reduction_policy: ReductionPolicy | None = None,
+    reduction_policy: ExperimentReductionPolicy | None = None,
     mis_solver_id: str | None = None,
     classical_solver_id: str = "scip",
     classical_time_limit_seconds: float | None = None,

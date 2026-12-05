@@ -234,7 +234,7 @@ Il file contiene prezzi, non rendimenti. Il preprocessing:
 La tendina MIS del configuratore Portfolio SR espone solo D-Wave. La CLI e le
 API Python accettano tutti i backend registrati, incluse le integrazioni remote.
 Per opzioni dei provider, journal persistenti e preflight/conferma Braket, vedere
-la [guida Portfolio SR](../../../../docs/experiments/portfolio-sr.md#solver-mis-configuratore-cli-e-api).
+la [guida Portfolio SR](../../../../docs/experiments/portfolio-sr.md#solver-mis-cli-e-api).
 
 Con riduzione attiva occorre scegliere `--mis-solver-id`; con zero round si
 omettono tutte le opzioni MIS. La pipeline elabora tutte le bitstring distinte ricevute.
@@ -273,6 +273,20 @@ poetry run python -m qreduce.experiments.portfolio_sr --run-id sector001 \
     --sector-max "Technology=0.30,Health Care=0.20"
 ```
 
+#### Braket preflight
+
+```bash
+poetry run python -m qreduce.experiments.portfolio_sr --run-id sr-braket \
+  --asset-count 8 --mis-solver-id aws_braket_hybrid --braket-action preflight \
+  --device-arn arn:aws:braket:::device/quantum-simulator/amazon/sv1 --region us-east-1 \
+  --remote-runtime-seconds 600 --local-wait-seconds 120 \
+  --reps 1 --max-evaluations 4 --evaluation-shots 8 --final-shots 32
+```
+
+Il configuratore Portfolio SR offre soltanto D-Wave; un preferito importato
+con un altro backend non viene caricato né convertito. Il suo archivio locale
+è separato da quello precedente.
+
 ### Programmatico
 
 ```python
@@ -305,7 +319,7 @@ inputs = build_sharpe_portfolio_inputs(
 src/qreduce/experiments/portfolio_sr/
 ├── __init__.py          # Export pubblici
 ├── __main__.py          # CLI
-├── adapter.py           # ReducibleProblemAdapter implementation
+├── adapter.py           # Contratti di riduzione e workflow sperimentale
 ├── analysis.py          # Caricamento e analisi artifact
 ├── benchmark.py         # Confronti baseline
 ├── datasets.py          # Loader CSV S&P500
@@ -348,6 +362,16 @@ Ogni confronto usa gli stessi dati, vincoli e solver finale.
 - Configuratore HTML: [`uix/experiment_portfolio_sr.html`](../../../../uix/experiment_portfolio_sr.html)
 
 ## Artifact verificabili
+
+Portfolio SR possiede formulazione, adapter, policy di grafo e post-check.
+L'orchestratore condiviso esegue la baseline senza MWIS. Nei run ridotti
+applica il manifest proposto da QReduce, usa il solver classico configurato e
+verifica la soluzione ricostruita. Il recovery, se abilitato, amplia il dominio
+nel round corrente senza inviare un nuovo job MWIS.
+
+Il manifest degli artifact usa lo schema `1.1`. Gli output storici non
+vengono riscritti: rigenerare quelli in formato dismesso prima di caricarli
+con gli strumenti attuali.
 
 I test verticali in `tests/experiments/portfolio_sr/test_vertical_artifacts.py`
 eseguono pubblicazione, caricamento e analisi su disco con SCIP: baseline,

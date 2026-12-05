@@ -4,40 +4,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
-from qreduce.status import (
-    AdoptionStatus,
-    ClassicalSolverStatus,
-    PipelineStage,
-    PolicySelectionStatus,
-    PostcheckMode,
-    PostcheckStatus,
-    RunStatus,
-    TerminalReason,
-)
+from qreduce.status import PolicySelectionStatus, PostcheckMode
 
 
 @dataclass(frozen=True, slots=True)
 class ReductionPolicy:
-    """Resolved controls for the reduction portion of a run.
+    """Select the source candidates and bound the proposed domain."""
 
-    Attributes:
-        max_end_to_end_runtime_seconds: Maximum wall-clock time for the entire
-            pipeline run, shared across all rounds and recovery attempts.
-            A value of 0 means no time limit is enforced. The time limit does not
-            reset between rounds or recovery attempts. Default is 60 seconds
-            when not explicitly configured.
-    """
-
-    max_reduction_rounds: int
     candidate_domain_min_items: int
     candidate_domain_max_items: int
     num_source_mis_candidates: int
-    min_reduction_ratio: float
-    target_binary_variables: int
-    max_end_to_end_runtime_seconds: float
-    recovery_policy_on_domain_too_small: str = "fail"
-    recovery_policy_on_infeasible: str = "fail"
-    max_recovery_attempts: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,8 +110,8 @@ class PolicyProvenance:
 
 
 @dataclass(frozen=True, slots=True)
-class ResolvedRunConfig:
-    """Complete immutable request, resolved before a QReduce run begins."""
+class ReductionConfig:
+    """Immutable request for one round of MWIS reduction."""
 
     schema_version: str
     reduction: ReductionPolicy
@@ -144,9 +120,11 @@ class ResolvedRunConfig:
     allow_noncertifying_penalty: bool
     mis_solver_id: str | None
     mis_execution: MISExecutionOptions | None
-    classical_solve: ClassicalSolveOptions
     run_identity: RunIdentity
     policy_provenance: PolicyProvenance = field(default_factory=PolicyProvenance)
+
+    round_index: int = 0
+    max_reduction_runtime_seconds: float = 0.0
 
     def to_dict(self) -> dict[str, object]:
         """Return a deterministic, serialization-ready representation."""
@@ -165,70 +143,3 @@ class ResolvedRunConfig:
         from qreduce.artifacts.metadata import sha256_hex
 
         return sha256_hex(self)
-
-
-@dataclass(frozen=True, slots=True)
-class RoundResult:
-    """Serializable partial result for one reduction round."""
-
-    round_index: int
-    stage: PipelineStage
-    terminal_reason: TerminalReason | None = None
-    runtime_seconds: float | None = None
-    metadata: Mapping[str, object] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        """Freeze metadata captured at the end of a reduction round."""
-        object.__setattr__(self, "metadata", MappingProxyType(dict(self.metadata)))
-
-    def to_dict(self) -> dict[str, object]:
-        """Return primitive metadata suitable for a future round artifact."""
-        from qreduce.artifacts.metadata import to_primitive
-
-        return to_primitive(self)
-
-
-@dataclass(frozen=True, slots=True)
-class RunResult:
-    """Terminal, serializable run outcome without adapter/runtime objects."""
-
-    run_id: str
-    run_status: RunStatus
-    stage: PipelineStage
-    terminal_reason: TerminalReason | None
-    classical_solver_status: ClassicalSolverStatus
-    postcheck_status: PostcheckStatus
-    adoption_status: AdoptionStatus
-    round_results: tuple[RoundResult, ...] = ()
-    diagnostic_message: str | None = None
-    config_hash: str | None = None
-    input_hash: str | None = None
-    policy_hash: str | None = None
-
-    def __post_init__(self) -> None:
-        """Reject terminal states that would make adoption ambiguous."""
-        if self.run_status is RunStatus.SUCCESS:
-            if self.adoption_status is not AdoptionStatus.ADOPTED:
-                raise ValueError("A successful run must have an adopted solution.")
-            if self.postcheck_status is not PostcheckStatus.PASSED:
-                raise ValueError("A successful run must have a passed post-check.")
-            if (
-                self.classical_solver_status
-                is ClassicalSolverStatus.TIME_LIMIT_WITH_FEASIBLE_INCUMBENT
-            ):
-                raise ValueError(
-                    "A time-limited incumbent can only produce partial_success."
-                )
-        if self.run_status is RunStatus.FAILED and self.adoption_status is AdoptionStatus.ADOPTED:
-            raise ValueError("A failed run cannot adopt a solution.")
-        if (
-            self.postcheck_status is PostcheckStatus.FAILED
-            and self.adoption_status is AdoptionStatus.ADOPTED
-        ):
-            raise ValueError("A post-check failure cannot be adopted.")
-
-    def to_dict(self) -> dict[str, object]:
-        """Return a serialization-ready terminal result."""
-        from qreduce.artifacts.metadata import to_primitive
-
-        return to_primitive(self)

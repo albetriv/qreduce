@@ -5,12 +5,18 @@ from dataclasses import replace
 
 import pytest
 
+from qreduce.experiments import workflow_rounds
 from qreduce.experiments.artifacts import load_experiment_run
 from qreduce.experiments.portfolio_mv import __main__ as cli
 from qreduce.experiments.portfolio_mv import braket
-from qreduce.pipeline import multi_round
 from qreduce.solving.mwis.aws_braket_backend import SV1_ARN
-from qreduce.status import AdoptionStatus, RunStatus, TerminalReason
+from qreduce.status import (
+    AdoptionStatus,
+    ClassicalSolverStatus,
+    PostcheckStatus,
+    RunStatus,
+    TerminalReason,
+)
 
 
 @pytest.fixture
@@ -152,21 +158,35 @@ def test_multiple_rounds_have_separate_jobs_and_recover_never_submits(
     pytest.importorskip("braket")
     pytest.importorskip("boto3")
     submissions, calls = transport
-    original = multi_round._execute_reduction_round_with_counts
+    original = workflow_rounds._apply_proposal
 
-    def force_continuation(*args, **kwargs):
-        result = original(*args, **kwargs)
+    def force_continuation(problem, original_problem, adapter, config, proposal, *args, **kwargs):
+        result = original(problem, original_problem, adapter, config, proposal, *args, **kwargs)
         # Emulate an infeasible first residual solve with a valid fixing manifest.
-        if kwargs["_round_index"] == 0:
+        if proposal.config.round_index == 0:
             assert result.fixing_manifest is not None
-            result = replace(result, run_result=replace(
-                result.run_result, run_status=RunStatus.FAILED,
-                adoption_status=AdoptionStatus.NOT_ADOPTED,
-                terminal_reason=TerminalReason.CLASSICAL_SOLVER_INFEASIBLE,
-            ))
+            assert result.classical_result is not None
+            terminal = TerminalReason.CLASSICAL_SOLVER_INFEASIBLE
+            result = replace(
+                result,
+                run_result=replace(
+                    result.run_result, run_status=RunStatus.FAILED,
+                    classical_solver_status=ClassicalSolverStatus.INFEASIBLE,
+                    postcheck_status=PostcheckStatus.NOT_RUN,
+                    adoption_status=AdoptionStatus.NOT_ADOPTED, terminal_reason=terminal,
+                ),
+                classical_result=replace(
+                    result.classical_result,
+                    classical_solver_status=ClassicalSolverStatus.INFEASIBLE,
+                    terminal_reason=terminal, solver_claimed_feasible=False,
+                    is_optimal=False, is_time_limited=False, variable_values={},
+                    objective_value=None, best_bound=None, gap=None,
+                ),
+                postcheck_result=None,
+            )
         return result
 
-    monkeypatch.setattr(multi_round, "_execute_reduction_round_with_counts", force_continuation)
+    monkeypatch.setattr(workflow_rounds, "_apply_proposal", force_continuation)
     policy = ("--recovery-policy-on-infeasible", "retry_with_larger_domain")
     assert invoke("submit", *policy, "--confirm-budget") == 0
     assert list(submissions) == ["round-0.sqlite3", "round-1.sqlite3"]

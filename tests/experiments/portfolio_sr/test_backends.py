@@ -99,7 +99,7 @@ def test_routes_to_catalog_solver(surface, solver, options, parameters, prices, 
         observed.append(solver)
         raise ReachedBackend("observed backend selection")
 
-    monkeypatch.setattr(runner, "run_pipeline", inspect_pipeline)
+    monkeypatch.setattr(runner, "run_workflow", inspect_pipeline)
     if surface == "cli":
         monkeypatch.setattr(cli, "configure_logging", lambda *_: None)
         args = ["--run-id", "test", "--output-root", str(output), "--csv-path", str(prices),
@@ -153,7 +153,7 @@ def test_braket_preflight_and_budget_gate(surface, prices, tmp_path, monkeypatch
         raise ReachedBackend("observed backend selection")
 
     monkeypatch.setattr(aws, "BraketJobClient", Client)
-    monkeypatch.setattr(runner, "run_pipeline", inspect_pipeline)
+    monkeypatch.setattr(runner, "run_workflow", inspect_pipeline)
     options = {"device_arn": SV1_ARN, "region": "us-east-1", "remote_runtime_seconds": 200,
                "local_wait_seconds": 15, "reps": 1, "max_evaluations": 4, "evaluation_shots": 8, "final_shots": 32}
     if surface == "cli":

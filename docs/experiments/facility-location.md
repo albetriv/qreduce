@@ -107,7 +107,7 @@ nei round di riduzione; i profili sono costruiti sull'istanza originale.
 | `--capacity-difference` | Differenza relativa massima tra capacità per creare un arco, in `[0, 1]`; predefinita `0.25`. Anche la soglia di sovrapposizione deve essere soddisfatta. |
 
 **IBM Aer:** per installazione, `--ibm-shots`, `--ibm-seed` e limiti del
-simulatore locale, vedere [IBM Aer negli esperimenti](README.md#ibm-aer-negli-esperimenti).
+simulatore locale, vedere [IBM Aer e IBM Runtime](../../README.md#ibm-aer-e-ibm-runtime-su-qpu).
 
 **Stato Pasqal:** `pasqal_local` e `pasqal_cloud_emulator` implementano la compilazione pesata DMM e la verifica di fedeltà alla QUBO canonica prima del campionamento; il cloud usa solo `EMU_FREE`, senza fallback non pesato. La verifica è limitata alle istanze enumerabili e non garantisce campioni ottimi. Il percorso hardware è stato rimosso.
 
@@ -121,11 +121,17 @@ Con `--rounds 0` il solver MIS non viene usato.
 ## 5. Directory degli artifact
 
 La directory radice predefinita è `outputs/facility_location`; `--output-root`
-la sostituisce.
+la sostituisce. Il manifest usa lo schema `1.1`; i run in formato dismesso
+vanno rigenerati.
 
 ## 6. Note specifiche
 
 [Esempi locali con riduzione e baseline](README.md#prove-cli-locali).
+
+Facility Location possiede formulazione, adapter e post-check. La baseline
+risolve il modello completo senza MWIS. Nel percorso ridotto il workflow
+applica il manifest, risolve con il backend classico configurato e verifica
+domanda, capacità e fissaggi sul problema originale.
 
 Il grafo ausiliario rappresenta ridondanza euristica tra sedi, non vincoli di
 incompatibilità del problema. Le sedi indispensabili per conservare capacità
@@ -138,8 +144,9 @@ Le istanze OR-Library sono dati esterni acquisiti separatamente dall'utente;
 non è previsto il download automatico. Il manifest descrive i byte locali,
 ma non ne certifica provenienza o diritti di redistribuzione.
 
-Il recovery espande il dominio nel round corrente, senza aumentare il cap.
-Configurare più round non garantisce che vengano eseguiti: la pipeline può
+Il recovery espande il dominio nel round corrente, senza aumentare il cap né
+campionare di nuovo il MWIS. Configurare più round non garantisce che vengano
+eseguiti: il workflow può
 terminare al primo round con successo o successo parziale. Nei confronti con
 la baseline usare tempi di ambito coerente: il tempo della pipeline include
 i tentativi, mentre il caricamento è registrato separatamente; il solo tempo

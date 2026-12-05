@@ -7,6 +7,7 @@ import pytest
 from qreduce.experiments import (
     ExperimentArtifactError,
 )
+from qreduce.experiments.configuration import ExperimentReductionPolicy
 from qreduce.experiments.portfolio_mv.analysis import load_synthetic_portfolio_analysis
 from qreduce.experiments.portfolio_mv.execution import (
     UNIFIED_EXPERIMENT_ID,
@@ -17,7 +18,6 @@ from qreduce.experiments.portfolio_mv.inputs import (
     build_synthetic_portfolio_inputs,
     default_graph_policy,
 )
-from qreduce.models import ReductionPolicy
 from qreduce.status import RunStatus
 
 
@@ -175,7 +175,7 @@ def test_unified_api_with_reduction_policy(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr("qreduce.solving.residual.scip_backend._import_module", missing_scip)
 
     # Classical-only baseline
-    classical_policy = ReductionPolicy(
+    classical_policy = ExperimentReductionPolicy(
         max_reduction_rounds=0,
         candidate_domain_min_items=1,
         candidate_domain_max_items=10,
@@ -196,7 +196,7 @@ def test_unified_api_with_reduction_policy(monkeypatch, tmp_path: Path) -> None:
     assert artifacts.config["reduction"]["max_reduction_rounds"] == 0
 
     # Multi-round
-    multi_policy = ReductionPolicy(
+    multi_policy = ExperimentReductionPolicy(
         max_reduction_rounds=3,
         candidate_domain_min_items=1,
         candidate_domain_max_items=10,
@@ -265,7 +265,7 @@ class TestRiskAversionEndToEnd:
 
         monkeypatch.setattr("qreduce.solving.residual.scip_backend._import_module", missing_scip)
 
-        classical_policy = ReductionPolicy(
+        classical_policy = ExperimentReductionPolicy(
             max_reduction_rounds=0,
             candidate_domain_min_items=1,
             candidate_domain_max_items=10,
@@ -294,7 +294,7 @@ class TestRiskAversionEndToEnd:
 
         monkeypatch.setattr("qreduce.solving.residual.scip_backend._import_module", missing_scip)
 
-        multi_policy = ReductionPolicy(
+        multi_policy = ExperimentReductionPolicy(
             max_reduction_rounds=3,
             candidate_domain_min_items=1,
             candidate_domain_max_items=10,

@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from qreduce.domains import FixingEntry, FixingManifest
-from qreduce.pipeline.rounds import (
+from qreduce.reduction.rounds import (
     cumulative_fixing_manifest,
     validate_manifest_sequence,
     validate_round_manifest,

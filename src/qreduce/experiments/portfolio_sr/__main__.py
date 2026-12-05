@@ -18,6 +18,7 @@ from datetime import date
 
 from qreduce.config import validate_timeout_value
 from qreduce.experiments._cli_logging import log_run_command
+from qreduce.experiments.configuration import ExperimentReductionPolicy
 from qreduce.experiments.portfolio_sr.braket import SharpeBraketOptions
 from qreduce.experiments.portfolio_sr.execution import (
     _build_classical_solve_options,
@@ -37,7 +38,6 @@ from qreduce.logging_config import (
     configure_logging,
     get_default_config_path,
 )
-from qreduce.models import ReductionPolicy
 from qreduce.solving.solver_ids import BuiltinMISSolverId
 from qreduce.status import RunStatus
 
@@ -447,7 +447,7 @@ def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
             parser.error(error)
 
 
-def _build_reduction_policy(args: argparse.Namespace, asset_count: int) -> ReductionPolicy:
+def _build_reduction_policy(args: argparse.Namespace, asset_count: int) -> ExperimentReductionPolicy:
     """Build reduction policy from CLI arguments."""
     base = default_reduction_policy(
         asset_count,

@@ -160,7 +160,10 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 | `--classical-time-limit-seconds` | Limite in secondi per solve classico; default 60.0, zero disabilita il limite. |
 | `--ibm-shots` | Intero da `1` a `100000`; default `100` per Aer, `1024` per IBM QPU. |
 | `--ibm-seed` | Seed IBM Aer, intero tra `0` e `4294967295`; default `17`. Ammesso solo con `ibm_local_simulator`. |
+| `--ibm-qaoa-reps`, `--ibm-qaoa-maxiter` | Numero di livelli QAOA e limite delle valutazioni COBYLA; `--ibm-qaoa-maxiter` è obbligatorio per IBM QPU. |
+| `--ibm-device`, `--ibm-wait-timeout-seconds` | Dispositivo esplicito, obbligatorio per IBM QPU, e limite di attesa locale (default 60 secondi). |
 | `--pasqal-shots` | Intero positivo per Pasqal locale o cloud; default `100`. |
+| `--pasqal-emulator-service` | Servizio `emu_free`, da indicare esplicitamente con `pasqal_cloud_emulator`. |
 | `--mis-num-reads`, `--mis-num-sweeps` | Interi positivi opzionali per `dwave_simulated_annealing`; omessi usano i default del backend. |
 | `--mis-embedding-profile` | `none`, `pegasus_p16` o `zephyr_z12`; omesso non impone un profilo. I profili diversi da `none` richiedono `dwave_simulated_annealing` e riduzione attiva (`--max-reduction-rounds` maggiore di zero). |
 | `--mis-chain-strength` | Override finito e maggiore di zero, ammesso soltanto con riduzione attiva, `dwave_simulated_annealing` e profilo `pegasus_p16` o `zephyr_z12`. Omesso: Auto bilanciato (`0.375 * lambda_edge` effettiva del QUBO). |
@@ -177,11 +180,19 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 
 Per fissare la forza in una run embedded, aggiungere per esempio `--mis-chain-strength 0.75`. Per riprodurre una run storica, usare il suo `_chain_strength` registrato: le nuove run senza override usano `balanced_v1`, non la precedente politica `uniform_torque_compensation`. È un'euristica per il simulatore locale, non un default per QPU; non modifica il repair.
 
-### Solver MIS: configuratore, CLI e API
+### 4.4 AWS Braket
 
-Il configuratore **Portfolio SR** mostra solo **D-Wave**, già selezionato. Un
-preferito importato con un altro backend viene segnalato e non viene caricato né
-convertito. Il configuratore usa un nuovo archivio locale, senza migrare quello precedente.
+| Parametro | Significato, valori e default |
+|---|---|
+| `--braket-action`, `--confirm-budget` | `preflight` (default, senza invio) oppure `submit`, che richiede la conferma esplicita di spesa. |
+| `--device-arn`, `--region` | Target Braket e regione, entrambi espliciti. |
+| `--profile`, `--instance-type`, `--s3-prefix` | Profilo AWS opzionale, tipo di istanza del job (default `ml.m5.large`) e prefisso S3 (default `qreduce/braket`). |
+| `--remote-runtime-seconds`, `--local-wait-seconds` | Budget temporale positivo per il job remoto e per l'attesa locale; la scadenza locale non cancella il job. |
+| `--reps`, `--max-evaluations` | Numero di livelli QAOA e massimo di valutazioni dell'ottimizzatore. |
+| `--evaluation-shots`, `--final-shots` | Numero di shot per valutazione e per il campionamento finale. |
+
+### Solver MIS: CLI e API
+
 Con zero round il comando non contiene opzioni MIS. Il solver classico resta
 selezionabile separatamente (`scip` o `cplex`).
 
@@ -198,27 +209,22 @@ La CLI e le API `run_sharpe_portfolio_experiment` e
 | `aws_braket_hybrid` | Richiede target, regione e budget espliciti. Il preflight non invia job. |
 
 Le opzioni IBM e Pasqal usano in Python gli stessi nomi della CLI, con underscore
-al posto dei trattini. Per Braket, eseguire prima un preflight, per esempio:
-
-```bash
-poetry run python -m qreduce.experiments.portfolio_sr --run-id sr-braket \
-  --asset-count 8 --mis-solver-id aws_braket_hybrid --braket-action preflight \
-  --device-arn arn:aws:braket:::device/quantum-simulator/amazon/sv1 --region us-east-1 \
-  --remote-runtime-seconds 600 --local-wait-seconds 120 \
-  --reps 1 --max-evaluations 4 --evaluation-shots 8 --final-shots 32
-```
+al posto dei trattini. Per Braket, eseguire prima un preflight: vedere
+l'[esempio nel README tecnico](../../src/qreduce/experiments/portfolio_sr/README.md#braket-preflight).
 
 Dopo aver esaminato la stima delle risorse e i costi, usare le stesse impostazioni
 con `--braket-action submit --confirm-budget`. In Python passare
 `braket=SharpeBraketOptions(...)` e `mis_solver_id="aws_braket_hybrid"`:
-l'azione predefinita è `preflight` e restituisce il report come dizionario;
-`action="submit", confirm_budget=True` esegue la pipeline e restituisce un
-`ExperimentRun`. Ogni round verifica il target prima di inviare; i journal
+l'azione predefinita è `preflight` e restituisce il report come dizionario.
+Il preflight usa la stessa costruzione canonica MWIS della riduzione.
+`action="submit", confirm_budget=True` esegue il workflow sperimentale e
+restituisce un `ExperimentRun`. Ogni round verifica il target prima di inviare; i journal
 Braket di Sharpe sono separati da quelli di Portfolio MV (`.braket-jobs-sr/`).
 
 ## 5. Directory degli artifact
 
 La radice predefinita è `outputs/portfolio_sr`; `--output-root` la sostituisce.
+Il manifest usa lo schema `1.1`. I run in formato dismesso vanno rigenerati.
 `problem.json` e il riepilogo di analisi registrano i vincoli configurati.
 Il massimo rimane salvato come `max_positions`, anche con l'opzione canonica
 `--max-selected-assets`. Le impostazioni inattive `min_selected_assets`,
@@ -242,6 +248,12 @@ Per gli esempi CLI e Python, inclusi i minimi per ticker, consultare il
 
 [Esempi locali con riduzione e baseline](README.md#prove-cli-locali).
 
+Portfolio SR possiede la formulazione, l'adapter e il post-check. La baseline
+non chiama MWIS. Nei run ridotti il workflow applica il manifest, sceglie il
+backend residuo classico dalla configurazione e verifica la soluzione sul
+modello originale. Se abilitato, il recovery amplia nello stesso round usando
+il ranking esistente, senza nuovo campionamento MWIS.
+
 Servono almeno tre date di prezzo per la covarianza campionaria. Sono esclusi
 i ticker con rendimento medio annualizzato non superiore a `1e-12`; la
 covarianza è verificata per simmetria, diagonale positiva e semidefinitezza
@@ -264,7 +276,7 @@ binarie e violazioni dei vincoli con le tolleranze previste.
 ## 7. Riferimenti
 
 **IBM Aer:** per installazione, `--ibm-shots`, `--ibm-seed` e limiti del
-simulatore locale, vedere [IBM Aer negli esperimenti](README.md#ibm-aer-negli-esperimenti).
+simulatore locale, vedere [IBM Aer e IBM Runtime](../../README.md#ibm-aer-e-ibm-runtime-su-qpu).
 
 **Stato Pasqal:** `pasqal_local` e `pasqal_cloud_emulator` implementano la compilazione pesata DMM e la verifica di fedeltà alla QUBO canonica prima del campionamento; il cloud usa solo `EMU_FREE`, senza fallback non pesato. La verifica è limitata alle istanze enumerabili e non garantisce campioni ottimi. Il percorso hardware è stato rimosso. Questa CLI espone solo il backend locale.
 

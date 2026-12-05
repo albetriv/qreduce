@@ -6,12 +6,14 @@ from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
 
-from qreduce.config import (
+from qreduce.config import validate_timeout_value
+from qreduce.experiments._cli_logging import log_run_command
+from qreduce.experiments.configuration import (
     DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS,
     DEFAULT_END_TO_END_RUNTIME_SECONDS,
-    validate_timeout_value,
+    ExperimentConfig,
+    ExperimentReductionPolicy,
 )
-from qreduce.experiments._cli_logging import log_run_command
 from qreduce.experiments.ibm_options import validate_ibm_options
 from qreduce.experiments.mis_options import validate_mis_selection
 from qreduce.experiments.runner import run_experiment
@@ -24,8 +26,6 @@ from qreduce.models import (
     ClassicalSolveOptions,
     LambdaEdgePolicy,
     MISExecutionOptions,
-    ReductionPolicy,
-    ResolvedRunConfig,
     RunIdentity,
 )
 from qreduce.status import PostcheckMode
@@ -112,9 +112,9 @@ def run(
     resolved_time_limit = DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS if classical_time_limit is None else classical_time_limit
 
     policy = policy or FacilityLocationGraphPolicy()
-    config = ResolvedRunConfig(
+    config = ExperimentConfig(
         schema_version="1.0",
-        reduction=ReductionPolicy(
+        reduction=ExperimentReductionPolicy(
             max_reduction_rounds=rounds,
             candidate_domain_min_items=1,
             candidate_domain_max_items=cap if cap is not None else len(problem.capacities),

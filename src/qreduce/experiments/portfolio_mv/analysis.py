@@ -829,13 +829,8 @@ def _rebuild_graph(canonical_problem: Mapping[str, object]) -> ReductionGraph:
 
 
 def _retained_item_ids(result: Mapping[str, object]) -> tuple[str, ...] | None:
-    # Schema 1.1: final_retained_item_ids or cumulative_fixing_manifest at top level
-    if "final_retained_item_ids" in result:
-        return _string_tuple(result.get("final_retained_item_ids"), "run_result.final_retained_item_ids")
-    # Schema 1.0: fixing_manifest and retained_item_ids at top level
-    if result.get("fixing_manifest") is None:
-        return None
-    return _string_tuple(result.get("retained_item_ids"), "run_result.retained_item_ids")
+    retained = result.get("final_retained_item_ids")
+    return None if retained is None else _string_tuple(retained, "run_result.final_retained_item_ids")
 
 
 def _extract_bounds(problem: Mapping[str, object], key: str) -> Mapping[str, float] | None:

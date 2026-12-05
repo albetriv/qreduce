@@ -41,7 +41,7 @@ def _validate_manifest(problem, manifest, available, retained):
 
 
 class FacilityLocationAdapter:
-    """Implement ReducibleProblemAdapter for capacitated facility location.
+    """Implement reduction and residual hooks for capacitated facility location.
 
     Experimental adapter for OR-Library instances. Nodes represent facilities;
     edges encode redundancy based on demand-profile overlap and similar capacity.

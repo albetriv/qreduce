@@ -320,6 +320,7 @@
       if (!core) throw new Error('Modulo di confronto non disponibile');
       const imported = await core.importRun(catalog.get(id));
       if (version !== versions[index]) return;
+      if (imported.errors.length) throw new Error(imported.errors.join('; '));
       const run = core.adaptPortfolio(imported);
       if (run.id !== id) throw new Error('Il run-id non coincide con il catalogo.');
       runs[index] = run;

@@ -3,6 +3,7 @@
 import importlib.util
 import json
 from dataclasses import replace
+from time import perf_counter
 
 import pytest
 
@@ -11,22 +12,26 @@ from qreduce.domains import (
     LogicalVariableCounts,
     ProtectionDeclaration,
 )
+from qreduce.experiments.configuration import (
+    ExperimentConfig,
+    ExperimentReductionPolicy,
+)
 from qreduce.experiments.portfolio_mv import (
     MeanVariancePortfolioAdapter,
     PortfolioGraphPolicy,
     PortfolioProblem,
 )
+from qreduce.experiments.workflow import run_workflow
 from qreduce.models import (
     ClassicalSolveOptions,
     LambdaEdgePolicy,
     MISExecutionOptions,
-    ReductionPolicy,
-    ResolvedRunConfig,
     RunIdentity,
 )
-from qreduce.pipeline import run_pipeline
 from qreduce.solving.mwis import MISSolverRegistry
-from qreduce.solving.mwis.dwave_simulated_annealing_backend import DWaveSimulatedAnnealingMISBackend
+from qreduce.solving.mwis.dwave_simulated_annealing_backend import (
+    DWaveSimulatedAnnealingMISBackend,
+)
 from qreduce.solving.residual import (
     ClassicalSolveResult,
     ClassicalSolverRegistry,
@@ -43,11 +48,11 @@ from qreduce.status import (
 pytestmark = pytest.mark.integration
 
 
-def make_config() -> ResolvedRunConfig:
+def make_config() -> ExperimentConfig:
     """Build the deterministic solver configuration used by this experiment path."""
-    return ResolvedRunConfig(
+    return ExperimentConfig(
         schema_version="1.0",
-        reduction=ReductionPolicy(1, 1, 3, 1, 0.1, 3, 60.0),
+        reduction=ExperimentReductionPolicy(1, 1, 3, 1, 0.1, 3, 60.0),
         lambda_edge=2.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
@@ -87,7 +92,7 @@ def test_portfolio_single_pass_reaches_explicit_cplex_unavailable_failure(
         PortfolioGraphPolicy("integration-policy", "1", 0.25, edge_mode="correlation_only")
     )
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         adapter,
         config,
@@ -157,7 +162,7 @@ def test_postcheck_adapter_failure_preserves_classical_result(portfolio_problem,
     registry.register("test", Backend)
     config = make_config()
     config = replace(config, classical_solve=replace(config.classical_solve, classical_solver_id="test"))
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem, BrokenAdapter(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")),
         config, classical_solver_registry=registry,
     )
@@ -182,7 +187,7 @@ def test_classical_backend_failure_preserves_candidate_data(portfolio_problem, m
     registry.register("test", Backend)
     config = make_config()
     config = replace(config, classical_solve=replace(config.classical_solve, classical_solver_id="test"))
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem, MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")),
         config, classical_solver_registry=registry,
     )
@@ -220,7 +225,7 @@ def test_classical_solver_infeasible_is_serialized_with_candidate_data(
         classical_solve=replace(config.classical_solve, classical_solver_id="infeasible_test"),
     )
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")),
         config,
@@ -329,7 +334,7 @@ def test_time_limit_with_feasible_incumbent_produces_partial_success(
         classical_solve=replace(config.classical_solve, classical_solver_id="timelimit_test"),
     )
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")),
         config,
@@ -364,7 +369,7 @@ def test_missing_counts_method_fails_before_graph(portfolio_problem: PortfolioPr
         def build_conflict_graph(self, problem):
             raise AssertionError("Graph must not be built")
 
-    result = run_pipeline(portfolio_problem, MissingCounts(), make_config())
+    result = run_workflow(portfolio_problem, MissingCounts(), make_config())
     assert result.run_result.stage is PipelineStage.VALIDATION
     assert result.run_result.terminal_reason is TerminalReason.ADAPTER_FAILURE
     assert "describe_logical_variables" in result.run_result.diagnostic_message
@@ -380,7 +385,7 @@ def test_invalid_original_counts_fail_before_graph(portfolio_problem: PortfolioP
         def build_conflict_graph(self, problem, state=None):
             raise AssertionError("Graph must not be built")
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem, InvalidCounts(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")), make_config()
     )
     assert result.run_result.terminal_reason is TerminalReason.ADAPTER_FAILURE
@@ -396,7 +401,7 @@ def test_invalid_residual_counts_preserve_original_and_fail_before_solve(
                 return LogicalVariableCounts(3, 0, 3)
             raise ValueError("residual counts unavailable")
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         InvalidResidualCounts(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")),
         make_config(),
@@ -414,7 +419,7 @@ def test_graph_failure_retains_original_counts(portfolio_problem: PortfolioProbl
         def build_conflict_graph(self, problem, state=None):
             raise ValueError("graph failed")
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem, BrokenGraph(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")), make_config()
     )
     assert result.run_result.terminal_reason is TerminalReason.GRAPH_CONSTRUCTION_FAILED
@@ -427,7 +432,7 @@ def test_counts_method_exception_is_normalized(portfolio_problem: PortfolioProbl
         def describe_logical_variables(self, problem):
             raise RuntimeError("cannot describe model")
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem, BrokenCounts(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")), make_config()
     )
     assert result.run_result.stage is PipelineStage.VALIDATION
@@ -462,7 +467,7 @@ def test_pipeline_retains_declared_protected_items_before_applying_cap(
         mis_execution=replace(config.mis_execution, provider_parameters={"num_reads": 20}),
     )
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         ProtectedPortfolioAdapter(PortfolioGraphPolicy("integration-policy", "1", 0.25, edge_mode="correlation_only")),
         config,
@@ -492,7 +497,7 @@ def test_pipeline_fails_before_fixing_when_protected_items_exceed_cap(
         mis_execution=replace(config.mis_execution, provider_parameters={"num_reads": 20}),
     )
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         TooManyProtectedPortfolioAdapter(
             PortfolioGraphPolicy("integration-policy", "1", 0.25, edge_mode="correlation_only")
@@ -538,7 +543,7 @@ def test_pipeline_records_best_effort_protection_excluded_by_cap(
         reduction=replace(make_config().reduction, candidate_domain_max_items=1),
     )
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         BestEffortPortfolioAdapter(PortfolioGraphPolicy("integration-policy", "1", 0.25, edge_mode="correlation_only")),
         config,
@@ -563,7 +568,7 @@ def test_pipeline_rejects_protected_item_outside_reduction_graph(
             del problem
             return ("unknown-asset",)
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         UnknownProtectedPortfolioAdapter(
             PortfolioGraphPolicy("integration-policy", "1", 0.25, edge_mode="correlation_only")
@@ -587,7 +592,7 @@ def test_pipeline_rejects_duplicate_protected_item_ids(
             del problem
             return ("asset-a", "asset-a")
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         DuplicateProtectedPortfolioAdapter(
             PortfolioGraphPolicy("integration-policy", "1", 0.25, edge_mode="correlation_only")
@@ -623,7 +628,7 @@ def test_pipeline_enforces_adapter_minimum_before_building_a_manifest(
         reduction=replace(make_config().reduction, candidate_domain_max_items=2),
     )
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         MinimumEnforcingPortfolioAdapter(
             PortfolioGraphPolicy("integration-policy", "1", 0.25, edge_mode="correlation_only")
@@ -663,7 +668,7 @@ def test_pipeline_rejects_inconsistent_manifest_before_restriction(
         reduction=replace(make_config().reduction, candidate_domain_max_items=2),
     )
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         InconsistentManifestPortfolioAdapter(
             PortfolioGraphPolicy("integration-policy", "1", 0.25, edge_mode="correlation_only")
@@ -673,7 +678,7 @@ def test_pipeline_rejects_inconsistent_manifest_before_restriction(
 
     assert result.run_result.stage is PipelineStage.RESTRICTION
     assert result.run_result.terminal_reason is TerminalReason.ADAPTER_FAILURE
-    assert result.cumulative_fixing_manifest is not None
+    assert result.cumulative_fixing_manifest is None
     assert result.classical_result is None
 
 
@@ -704,7 +709,7 @@ def test_pipeline_supports_explicit_extension_registries(
         classical_solve=replace(config.classical_solve, classical_solver_id="caller_classical"),
     )
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         MeanVariancePortfolioAdapter(PortfolioGraphPolicy("integration-policy", "1", 0.25, edge_mode="correlation_only")),
         config,
@@ -721,8 +726,8 @@ def test_pipeline_supports_explicit_extension_registries(
 
 
 def test_internal_round_index_reaches_backends_and_fixing_manifest(portfolio_problem):
-    """A future orchestrator can preserve the round index through one execution."""
-    from qreduce.pipeline.single_pass import _execute_reduction_round_with_counts
+    """The workflow preserves a later round index through both backend calls."""
+    from qreduce.experiments.workflow_rounds import _run_round_with_recovery
 
     observed = {}
 
@@ -755,14 +760,19 @@ def test_internal_round_index_reaches_backends_and_fixing_manifest(portfolio_pro
         mis_execution=replace(config.mis_execution, requested_device_id="test-device"),
         classical_solve=replace(config.classical_solve, classical_solver_id="recording"),
     )
-    result = _execute_reduction_round_with_counts(
-        portfolio_problem, MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")),
-        config, mis_solver_registry=mis_registry, classical_solver_registry=classical_registry,
-        _round_index=3,
+    adapter = MeanVariancePortfolioAdapter(
+        PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")
+    )
+    result, manifest, attempts = _run_round_with_recovery(
+        portfolio_problem, portfolio_problem, adapter, config, 3,
+        tuple(adapter.identify_reducible_items(portfolio_problem)), (), mis_registry, classical_registry,
+        perf_counter(),
     )
     assert observed == {"compile": 3, "device": "test-device", "mis": 3, "classical": 3}
-    assert result.fixing_manifest is not None
-    assert result.fixing_manifest.round_index == 3
+    assert manifest is not None
+    assert result.fixing_manifest is manifest
+    assert manifest.round_index == 3
+    assert not attempts
 
 
 @pytest.mark.requires_dwave_simulator
@@ -792,7 +802,7 @@ def test_pipeline_selects_dwave_simulated_annealing_qubo_backend(
         ),
     )
 
-    result = run_pipeline(
+    result = run_workflow(
         portfolio_problem,
         MeanVariancePortfolioAdapter(PortfolioGraphPolicy("integration-policy", "1", 0.25, edge_mode="correlation_only")),
         config,

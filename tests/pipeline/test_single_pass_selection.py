@@ -8,7 +8,7 @@ from qreduce.mwis import (
     build_mwis_qubo,
     qubo_to_ising,
 )
-from qreduce.pipeline.single_pass import (
+from qreduce.reduction.engine import (
     _candidate_domain_item_ids,
     _candidate_records,
     _repair_sample,

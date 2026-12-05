@@ -160,6 +160,8 @@ def test_ibm_cli_rejects_options_for_other_solvers(experiment):
     if experiment == "facility_location":
         module += ".run"
         args += ["unused"]
+    else:
+        args += ["--mis-solver-id", "dwave_simulated_annealing"]
     result = subprocess.run([sys.executable, "-m", module, *args],
                             capture_output=True, text=True, timeout=30, check=False)
     assert result.returncode != 0

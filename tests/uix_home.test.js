@@ -23,6 +23,23 @@ test('home displays a local SVG without a link and has configurator navigation',
   assert.equal(home.querySelector('a'), null);
 });
 
+test('workflow separates the MWIS proposal from the application solve', () => {
+  const index = readPage(indexUrl);
+  const diagram = index.querySelector('.workflow-figure img');
+  const { window } = new JSDOM(readFileSync(new URL(diagram.src), 'utf8'), { contentType: 'image/svg+xml' });
+  const labels = [...window.document.querySelectorAll('text')].map(element => element.textContent);
+
+  assert.match(diagram.alt, /manifest dei fissaggi/);
+  assert.match(diagram.alt, /L’applicazione applica i fissaggi, risolve il residuo/);
+  assert.deepEqual(labels.filter(label => label.includes('QPU')), [
+    'Backend MWIS: solver classico, simulatore o QPU',
+  ]);
+  const proposal = labels.indexOf('Output del core: proposta di riduzione');
+  const solve = labels.indexOf('Applicazione · Solve e verifica');
+  assert.ok(proposal >= 0 && proposal < solve);
+  assert.ok(labels.includes('Negli esperimenti: CPLEX o SCIP per il residuo'));
+});
+
 test('all experiment configurators link back to the catalog section', () => {
   const index = readPage(indexUrl);
   const catalog = index.querySelector('#configuratore');

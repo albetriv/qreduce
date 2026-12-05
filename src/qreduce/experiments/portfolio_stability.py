@@ -8,8 +8,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from qreduce.config import validate_resolved_run_config
 from qreduce.experiments.artifacts import load_experiment_run
+from qreduce.experiments.configuration import validate_experiment_config
 from qreduce.experiments.portfolio_mv import stability as mv
 
 
@@ -172,7 +172,7 @@ def _check_replay_config(command, anchor, *, reduction_override=None):
     """Fail before publishing if the current CLI would change the anchor configuration."""
     try:
         config = _resolve_replay_config(command)
-        validation = validate_resolved_run_config(config)
+        validation = validate_experiment_config(config)
         if not validation.is_valid:
             raise ValueError("; ".join(issue.message for issue in validation.issues))
     except (ValueError, SystemExit) as exc:

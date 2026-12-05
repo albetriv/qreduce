@@ -13,23 +13,25 @@ from qreduce.experiments import (
     load_experiment_run,
     run_experiment,
 )
+from qreduce.experiments.configuration import (
+    ExperimentConfig,
+    ExperimentReductionPolicy,
+)
 from qreduce.experiments.portfolio_mv import (
     MeanVariancePortfolioAdapter,
     PortfolioGraphPolicy,
     PortfolioProblem,
 )
+from qreduce.experiments.workflow import ExperimentWorkflowResult, run_workflow
+from qreduce.experiments.workflow_outcome import RunResult
+from qreduce.experiments.workflow_round import RoundExecutionResult
 from qreduce.models import (
     ClassicalSolveOptions,
     LambdaEdgePolicy,
     MISExecutionOptions,
     PolicyProvenance,
-    ReductionPolicy,
-    ResolvedRunConfig,
     RunIdentity,
-    RunResult,
 )
-from qreduce.pipeline import PipelineRunResult, run_pipeline
-from qreduce.pipeline.single_pass import RoundExecutionResult
 from qreduce.solving.residual import ClassicalSolveResult
 from qreduce.status import (
     AdoptionStatus,
@@ -42,10 +44,10 @@ from qreduce.status import (
 )
 
 
-def _config(run_id: str) -> ResolvedRunConfig:
-    return ResolvedRunConfig(
+def _config(run_id: str) -> ExperimentConfig:
+    return ExperimentConfig(
         schema_version="1.0",
-        reduction=ReductionPolicy(1, 1, 3, 1, 0.1, 3, 60.0),
+        reduction=ExperimentReductionPolicy(1, 1, 3, 1, 0.1, 3, 60.0),
         lambda_edge=2.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
@@ -81,10 +83,12 @@ def _problem() -> PortfolioProblem:
     )
 
 
-def _postchecked_result(problem, adapter, config, **kwargs):
-    del problem, adapter, kwargs
+def _postchecked_result(original, reduced, adapter, config, round_index, retained, manifest, *args, **kwargs):
+    del original, reduced, adapter, round_index, args, kwargs
     return RoundExecutionResult(
         resolved_config=config,
+        retained_item_ids=retained,
+        fixing_manifest=manifest,
         run_result=RunResult(config.run_identity.run_id, RunStatus.SUCCESS,
                              PipelineStage.POSTCHECK, None, ClassicalSolverStatus.OPTIMAL,
                              PostcheckStatus.PASSED, AdoptionStatus.ADOPTED),
@@ -96,7 +100,7 @@ def _postchecked_result(problem, adapter, config, **kwargs):
 
 
 def test_domain_metrics_persist_and_redact(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.setattr("qreduce.pipeline.single_pass._execute_reduction_round", _postchecked_result)
+    monkeypatch.setattr("qreduce.experiments.workflow_round._run_classical_and_postcheck", _postchecked_result)
 
     class EvaluatingAdapter(MeanVariancePortfolioAdapter):
         def evaluate_domain_metrics(self, problem, classical_result, postcheck_result):
@@ -114,7 +118,7 @@ def test_domain_metrics_persist_and_redact(monkeypatch, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("mode", ["missing", "exception", "invalid", "duplicate"])
 def test_domain_metric_failure_preserves_postcheck(monkeypatch, mode) -> None:
-    monkeypatch.setattr("qreduce.pipeline.single_pass._execute_reduction_round", _postchecked_result)
+    monkeypatch.setattr("qreduce.experiments.workflow_round._run_classical_and_postcheck", _postchecked_result)
 
     class EvaluatingAdapter(MeanVariancePortfolioAdapter):
         def evaluate_domain_metrics(self, problem, classical_result, postcheck_result):
@@ -128,7 +132,7 @@ def test_domain_metric_failure_preserves_postcheck(monkeypatch, mode) -> None:
     adapter = EvaluatingAdapter(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only"))
     if mode == "missing":
         adapter.evaluate_domain_metrics = None
-    result = run_pipeline(_problem(), adapter, _config("run"))
+    result = run_workflow(_problem(), adapter, _config("run"))
     assert result.run_result.terminal_reason is TerminalReason.ADAPTER_FAILURE
     assert result.run_result.adoption_status is AdoptionStatus.NOT_ADOPTED
     assert result.classical_result is not None and result.postcheck_result is not None
@@ -136,8 +140,8 @@ def test_domain_metric_failure_preserves_postcheck(monkeypatch, mode) -> None:
 
 
 def test_metrics_run_after_failed_postcheck(monkeypatch) -> None:
-    def failed_postcheck(problem, adapter, config, **kwargs):
-        result = _postchecked_result(problem, adapter, config, **kwargs)
+    def failed_postcheck(original, reduced, adapter, config, round_index, retained, manifest, *args, **kwargs):
+        result = _postchecked_result(original, reduced, adapter, config, round_index, retained, manifest, *args, **kwargs)
         return replace(result,
             run_result=replace(result.run_result, run_status=RunStatus.FAILED,
                                postcheck_status=PostcheckStatus.FAILED,
@@ -146,9 +150,9 @@ def test_metrics_run_after_failed_postcheck(monkeypatch) -> None:
             postcheck_result=FinalSolutionValidationResult(
                 False, True, False, True, None, None, ("constraint",)))
 
-    monkeypatch.setattr("qreduce.pipeline.single_pass._execute_reduction_round", failed_postcheck)
+    monkeypatch.setattr("qreduce.experiments.workflow_round._run_classical_and_postcheck", failed_postcheck)
     adapter = MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only"))
-    result = run_pipeline(_problem(), adapter, _config("run"))
+    result = run_workflow(_problem(), adapter, _config("run"))
     assert result.run_result.terminal_reason is TerminalReason.POSTCHECK_FAILED
     assert result.domain_evaluation_metrics == ()
 
@@ -213,7 +217,7 @@ def test_runner_persists_normalized_failure_for_notebook_analysis(
 
 
 def test_manifest_preserves_redacted_policy_provenance(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.setattr("qreduce.pipeline.single_pass._execute_reduction_round", _postchecked_result)
+    monkeypatch.setattr("qreduce.experiments.workflow_round._run_classical_and_postcheck", _postchecked_result)
     config = replace(_config("policy-run"), policy_provenance=PolicyProvenance(
         policy_id="policy-1", policy_version="v1", policy_hash="abc",
         policy_source="https://example.com/?token=secret",
@@ -294,7 +298,7 @@ def test_loader_rejects_artifacts_changed_after_publication(
 def test_direct_pipeline_rejects_missing_export_path() -> None:
     config = _config("missing-path")
     config = replace(config, classical_solve=replace(config.classical_solve, model_export_enabled=True))
-    result = run_pipeline(
+    result = run_workflow(
         _problem(), MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")), config
     )
     assert result.run_result.terminal_reason.value == "invalid_configuration"
@@ -310,11 +314,11 @@ def test_direct_pipeline_exports_to_requested_path_and_refuses_overwrite(tmp_pat
         model_export_path=str(target),
     ))
     adapter = MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only"))
-    result = run_pipeline(_problem(), adapter, config)
+    result = run_workflow(_problem(), adapter, config)
     assert target.is_file()
     assert result.classical_result.model_export_path == str(target)
     contents = target.read_bytes()
-    second = run_pipeline(_problem(), adapter, config)
+    second = run_workflow(_problem(), adapter, config)
     assert second.run_result.terminal_reason.value == "invalid_configuration"
     assert target.read_bytes() == contents
 
@@ -426,11 +430,13 @@ def test_terminal_outcomes_round_trip_through_artifact_serialization(
                              AdoptionStatus.NOT_ADOPTED),
     }
 
-    def make_result(problem, adapter, config, **kwargs):
-        del problem, adapter, kwargs
+    def make_result(original, reduced, adapter, config, round_index, retained, manifest, *args, **kwargs):
+        del original, reduced, adapter, round_index, args, kwargs
         run_status, terminal, solver_status, postcheck, adoption = expected[scenario]
         return RoundExecutionResult(
             resolved_config=config,
+            retained_item_ids=retained,
+            fixing_manifest=manifest,
             run_result=RunResult(
                 config.run_identity.run_id, run_status, PipelineStage.POSTCHECK,
                 terminal, solver_status, postcheck, adoption
@@ -444,6 +450,7 @@ def test_terminal_outcomes_round_trip_through_artifact_serialization(
                 solver_status == ClassicalSolverStatus.OPTIMAL,
                 scenario == "partial_success",
                 0.1,
+                variable_values={"x[asset-a]": 0.5},
             ) if scenario != "failed_classical" else None,
             postcheck_result=FinalSolutionValidationResult(
                 postcheck == PostcheckStatus.PASSED,
@@ -454,7 +461,7 @@ def test_terminal_outcomes_round_trip_through_artifact_serialization(
             ) if scenario not in ("failed_classical",) else None,
         )
 
-    monkeypatch.setattr("qreduce.pipeline.single_pass._execute_reduction_round", make_result)
+    monkeypatch.setattr("qreduce.experiments.workflow_round._run_classical_and_postcheck", make_result)
     run = run_experiment(
         f"roundtrip-{scenario}", _problem(),
         MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")),
@@ -476,6 +483,16 @@ def test_terminal_outcomes_round_trip_through_artifact_serialization(
     assert loaded.result["run_result"]["classical_solver_status"] == solver_status.value
     assert loaded.result["run_result"]["postcheck_status"] == postcheck.value
     assert loaded.result["run_result"]["adoption_status"] == adoption.value
+    assert loaded.reduction_round_count == 1
+    saved_round = loaded.round_results[0]
+    if scenario == "failed_classical":
+        assert saved_round["classical_result"] is None
+        assert saved_round["postcheck_result"] is None
+    else:
+        assert saved_round["classical_result"]["variable_values"] == {"x[asset-a]": 0.5}
+        assert saved_round["postcheck_result"]["postcheck_feasible"] is (
+            postcheck is PostcheckStatus.PASSED
+        )
 
 
 
@@ -487,7 +504,7 @@ def test_multi_round_experiment_persists_round_artifacts(tmp_path):
     adapter = MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.5, edge_mode="correlation_only"))
     config = replace(
         _config("multi-round-test"),
-        reduction=ReductionPolicy(
+        reduction=ExperimentReductionPolicy(
             max_reduction_rounds=2,
             candidate_domain_min_items=1,
             candidate_domain_max_items=3,
@@ -528,7 +545,7 @@ def test_multi_round_experiment_persists_round_artifacts(tmp_path):
         output_root=tmp_path,
     )
 
-    assert isinstance(experiment.result, PipelineRunResult)
+    assert isinstance(experiment.result, ExperimentWorkflowResult)
     assert experiment.run_directory.exists()
 
     # Check manifest contains unified schema fields (no run_mode in 1.1)
@@ -570,7 +587,7 @@ def test_multi_round_with_recovery_round_trip(tmp_path):
     adapter = MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.5, edge_mode="correlation_only"))
     config = replace(
         _config("recovery-roundtrip"),
-        reduction=ReductionPolicy(
+        reduction=ExperimentReductionPolicy(
             max_reduction_rounds=2,
             candidate_domain_min_items=1,
             candidate_domain_max_items=3,
@@ -627,7 +644,7 @@ def test_multi_round_with_recovery_round_trip(tmp_path):
         output_root=tmp_path,
     )
 
-    assert isinstance(experiment.result, PipelineRunResult)
+    assert isinstance(experiment.result, ExperimentWorkflowResult)
 
     manifest_path = experiment.run_directory / "run_manifest.json"
     manifest = json.loads(manifest_path.read_text())
@@ -743,7 +760,7 @@ def test_classical_only_baseline_persists_correct_artifacts(tmp_path):
     config = replace(
         _config("classical-only-test"),
         mis_solver_id=None, mis_execution=None,
-        reduction=ReductionPolicy(
+        reduction=ExperimentReductionPolicy(
             max_reduction_rounds=0,  # Classical-only baseline
             candidate_domain_min_items=1,
             candidate_domain_max_items=3,
@@ -796,7 +813,7 @@ def test_classical_only_baseline_persists_correct_artifacts(tmp_path):
         output_root=tmp_path,
     )
 
-    assert isinstance(experiment.result, PipelineRunResult)
+    assert isinstance(experiment.result, ExperimentWorkflowResult)
     assert experiment.run_directory.exists()
 
     # Verify manifest has correct classical-only fields

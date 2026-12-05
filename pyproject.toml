@@ -87,7 +87,7 @@ ignore = [
 # __init__.py: spesso solo export, non richiedere docstring se banali
 "**/__init__.py" = ["D104"]
 # Esperimenti: moduli interni (non adapter) hanno docstring meno stringenti
-# Gli adapter implementano ReducibleProblemAdapter e sono documentati
+# Gli adapter implementano i contratti di riduzione e workflow e sono documentati
 "src/qreduce/experiments/**/models.py" = ["D101", "D102", "D103", "D107"]
 "src/qreduce/experiments/**/formulation.py" = ["D101", "D102", "D103", "D107"]
 "src/qreduce/experiments/**/datasets.py" = ["D101", "D102", "D103", "D107"]
@@ -98,7 +98,7 @@ ignore = [
 "src/qreduce/experiments/**/graph_policy.py" = ["D101", "D102", "D103", "D107"]
 "src/qreduce/experiments/**/inputs.py" = ["D101", "D102", "D103", "D107"]
 # Moduli interni multi-round: docstring interne meno critiche
-"src/qreduce/pipeline/multi_round.py" = ["D401"]
+"src/qreduce/experiments/workflow_rounds.py" = ["D401"]
 # Contratti con pattern to_dict ripetitivo: il contratto comune è documentato nel modulo
 # Questi metodi implementano un'interfaccia di serializzazione uniforme
 "src/qreduce/domains/contracts.py" = ["D102"]
@@ -109,7 +109,6 @@ ignore = [
 "src/qreduce/solving/mwis/completion.py" = ["D102"]
 "src/qreduce/solving/mwis/geometry_diagnostics.py" = ["D102"]
 "src/qreduce/solving/residual/contracts.py" = ["D102"]
-"src/qreduce/pipeline/single_pass.py" = ["D102"]
 "src/qreduce/solving/residual/model.py" = ["D102"]
 # Registry: pattern builder con contratto comune documentato sulla classe
 "src/qreduce/solving/mwis/registry.py" = ["D102", "D107"]

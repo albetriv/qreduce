@@ -7,12 +7,12 @@ from pathlib import Path
 from typing import Literal
 
 from qreduce.artifacts.metadata import sha256_hex
-from qreduce.config import validate_resolved_run_config
+from qreduce.experiments.configuration import validate_experiment_config
 from qreduce.experiments.portfolio_mv.braket import _bind_run, _client_options
 from qreduce.experiments.portfolio_mv.braket_ptf12 import _check_target
 from qreduce.experiments.portfolio_mv.identity import PortfolioIdentity
 from qreduce.experiments.runner import run_experiment
-from qreduce.pipeline.single_pass import build_canonical_mwis_problem
+from qreduce.reduction import build_canonical_mwis_problem
 from qreduce.solving.mwis.aws_braket_backend import (
     SV1_ARN,
     AWSBraketHybridMISBackend,
@@ -71,10 +71,10 @@ def run_sharpe_braket(experiment_id, inputs, config, options, *, output_root, me
     if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9_-]{0,48}[A-Za-z0-9])?", run_id):
         raise ValueError("Braket run ID must have 1–50 ASCII letters, digits, underscores or "
                          "hyphens, beginning and ending with a letter or digit.")
-    validation = validate_resolved_run_config(config)
+    validation = validate_experiment_config(config)
     if not validation.is_valid:
         raise ValueError("; ".join(issue.message for issue in validation.issues))
-    canonical = build_canonical_mwis_problem(inputs.problem, inputs.adapter, config)
+    canonical = build_canonical_mwis_problem(inputs.problem, inputs.adapter, config.for_round(0))
     identity = asdict(PortfolioIdentity(
         sha256_hex(inputs.problem), sha256_hex(canonical.graph.to_dict()), sha256_hex(canonical.qubo.to_dict()),
     ))

@@ -7,14 +7,14 @@ from pathlib import Path
 import pytest
 
 from qreduce.experiments import load_experiment_run
+from qreduce.experiments.configuration import ExperimentReductionPolicy
 from qreduce.experiments.portfolio_mv.analysis import load_multi_round_correlation_data
 from qreduce.experiments.portfolio_mv.execution import run_portfolio_experiment
-from qreduce.models import ReductionPolicy
 
 
-def _multi_round_policy(asset_count: int, max_rounds: int = 3) -> ReductionPolicy:
+def _multi_round_policy(asset_count: int, max_rounds: int = 3) -> ExperimentReductionPolicy:
     """Create a multi-round reduction policy."""
-    return ReductionPolicy(
+    return ExperimentReductionPolicy(
         max_reduction_rounds=max_rounds,
         candidate_domain_min_items=1,
         candidate_domain_max_items=asset_count,
@@ -91,8 +91,10 @@ def test_notebook_displays_persisted_round_and_partial_failure(tmp_path, monkeyp
         reduction_policy=_multi_round_policy(6),
     )
     artifacts = load_experiment_run(run.run_directory)
+    from qreduce.experiments.portfolio_mv.analysis import (
+        load_portfolio_solution_analysis,
+    )
     from qreduce.notebooks.portfolio_mv import load_run_view, run_summary
-    from qreduce.experiments.portfolio_mv.analysis import load_portfolio_solution_analysis
 
     analysis = load_portfolio_solution_analysis(run.run_directory)
     partial = {"round_index": 1}

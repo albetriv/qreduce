@@ -11,7 +11,8 @@ def _run(path, *, seed=42, cap=500, baseline=False):
     size = 500 if baseline else min(cap, 153)
     return ExperimentRunArtifacts(
         run_directory=path,
-        manifest={"run_id": path.name, "experiment_id": "synthetic-portfolio", "run_status": "success"},
+        manifest={"run_id": path.name, "experiment_id": "synthetic-portfolio", "run_status": "success",
+                  "is_classical_only": baseline},
         config={"reduction": {"max_reduction_rounds": 0 if baseline else 1, "candidate_domain_max_items": cap},
                 "classical_solve": {"time_limit_seconds": 0 if path.parent.name != study.CASE.point_directory else 90}},
         experiment_metadata={"generation_policy": {"random_seed": seed},
@@ -22,7 +23,6 @@ def _run(path, *, seed=42, cap=500, baseline=False):
                 "classical_result": {"classical_solver_status": "optimal", "gap": 0},
                 "postcheck_result": {"postcheck_feasible": True, "objective_recomputed": -seed},
                 "final_retained_item_ids": list(range(size))},
-        canonical_mwis_problem=None,
     )
 
 

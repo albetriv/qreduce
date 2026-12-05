@@ -2,15 +2,21 @@
 
 import json
 
+import pytest
+
 from qreduce.artifacts.metadata import sha256_hex
+from qreduce.experiments.artifacts import ARTIFACT_SCHEMA_VERSION
+from qreduce.experiments.portfolio_mv.run_catalog import (
+    write_catalog as write_mv_catalog,
+)
 from qreduce.experiments.portfolio_sr.run_catalog import main, write_catalog
 
 
-def _run(root, name, *, experiment="sharpe_portfolio", schema="1.1", rounds=(), text=""):
+def _run(root, name, *, experiment="sharpe_portfolio", schema=ARTIFACT_SCHEMA_VERSION, rounds=(), text=""):
     directory = root / name
     directory.mkdir()
     files = {
-        "config_used.json": {"reduction": {"max_reduction_rounds": 0}},
+        "config_used.json": {"reduction": {"max_reduction_rounds": int(bool(rounds))}},
         "experiment_metadata.json": {"description": text},
         "problem.json": {"tickers": ["A"]},
         "run_result.json": {"status": "completed"},
@@ -23,31 +29,38 @@ def _run(root, name, *, experiment="sharpe_portfolio", schema="1.1", rounds=(), 
         "experiment_id": experiment,
         "run_id": name,
         "created_at": "2025-01-01T00:00:00Z",
+        "round_count": len(rounds),
+        "is_classical_only": not rounds,
         "files": {filename: sha256_hex(value) for filename, value in files.items()},
     }
     (directory / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     return directory
 
 
-def _catalog(path):
+def _catalog(path, variable="QReduceRunCatalogSR"):
     content = path.read_text(encoding="ascii")
-    prefix = "window.QReduceRunCatalogSR = "
+    prefix = f"window.{variable} = "
     assert content.startswith(prefix) and content.endswith(";\n")
     return json.loads(content[len(prefix):-2])
 
 
-def test_catalog_indexes_supported_runs_and_preserves_artifact_text(tmp_path):
+@pytest.mark.parametrize("writer,experiment,variable", [
+    (write_catalog, "sharpe_portfolio", "QReduceRunCatalogSR"),
+    (write_mv_catalog, "synthetic-portfolio", "QReduceRunCatalog"),
+])
+def test_catalog_indexes_supported_runs_and_preserves_artifact_text(tmp_path, writer, experiment, variable):
     root = tmp_path / "runs"
     root.mkdir()
-    first = _run(root, "a_baseline", schema="1.0")
-    second = _run(root, "b_reduced", rounds=(0, 2))
+    first = _run(root, "a_baseline", experiment=experiment)
+    second = _run(root, "b_reduced", experiment=experiment, rounds=(0, 1))
+    _run(root, "legacy", experiment=experiment, schema="1.0")
     _run(root, "other", experiment="unrelated_experiment")
     (root / ".hidden").mkdir()
     (root / "not_a_run.txt").write_text("ignored", encoding="utf-8")
     destination = tmp_path / "nested" / "catalog.js"
 
-    assert write_catalog(root, destination) == (2, [])
-    entries = _catalog(destination)
+    assert writer(root, destination) == (2, ["legacy: Unsupported artifact schema version '1.0'; expected '1.1'."])
+    entries = _catalog(destination, variable)
     assert [entry["id"] for entry in entries] == ["a_baseline", "b_reduced"]
     for entry, directory in zip(entries, (first, second)):
         expected = {p.name for p in directory.glob("*.json")}

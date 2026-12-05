@@ -8,7 +8,7 @@ from qreduce.domains.contracts import (
     FixingManifest,
     LogicalVariableCounts,
     ProtectionDeclaration,
-    ReducibleProblemAdapter,
+    ReductionAdapter,
 )
 
 __all__ = [
@@ -19,5 +19,5 @@ __all__ = [
     "FixingManifest",
     "LogicalVariableCounts",
     "ProtectionDeclaration",
-    "ReducibleProblemAdapter",
+    "ReductionAdapter",
 ]

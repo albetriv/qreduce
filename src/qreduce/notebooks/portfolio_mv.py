@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
 
+from qreduce.experiments.artifacts import ExperimentArtifactError, load_experiment_run
 from qreduce.experiments.portfolio_mv.analysis import (
     PortfolioSolutionAnalysis,
     load_portfolio_solution_analysis,
@@ -25,9 +26,18 @@ def find_repository_root(start: str | Path | None = None) -> Path:
 
 
 def available_runs(output_root: str | Path) -> list[str]:
-    """List saved run directories; loading subsequently validates their artifacts."""
-    return sorted(path.name for path in Path(output_root).iterdir()
-                  if path.is_dir() and (path / "run_manifest.json").is_file())
+    """List saved runs with valid, supported artifacts and matching run IDs."""
+    runs = []
+    for path in Path(output_root).iterdir():
+        if not path.is_dir() or not (path / "run_manifest.json").is_file():
+            continue
+        try:
+            artifacts = load_experiment_run(path)
+        except ExperimentArtifactError:
+            continue
+        if artifacts.manifest["run_id"] == path.name:
+            runs.append(path.name)
+    return sorted(runs)
 
 
 @dataclass

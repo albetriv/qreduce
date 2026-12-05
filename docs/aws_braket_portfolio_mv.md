@@ -16,7 +16,7 @@ storici privi di questo parametro.
 `--evaluation-shots` imposta le letture di ciascuna valutazione QAOA;
 `--final-shots` imposta separatamente il budget di campionamento finale.
 Solo quest'ultimo produce gli esiti MIS: tutte le bitstring logiche distinte
-con le occorrenze. La pipeline le elabora tutte prima di scegliere le candidate.
+con le occorrenze. Il core di riduzione le elabora tutte prima di scegliere le candidate.
 
 Esempio CLI con 20 asset, al massimo tre round e SCIP per il solve residuo:
 
@@ -32,15 +32,18 @@ braket_args=(
 poetry run python -m qreduce.experiments.portfolio_mv braket preflight "${braket_args[@]}"
 ```
 
-Il preflight è in sola lettura. Controlla le capacità pubblicate del
-dispositivo per la QUBO del primo round e mostra il carico massimo per job e
+Il preflight è in sola lettura. Usa lo stesso costruttore MWIS canonico della
+riduzione per la QUBO del primo round, controlla le capacità pubblicate del
+dispositivo e mostra il carico massimo per job e
 per run. Non dimostra che il circuito compili sulla QPU, né verifica quote,
 prezzi o accesso in scrittura a S3. Il ruolo IAM predefinito viene risolto
 dal preflight; il bucket S3 viene risolto solo durante l'invio.
 
 Ogni round che esegue MWIS può creare un job a pagamento. Il limite di round
-è un massimo: la pipeline può fermarsi prima. L'attesa locale per round è
-limitata anche dal tempo residuo della pipeline; scadere non cancella il job.
+è un massimo: il workflow sperimentale può fermarsi prima. Un ampliamento
+nel round corrente riusa i campioni senza inviare un nuovo job. L'attesa
+locale per round è limitata anche dal tempo residuo end-to-end; scadere non
+cancella il job.
 Dopo aver verificato compatibilità e budget, confermare nella UIX oppure usare:
 
 ```bash
@@ -57,7 +60,7 @@ registra il proprio comando, ma non genera un preferito.
 ## Recupero e cancellazione
 
 Conservare la configurazione originale e i journal in
-`<output-root>/.braket-jobs/<run-id>/`. Il recupero ripete la pipeline usando i
+`<output-root>/.braket-jobs/<run-id>/`. Il recupero ripete il workflow usando i
 risultati dei job già inviati; non invia nuovi job e si ferma se raggiunge un
 round senza job correlato. È possibile aumentare `--local-wait-seconds` e
 pubblicare i risultati con un ID diverso senza cambiare l'ID del journal:

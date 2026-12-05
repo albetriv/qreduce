@@ -20,7 +20,7 @@ job. Nei notebook `ptf_12_classic` è un benchmark opzionale per le allocazioni.
 
 ## Preflight SV1, poi invio
 
-La pipeline elabora tutte le bitstring distinte del campionamento finale.
+Il core di riduzione elabora tutte le bitstring distinte del campionamento finale.
 Gli shot di valutazione non contribuiscono ai conteggi dei campioni finali.
 Gli artefatti storici restano invariati.
 
@@ -41,8 +41,9 @@ braket_args=(
 python -m qreduce.experiments.portfolio_mv braket ptf12 preflight "${braket_args[@]}"
 ```
 
-Preflight è in sola lettura: verifica identità PTF12, STS, device, capacità,
-shot e visibilità del ruolo predefinito (`iam:ListRoles` e `iam:GetRole`).
+Preflight è in sola lettura e usa lo stesso costruttore MWIS canonico della
+riduzione. Verifica identità PTF12, STS, device, capacità, shot e visibilità
+del ruolo predefinito (`iam:ListRoles` e `iam:GetRole`).
 Riporta `bucket_verified: false`: l'SDK risolve il bucket solo durante il
 submit confermato e può crearlo se manca. Il preflight non dimostra
 `iam:PassRole`, trust del ruolo, accesso S3, quota o compilazione sulla QPU.

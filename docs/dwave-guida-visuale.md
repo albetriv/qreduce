@@ -75,7 +75,7 @@ Il simulatore restituisce i campioni del modello embedded; è **qreduce** a eseg
 
 L'adapter restituisce tutte le bitstring logiche distinte osservate, anche
 quelle con conflitti, e somma le occorrenze delle righe equivalenti dopo
-il decoding. Le statistiche sulle catene restano separate. La pipeline
+il decoding. Le statistiche sulle catene restano separate. Il core di riduzione
 ordina ed elabora tutti gli esiti distinti. `num_source_mis_candidates`
 controlla quante candidate
 contribuiscono al dominio residuo.

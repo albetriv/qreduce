@@ -4,7 +4,9 @@
   else root.QReduceComparison = factory();
 }(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  const required = ['run_manifest.json', 'problem.json', 'run_result.json', 'config_used.json', 'experiment_metadata.json'];
+  const artifactSchemaVersion = '1.1';
+  const manifestName = 'run_manifest.json';
+  const required = [manifestName, 'problem.json', 'run_result.json', 'config_used.json', 'experiment_metadata.json'];
   const finite = x => typeof x === 'number' && Number.isFinite(x) ? x : null;
   const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
   function recordedChainStrength(round) {
@@ -55,8 +57,8 @@
       for (const [name, value] of Object.entries(input || {})) files[name] = bytes(value);
     }
     const errors = [], warnings = [], data = {};
-    for (const name of [...required, ...Object.keys(files).filter(n => /^round_\d+_result\.json$/.test(n)).sort()]) {
-      if (!files[name]) { errors.push('Missing ' + name); continue; }
+    function parseFile(name) {
+      if (!files[name]) { errors.push('Missing ' + name); return; }
       const diagnostics = required.includes(name) ? errors : warnings;
       try {
         const parsed = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(files[name]));
@@ -64,9 +66,15 @@
         else data[name] = parsed;
       } catch (_) { diagnostics.push('Invalid JSON: ' + name); }
     }
-    const manifest = data['run_manifest.json'];
-    if (manifest && !['1.0', '1.1'].includes(manifest.artifact_schema_version)) errors.push('Unsupported artifact schema: ' + manifest.artifact_schema_version);
-    if (manifest && manifest.experiment_id !== experimentId) errors.push('Unsupported experiment: ' + manifest.experiment_id + ' (expected ' + experimentId + ')');
+    parseFile(manifestName);
+    const manifest = data[manifestName];
+    if (!manifest) return {data: {}, problemBytes: null, errors, warnings};
+    if (manifest.artifact_schema_version !== artifactSchemaVersion) {
+      errors.push('Unsupported artifact schema version: ' + JSON.stringify(manifest.artifact_schema_version) + ' (expected ' + artifactSchemaVersion + ')');
+      return {data: {}, problemBytes: null, errors, warnings};
+    }
+    if (manifest.experiment_id !== experimentId) errors.push('Unsupported experiment: ' + manifest.experiment_id + ' (expected ' + experimentId + ')');
+    for (const name of [...required.slice(1), ...Object.keys(files).filter(n => /^round_\d+_result\.json$/.test(n)).sort()]) parseFile(name);
     return {data, problemBytes: files['problem.json'] || null, errors, warnings};
   }
 

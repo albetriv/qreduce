@@ -23,7 +23,7 @@ def _artifacts(*, transformed=False):
             "x_scale": 10., "x_scaled__A": 10., "x_scaled__B": 0.,
         }},
     }
-    return ExperimentRunArtifacts(Path("/not-written"), {}, {}, {}, problem, result, None)
+    return ExperimentRunArtifacts(Path("/not-written"), {}, {}, {}, problem, result)
 
 
 @pytest.mark.parametrize("transformed", [False, True])

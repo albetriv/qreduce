@@ -4,16 +4,20 @@ from dataclasses import replace
 
 import pytest
 
-from qreduce.config import effective_timeout, resolve_mis_sampling, validate_resolved_run_config
+from qreduce.config import effective_timeout
+from qreduce.experiments.configuration import (
+    ExperimentConfig,
+    ExperimentReductionPolicy,
+    resolve_experiment_sampling,
+    validate_experiment_config,
+)
+from qreduce.experiments.workflow_outcome import RunResult
 from qreduce.models import (
     ClassicalSolveOptions,
     LambdaEdgePolicy,
     MISExecutionOptions,
     PolicyProvenance,
-    ReductionPolicy,
-    ResolvedRunConfig,
     RunIdentity,
-    RunResult,
 )
 from qreduce.status import (
     AdoptionStatus,
@@ -27,11 +31,11 @@ from qreduce.status import (
 )
 
 
-def make_config(**changes: object) -> ResolvedRunConfig:
+def make_config(**changes: object) -> ExperimentConfig:
     """Build a complete valid resolved configuration for contract tests."""
-    config = ResolvedRunConfig(
+    config = ExperimentConfig(
         schema_version="1.0",
-        reduction=ReductionPolicy(
+        reduction=ExperimentReductionPolicy(
             max_reduction_rounds=1,
             candidate_domain_min_items=1,
             candidate_domain_max_items=5,
@@ -85,7 +89,7 @@ def test_valid_configuration_is_immutable_and_hashes_deterministically() -> None
     """Resolved configuration does not expose mutable request state."""
     config = make_config()
 
-    assert validate_resolved_run_config(config).is_valid is True
+    assert validate_experiment_config(config).is_valid is True
     assert config.config_hash() == config.config_hash()
     assert '"run_id":"run-001"' in config.to_canonical_json()
     with pytest.raises(TypeError):
@@ -105,7 +109,7 @@ def test_zero_reduction_rounds_baseline_is_valid() -> None:
             recovery_policy_on_infeasible="fail",
         )
     )
-    result = validate_resolved_run_config(config)
+    result = validate_experiment_config(config)
     assert result.is_valid is True
     assert config.to_dict()["mis_execution"] is None
     assert config.to_dict()["mis_solver_id"] is None
@@ -124,7 +128,7 @@ def test_zero_reduction_rounds_baseline_is_valid() -> None:
 def test_sampling_defaults_preserve_explicit_and_external_budgets(solver, parameters, expected):
     config = make_config(mis_solver_id=solver)
     execution = replace(config.mis_execution, provider_parameters=parameters)
-    resolved = resolve_mis_sampling(replace(config, mis_execution=execution))
+    resolved = resolve_experiment_sampling(replace(config, mis_execution=execution))
     assert resolved.mis_execution.provider_parameters == expected
 
 
@@ -143,7 +147,7 @@ def test_chain_strength_requires_valid_value_and_embedded_reduction(value, profi
     params = {"chain_strength": value}
     if profile is not None:
         params["embedding_profile"] = profile
-    result = validate_resolved_run_config(replace(
+    result = validate_experiment_config(replace(
         config,
         reduction=replace(config.reduction, max_reduction_rounds=rounds),
         mis_execution=replace(config.mis_execution, compilation_parameters=params),
@@ -315,11 +319,11 @@ def test_chain_strength_requires_valid_value_and_embedded_reduction(value, profi
     ],
 )
 def test_invalid_configuration_has_normalized_reason(
-    config: ResolvedRunConfig,
+    config: ExperimentConfig,
     expected_code: str,
 ) -> None:
     """Static violations are observable as invalid_configuration."""
-    result = validate_resolved_run_config(config)
+    result = validate_experiment_config(config)
 
     assert result.is_valid is False
     assert result.terminal_reason is TerminalReason.INVALID_CONFIGURATION
@@ -462,7 +466,7 @@ def test_validate_timeout_value_rejects_non_numeric_types() -> None:
 def test_completion_configuration_rejects_inconsistent_or_unknown_policy(enabled, policy):
     config = make_config()
     options = replace(config.mis_execution, completion_enabled=enabled, completion_policy_id=policy)
-    assert not validate_resolved_run_config(replace(config, mis_execution=options)).is_valid
+    assert not validate_experiment_config(replace(config, mis_execution=options)).is_valid
 
 
 def test_completion_configuration_json_preserves_opt_in():
@@ -475,4 +479,4 @@ def test_completion_configuration_json_preserves_opt_in():
     options = MISExecutionOptions(**payload["mis_execution"])
     assert options.completion_enabled is True
     assert options.completion_policy_id == "greedy_by_weight"
-    assert validate_resolved_run_config(replace(config, mis_execution=options)).is_valid
+    assert validate_experiment_config(replace(config, mis_execution=options)).is_valid

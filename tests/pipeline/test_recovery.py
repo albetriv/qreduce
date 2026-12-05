@@ -2,7 +2,7 @@
 
 import pytest
 
-from qreduce.pipeline.recovery import expand_ranked_domain, rank_recovery_items
+from qreduce.reduction.recovery import expand_ranked_domain, rank_recovery_items
 
 
 def test_adds_one_highest_ranked_available_item_per_attempt():

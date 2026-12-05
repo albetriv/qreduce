@@ -21,11 +21,12 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
-from qreduce.config import (
+from qreduce.config import validate_chain_strength, validate_timeout_value
+from qreduce.experiments.configuration import (
     DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS,
-    resolve_mis_sampling,
-    validate_chain_strength,
-    validate_timeout_value,
+    ExperimentConfig,
+    ExperimentReductionPolicy,
+    resolve_experiment_sampling,
 )
 from qreduce.experiments.ibm_options import (
     IBM_QPU_DEFAULT_SHOTS,
@@ -55,8 +56,6 @@ from qreduce.models import (
     LambdaEdgePolicy,
     MISExecutionOptions,
     PolicyProvenance,
-    ReductionPolicy,
-    ResolvedRunConfig,
     RunIdentity,
 )
 from qreduce.solving.residual import builtin_classical_solver_registry
@@ -89,7 +88,7 @@ def _build_mis_execution_options(
 ) -> MISExecutionOptions | None:
     """Build MISExecutionOptions with correct structure.
 
-    The solver_id goes in ResolvedRunConfig, not here.
+    The solver_id goes in ExperimentConfig, not here.
     Provider-specific parameters go in provider_parameters.
     Embedding profile goes in compilation_parameters.
     """
@@ -265,14 +264,14 @@ def _build_classical_solve_options(
 def _build_resolved_run_config(
     run_id: str,
     *,
-    reduction_policy: ReductionPolicy,
+    reduction_policy: ExperimentReductionPolicy,
     mis_solver_id: str | None,
     mis_execution: MISExecutionOptions | None,
     classical_solve: ClassicalSolveOptions,
     policy_source: str = "sharpe_portfolio_experiment",
-) -> ResolvedRunConfig:
-    """Build complete ResolvedRunConfig with correct structure."""
-    return resolve_mis_sampling(ResolvedRunConfig(
+) -> ExperimentConfig:
+    """Build complete ExperimentConfig with correct structure."""
+    return resolve_experiment_sampling(ExperimentConfig(
         schema_version="1.0",
         reduction=reduction_policy,
         lambda_edge=2.0,
@@ -329,7 +328,7 @@ def run_sharpe_portfolio_experiment(
     mis_embedding_profile: str | None = None,
     mis_chain_strength: float | None = None,
     # Reduction configuration
-    reduction_policy: ReductionPolicy | None = None,
+    reduction_policy: ExperimentReductionPolicy | None = None,
     # Export configuration
     model_export_enabled: bool = False,
     model_export_path: str | None = None,
@@ -516,12 +515,12 @@ def _run_sharpe(inputs, config, braket, output_root, metadata, command_line=None
     )
 
 
-def _validate_reduction_cardinality(policy: ReductionPolicy, minimum: int | None) -> None:
+def _validate_reduction_cardinality(policy: ExperimentReductionPolicy, minimum: int | None) -> None:
     if policy.max_reduction_rounds > 0 and policy.candidate_domain_max_items < (minimum or 0):
         raise ValueError("candidate_domain_max_items must be at least min_selected_assets.")
 
 
-def _validate_reduction_policy(policy: ReductionPolicy, minimum: int | None, solver_id: str | None) -> None:
+def _validate_reduction_policy(policy: ExperimentReductionPolicy, minimum: int | None, solver_id: str | None) -> None:
     _validate_reduction_cardinality(policy, minimum)
     if (policy.max_reduction_rounds > 0 and solver_id == BuiltinMISSolverId.PASQAL_LOCAL
             and policy.max_end_to_end_runtime_seconds != 0):
@@ -533,7 +532,7 @@ def run_sharpe_portfolio_from_inputs(
     run_id: str,
     inputs: SharpePortfolioInputs,
     *,
-    reduction_policy: ReductionPolicy | None = None,
+    reduction_policy: ExperimentReductionPolicy | None = None,
     mis_solver_id: str | None = None,
     classical_solver_id: str = "scip",
     classical_time_limit_seconds: float | None = None,

@@ -10,8 +10,8 @@ from math import isfinite
 from pathlib import Path
 
 from qreduce.artifacts.metadata import sha256_hex
-from qreduce.config import validate_resolved_run_config
 from qreduce.experiments._cli_logging import log_run_command
+from qreduce.experiments.configuration import validate_experiment_config
 from qreduce.experiments.portfolio_mv.braket_ptf12 import _check_target
 from qreduce.experiments.portfolio_mv.execution import (
     UNIFIED_EXPERIMENT_ID,
@@ -21,7 +21,7 @@ from qreduce.experiments.portfolio_mv.identity import PortfolioIdentity
 from qreduce.experiments.portfolio_mv.inputs import build_synthetic_portfolio_inputs
 from qreduce.experiments.runner import _require_identifier, run_experiment
 from qreduce.logging_config import LoggingConfigError
-from qreduce.pipeline.single_pass import build_canonical_mwis_problem
+from qreduce.reduction import build_canonical_mwis_problem
 from qreduce.solving.mwis.aws_braket_backend import (
     SOLVER_ID,
     SV1_ARN,
@@ -149,10 +149,10 @@ def braket_main(argv, *, build_parser, validate_args, portfolio_run_kwargs, conf
             provider_parameters={"qaoa": qaoa, "local_wait_seconds": wait},
         )
         resolved = replace(resolved, mis_execution=execution)
-        validation = validate_resolved_run_config(resolved)
+        validation = validate_experiment_config(resolved)
         if not validation.is_valid:
             raise ValueError("; ".join(issue.message for issue in validation.issues))
-        canonical = build_canonical_mwis_problem(inputs.problem, inputs.adapter, resolved)
+        canonical = build_canonical_mwis_problem(inputs.problem, inputs.adapter, resolved.for_round(0))
         identity = asdict(PortfolioIdentity(
             sha256_hex(inputs.problem), sha256_hex(canonical.graph.to_dict()),
             sha256_hex(canonical.qubo.to_dict()),

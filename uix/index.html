@@ -37,8 +37,8 @@
           <li>
             <strong>Riduzione del dominio</strong>
             <p>
-              Nei problemi di ottimizzazione mista, QReduce mantiene libere solo alcune decisioni binarie
-              e fissa esplicitamente le altre.
+              Nei problemi di ottimizzazione mista, QReduce propone quali decisioni binarie lasciare libere
+              e restituisce un manifest con i fissaggi proposti per le altre.
             </p>
           </li>
           <li>
@@ -50,18 +50,17 @@
             </p>
           </li>
           <li>
-            <strong>Backend intercambiabili</strong>
+            <strong>Backend MWIS intercambiabili</strong>
             <p>
               La riduzione può usare un solver classico, un simulatore o una QPU, senza legare il modello originale
               a uno specifico fornitore.
             </p>
           </li>
           <li>
-            <strong>Soluzione classica e verifica finale</strong>
+            <strong>Solve e verifica spettano all’applicazione</strong>
             <p>
-              Nella pipeline attuale, un solver classico ottimizza il problema ridotto con obiettivo e vincoli originali.
-              QReduce verifica la soluzione rispetto ai vincoli e alle decisioni fissate.
-              La riduzione euristica non garantisce l’ottimo globale.
+              Gli esperimenti applicano i fissaggi, risolvono il residuo con un solver classico e verificano
+              la soluzione contro i vincoli originali e i fissaggi. La riduzione non garantisce l’ottimo globale.
             </p>
           </li>
         </ul>
@@ -124,15 +123,16 @@
         </p>
         <p>
           <strong>In QReduce:</strong> la QUBO rappresenta la selezione ausiliaria delle decisioni da lasciare
-          libere, non il problema originale da risolvere.
+          libere, non il problema originale da risolvere. Un nodo scelto non impone l’attivazione della
+          variabile corrispondente; un arco vale per la singola candidata, non aggiunge un vincolo al modello originale.
         </p>
       </section>
       <section class="home-slide" data-home-slide aria-labelledby="workflow-title">
         <p class="eyebrow">Dalla riduzione alla soluzione</p>
-        <h2 id="workflow-title">Workflow di QReduce</h2>
+        <h2 id="workflow-title">Dove termina la riduzione di QReduce</h2>
         <figure class="workflow-figure">
-          <img src="assets/workflow.svg" width="1600" height="1160"
-               alt="Schema operativo: la riduzione iterativa del dominio usa MWIS e QUBO con piattaforme come IBM, D-Wave, Pasqal e AWS Braket. Per la risoluzione del problema ridotto lo schema mostra solver classici e QPU; la pipeline attuale usa un solver classico.">
+          <img src="assets/workflow.svg" width="960" height="660"
+               alt="L’applicazione fornisce problema, adapter e configurazione. Il core esegue un round MWIS e restituisce dominio candidato, manifest dei fissaggi e diagnostica. L’applicazione applica i fissaggi, risolve il residuo, verifica e decide se adottare la soluzione. Negli esperimenti il solver residuo è classico; le QPU sono usate solo per il MWIS.">
         </figure>
       </section>
     </section>

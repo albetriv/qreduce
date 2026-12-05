@@ -17,6 +17,7 @@ from pathlib import Path
 
 from qreduce.config import validate_chain_strength, validate_timeout_value
 from qreduce.experiments._cli_logging import log_run_command
+from qreduce.experiments.configuration import ExperimentReductionPolicy
 from qreduce.experiments.ibm_options import (
     IBM_QPU_DEFAULT_WAIT_SECONDS,
     validate_ibm_options,
@@ -36,7 +37,6 @@ from qreduce.logging_config import (
     configure_logging,
     get_default_config_path,
 )
-from qreduce.models import ReductionPolicy
 
 # Valid recovery policy values from the configuration validator
 _VALID_RECOVERY_POLICIES = ("fail", "retry_with_larger_domain")
@@ -440,7 +440,7 @@ def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         parser.error("--min-selected-assets cannot exceed --max-selected-assets")
 
 
-def _build_reduction_policy(args: argparse.Namespace) -> ReductionPolicy | None:
+def _build_reduction_policy(args: argparse.Namespace) -> ExperimentReductionPolicy | None:
     """Build reduction policy from CLI arguments, or None to use defaults.
 
     Uses the shared factory's default policy as base, applying only the

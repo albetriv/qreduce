@@ -42,6 +42,7 @@ def _publish(root, run_id, threshold, *, objective=-1.0, residual=4, status="suc
     files["run_manifest.json"] = {
         "artifact_schema_version": "1.1", "experiment_id": "synthetic-portfolio",
         "run_id": run_id, "created_at": "2026-12-01T00:00:00Z", "run_status": status,
+        "is_classical_only": baseline,
         "round_count": 0, "files": {name: sha256_hex(data) for name, data in files.items()},
     }
     directory = root / run_id

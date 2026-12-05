@@ -35,7 +35,7 @@ $$
   distingue le sue dimensioni da quelle native (che in SCIP includono
   l'epigrafo quadratico). L'equivalenza vale a fissaggi invariati.
 
-## 3. Generazione dei dati sintetici
+### Generazione dei dati sintetici
 
 La CLI non usa dati di mercato storici. Il generatore costruisce una matrice $R$ con $T$ osservazioni (righe) e $n$ asset (colonne). Per l'asset $i$
 all'osservazione $t$, il rendimento è:
@@ -63,17 +63,17 @@ colonna e la covarianza campionaria $\Sigma$ con denominatore $T-1$.
 
 Il generatore NumPy `PCG64` è inizializzato con `--generation-seed`. Per
 rigenerare gli stessi dati con la stessa politica, si mantengono invariati
-il seed, `--asset-count` e `--observation-count` (vedere [§ 5.1](#51-generali-e-generazione)).
+il seed, `--asset-count` e `--observation-count` (vedere [§ 4.1](#41-generali-e-generazione)).
 
-## 4. CLI unificata
+## 3. CLI unificata
 
 ```bash
 poetry run python -m qreduce.experiments.portfolio_mv --help
 ```
 
-## 5. Parametri
+## 4. Parametri
 
-### 5.1 Generali e generazione
+### 4.1 Generali e generazione
 
 | Opzione | Significato, valori e default |
 |---|---|
@@ -88,7 +88,7 @@ poetry run python -m qreduce.experiments.portfolio_mv --help
 | `--generation-seed` | Seed intero non negativo della generazione; default 42. |
 | `--observation-count` | Intero almeno 10 volte il numero di asset; default il massimo tra 100 e 10 volte il numero di asset. |
 
-### 5.2 Limiti e cardinalità
+### 4.2 Limiti e cardinalità
 
 | Opzione | Significato, valori e default |
 |---|---|
@@ -99,7 +99,7 @@ poetry run python -m qreduce.experiments.portfolio_mv --help
 
 I limiti e la cardinalità devono anche permettere di soddisfare il budget di investimento. Il numero di asset nel dominio candidato non coincide necessariamente con la cardinalità finale.
 
-### 5.3 Grafo di riduzione
+### 4.3 Grafo di riduzione
 
 | Opzione | Significato, valori e default |
 |---|---|
@@ -110,7 +110,7 @@ I limiti e la cardinalità devono anche permettere di soddisfare il budget di in
 
 In entrambe le modalità la correlazione assoluta deve raggiungere la soglia. In `near_duplicate` devono inoltre essere rispettate entrambe le soglie relative: la differenza assoluta dei rendimenti è divisa per il massimo dei loro valori assoluti e `1e-12`; quella delle varianze per il massimo delle due varianze e `1e-12`.
 
-### 5.4 Solver
+### 4.4 Solver
 
 | Opzione | Significato, valori e default |
 |---|---|
@@ -131,7 +131,7 @@ In entrambe le modalità la correlazione assoluta deve raggiungere la soglia. In
 | `--mis-chain-strength` | Override finito e maggiore di zero, ammesso soltanto con riduzione attiva, `dwave_simulated_annealing` e profilo `pegasus_p16` o `zephyr_z12`. Omesso: Auto bilanciato (`0.375 * lambda_edge` effettiva del QUBO). |
 
 
-### 5.5 Politica di riduzione
+### 4.5 Politica di riduzione
 
 | Opzione | Significato, valori e default |
 |---|---|
@@ -146,11 +146,22 @@ In entrambe le modalità la correlazione assoluta deve raggiungere la soglia. In
 | `--recovery-policy-on-infeasible` | Politica per problema non fattibile: `fail` (default) o `retry_with_larger_domain`. |
 | `--max-recovery-attempts` | Numero massimo di tentativi, intero non negativo; default 0. Se positivo richiede almeno una politica diversa da `fail`. |
 
-## 7. Note specifiche
+## 5. Directory degli artifact
+
+La radice predefinita è `outputs/portfolio_mv`; `--output-root` la sostituisce.
+Il manifest usa lo schema `1.1`. I run in formato dismesso vanno rigenerati.
+
+## 6. Note specifiche
+
+Portfolio MV formula il MIQP e fornisce l'adapter per grafo e fissaggi. La
+baseline risolve il modello completo senza MWIS; nel percorso ridotto il
+workflow applica il manifest, usa il solver classico selezionato e verifica
+la soluzione sul modello originale e sui fissaggi. Il recovery, se abilitato,
+amplia il dominio nel round corrente senza un nuovo campionamento MWIS.
 
 Il grafo è ausiliario: correlazione o quasi duplicazione sono criteri euristici di ridondanza, non vincoli di incompatibilità del portafoglio originario. La riduzione non garantisce la conservazione dell'ottimo. La covarianza campionaria generata è semidefinita positiva per costruzione; l'interpretazione dell'avversione al rischio dipende dalla scala temporale e numerica dei dati.
 
-## 8. Riferimenti
+## 7. Riferimenti
 
 - H. Markowitz, [Portfolio Selection](https://doi.org/10.1111/j.1540-6261.1952.tb01525.x), 1952: formulazione media-varianza.
 - R. Yalovetzky et al., [Quantum-Informed Portfolio Selection: An End-to-End Pipeline Validated on Trapped-Ion Hardware with Real Market Data](https://arxiv.org/abs/2607.01037), 2026: selezione di portafoglio tramite insiemi indipendenti su grafi di correlazione e riduzione ibrida quantistico-classica; approccio distinto dal modello media-varianza qui descritto.

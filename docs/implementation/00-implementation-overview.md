@@ -6,29 +6,38 @@ la presenza di un requisito nelle specifiche non implica che sia disponibile.
 Le valutazioni delle milestone sono basate sulle verifiche documentate in
 precedenza, non costituiscono una nuova esecuzione dei test.
 
-## Milestone del nucleo
+## Milestone storiche
 
-Le milestone obbligatorie M01–M09 risultano completate:
+Le milestone M01–M09 descrivono le tappe della prima implementazione. La
+tabella indica dove cercare oggi i relativi componenti, non riesegue le
+verifiche storiche:
 
 | ID | Ambito | Evidenze nel repository |
 | --- | --- | --- |
 | M01 | Fondazioni, Python 3.12 e packaging | `pyproject.toml`, test di indipendenza runtime |
-| M02 | Configurazione, contratti, stati e provenance | `src/qreduce/config.py`, `models.py`, `domains/`, test associati |
+| M02 | Configurazione, contratti, stati e provenance | `src/qreduce/reduction/`, `src/qreduce/domains/`, `src/qreduce/experiments/configuration.py` |
 | M03 | Grafo MWIS, QUBO, Ising e diagnostica esatta | `src/qreduce/mwis/`, `tests/mwis/` |
 | M04 | Contratti e backend MWIS | `src/qreduce/solving/mwis/`, test dei backend e capability |
-| M05 | Riduzione single-pass e fixing | `src/qreduce/pipeline/single_pass.py`, test di selezione |
+| M05 | Riduzione di un round e fixing | `src/qreduce/reduction/`, test di selezione |
 | M06 | Solve residuo, post-check e portfolio | `src/qreduce/solving/residual/`, `src/qreduce/experiments/portfolio_mv/` |
 | M07 | Runner, artifact e notebook | `src/qreduce/experiments/runner.py`, `artifacts.py`, notebook e test |
-| M08 | Multi-round e recovery | `src/qreduce/pipeline/multi_round.py`, `recovery.py`, test pipeline |
-| M09 | Pipeline unificata e baseline classica | `src/qreduce/pipeline/unified.py`, test della pipeline |
+| M08 | Multi-round e recovery | `src/qreduce/experiments/workflow_rounds.py`, `src/qreduce/experiments/recovery.py` |
+| M09 | Orchestrazione end-to-end e baseline classica | `src/qreduce/experiments/runner.py`, `src/qreduce/experiments/workflow.py` |
 
 ## Modalità e limiti
 
-`run_pipeline` seleziona la modalità tramite `max_reduction_rounds`: zero
-esegue la baseline classica senza MWIS, uno il single-pass e valori superiori
-il multi-round con recovery configurabile. Un valore superiore a uno non
-garantisce che siano eseguiti più round. Il recovery opera sul medesimo round;
-gli item già esclusi nei round precedenti non vengono riattivati.
+`qreduce.reduction.run_reduction` esegue un round e restituisce una proposta
+con dominio candidato, manifest dei fissaggi e diagnostica. `ReductionConfig`
+e `ReductionAdapter` non richiedono un solver del residuo; il core non deve
+importare né il residuo né gli esperimenti.
+
+Negli esperimenti, `run_experiment` delega il workflow all'orchestratore
+interno `run_workflow`. `ExperimentConfig` configura il percorso end-to-end;
+`ExperimentWorkflowResult` separa la proposta di riduzione dagli esiti del
+solve e della verifica. `max_reduction_rounds` seleziona baseline senza MWIS
+(zero), single-pass (uno) o multi-round (più di uno). È un massimo, non un
+numero fisso di esecuzioni. Il recovery può ampliare il dominio nello stesso
+round senza un nuovo job MWIS; non riattiva item esclusi in round precedenti.
 
 La riduzione costruisce un dominio candidato, non la soluzione finale. Il
 solve residuo e il post-check verificano i vincoli del problema originale;
@@ -48,9 +57,8 @@ minimi prima del campionamento. La verifica fallisce quando non è possibile
 enumerare gli stati entro il limite previsto. Il cloud usa solo `EMU_FREE`,
 senza fallback non pesato; il percorso hardware Pasqal è stato rimosso.
 
-Le prove su due istanze nel [piano](../../PIANO-MIGRAZIONE-PASQAL-MWIS.md)
-non costituiscono una prova remota end-to-end del backend QReduce. Per dettagli
-e limiti si veda [integrazione Pasqal](pasqal-integration.md).
+Le verifiche locali di compilazione non costituiscono una prova remota
+end-to-end. Per dettagli e limiti si veda [integrazione Pasqal](pasqal-integration.md).
 
 ## Capacità e verifiche ulteriori
 
@@ -60,6 +68,5 @@ e i limiti delle singole CLI. Altre estensioni e
 benchmark opzionali sono descritti nelle specifiche: non sono requisiti
 implementati solo perché vi compaiono.
 
-Restano decisioni sull'API pubblica finale e sulle eventuali integrazioni
-aggiuntive. Le verifiche su hardware remoto richiedono accesso e autorizzazioni
+Le verifiche su hardware remoto richiedono accesso e autorizzazioni
 esplicite e non sono sostituite dai test con trasporto simulato.

@@ -265,14 +265,16 @@ class TestCompletionInPipeline:
 
     def test_completion_policy_builds_from_config(self):
         """The pipeline should correctly build a completion policy from config."""
+        from qreduce.experiments.configuration import (
+            ExperimentConfig,
+            ExperimentReductionPolicy,
+        )
         from qreduce.models import (
             ClassicalSolveOptions,
             MISExecutionOptions,
-            ReductionPolicy,
-            ResolvedRunConfig,
             RunIdentity,
         )
-        from qreduce.pipeline.single_pass import _build_completion_policy
+        from qreduce.reduction.engine import _build_completion_policy
         from qreduce.status import PostcheckMode
 
         # Create a minimal resolved config with completion enabled
@@ -286,7 +288,7 @@ class TestCompletionInPipeline:
             completion_policy_id="greedy_by_weight",
         )
 
-        reduction_policy = ReductionPolicy(
+        reduction_policy = ExperimentReductionPolicy(
             max_reduction_rounds=1,
             max_end_to_end_runtime_seconds=0,
             candidate_domain_max_items=100,
@@ -309,7 +311,7 @@ class TestCompletionInPipeline:
             postcheck_mode=PostcheckMode.STRICT,
         )
 
-        config = ResolvedRunConfig(
+        config = ExperimentConfig(
             schema_version="1.0",
             run_identity=RunIdentity(run_id="test"),
             mis_solver_id="test_mis",
@@ -321,7 +323,7 @@ class TestCompletionInPipeline:
             allow_noncertifying_penalty=False,
         )
 
-        policy = _build_completion_policy(config)
+        policy = _build_completion_policy(config.for_round(0))
 
         assert policy.enabled is True
         assert policy.policy_id == CompletionPolicyId.GREEDY_BY_WEIGHT

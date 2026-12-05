@@ -36,18 +36,19 @@ def _check_docstrings(cls: type) -> list[str]:
 
 
 class TestDomainContractDocstrings:
-    """Verify ReducibleProblemAdapter methods have docstrings."""
+    """Verify both sides of the adapter boundary are documented."""
 
-    def test_reducible_problem_adapter_methods_documented(self):
-        from qreduce.domains.contracts import ReducibleProblemAdapter
+    def test_reduction_adapter_methods_documented(self):
+        from qreduce.domains import ReductionAdapter
 
-        missing = _check_docstrings(ReducibleProblemAdapter)
-        assert not missing, f"ReducibleProblemAdapter methods missing docstrings: {missing}"
+        assert ReductionAdapter.__doc__
+        assert not _check_docstrings(ReductionAdapter)
 
-    def test_reducible_problem_adapter_class_documented(self):
-        from qreduce.domains.contracts import ReducibleProblemAdapter
+    def test_experiment_adapter_methods_documented(self):
+        from qreduce.experiments.contracts import ExperimentAdapter
 
-        assert ReducibleProblemAdapter.__doc__, "ReducibleProblemAdapter class needs a docstring"
+        assert ExperimentAdapter.__doc__
+        assert not _check_docstrings(ExperimentAdapter)
 
 
 class TestClassicalBackendDocstrings:

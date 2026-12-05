@@ -1,8 +1,10 @@
 # Esperimenti interni
 
-Gli esperimenti interni di QReduce verificano la pipeline con famiglie di
-problemi specifiche. Ogni famiglia implementa un adapter di dominio, policy di
-riduzione e post-check dedicati.
+Gli esperimenti interni implementano il workflow end-to-end di QReduce per
+famiglie specifiche. Ogni famiglia possiede la formulazione, l'adapter,
+le policy di grafo e il post-check. L'orchestratore sperimentale gestisce
+baseline, round, recovery e scelta del backend residuo in base alla
+configurazione; il runner pubblica i risultati.
 
 ## Organizzazione per famiglia
 
@@ -14,12 +16,37 @@ notebooks/experiments/<famiglia>/      # notebook di visualizzazione
 outputs/<famiglia>/<run_id>/           # artifact serializzati
 ```
 
-Le famiglie sono indipendenti: ogni adapter implementa il contratto
-`ReducibleProblemAdapter` con la propria semantica di dominio.
+Le famiglie sono indipendenti. Il `ReductionAdapter` fornisce al core grafo,
+protezioni, controlli preliminari e manifest. L'adapter applicativo costruisce
+il residuo dal manifest e verifica la soluzione sul problema originale; una
+classe concreta può implementare entrambi i ruoli.
 Parser e loader sono separati dagli adapter; non si deduce un adapter
 universale da modelli MIP generici. Gli esperimenti restano nel repository e
 sono esclusi dal wheel. I benchmark del solo core MWIS sono distinti dagli
 esperimenti end-to-end.
+
+## Solve del residuo e verifica
+
+La baseline risolve il modello completo senza chiamare `run_reduction` e
+senza backend MWIS. Nei run ridotti, ogni round produce un dominio candidato
+e un manifest. Gli esperimenti applicano i fissaggi e passano al solver
+classico il residuo, mantenendo obiettivo e vincoli originali. CPLEX e SCIP
+compattano il modello sostituendo esattamente i fissaggi espliciti prima della
+traduzione nativa. L'export contiene il modello nativo compatto; il risultato
+conserva dimensioni e mappa di ricostruzione. I valori eliminati sono
+ricostruiti prima del post-check contro vincoli originali e fissaggi cumulativi.
+Un ottimo sul residuo non certifica l'ottimo originale. Le QPU sono usate per
+il MWIS, non per il solve residuo.
+
+Se configurato, il recovery amplia nello stesso round un dominio troppo
+piccolo o un residuo dichiarato inammissibile, usando il ranking esistente
+senza nuovo campionamento MWIS. Timeout ed errori del solver non dimostrano
+inammissibilità. Il budget end-to-end è condiviso da tutti i round e tentativi.
+
+Writer, loader, cataloghi e confronto dei run usano solo lo schema `1.1`
+del manifest degli artifact. Versioni non supportate sono rifiutate: gli
+output storici restano invariati e i run in formato dismesso vanno rigenerati
+per aprirli con gli strumenti correnti.
 
 ## Prove CLI locali
 
@@ -36,12 +63,13 @@ poetry run python -m qreduce.experiments.portfolio_sr ...
 
 Runner, lettura degli artifact e loader sono condivisi tra tutte le famiglie:
 
-- `qreduce.experiments.runner`: esegue la pipeline e pubblica gli artifact;
+- `qreduce.experiments.runner`: invoca il workflow e pubblica gli artifact;
+- `qreduce.experiments.workflow`: coordina riduzione, solve e post-check;
 - `qreduce.experiments.artifacts`: legge e valida run esistenti;
 - `qreduce.experiments.load_experiment_run`: entry point per i notebook.
 
 La pubblicazione è atomica: una directory viene creata solo al completamento.
-Un run con esito `failed` (failure normalizzata della pipeline) è comunque
+Un run con esito `failed` (failure normalizzata del workflow) è comunque
 pubblicato come risultato analizzabile.
 
 **Errori non pubblicati:**
@@ -56,7 +84,7 @@ Ogni run produce una directory `{output_root}/{run_id}/` contenente:
 
 | File                      | Contenuto                                    | Presenza      |
 |---------------------------|----------------------------------------------|---------------|
-| `run_result.json`         | Risultato completo della pipeline            | sempre        |
+| `run_result.json`         | Risultato completo del workflow              | sempre        |
 | `config_used.json`        | Configurazione effettiva                     | sempre        |
 | `problem.json`            | Problema serializzato                        | sempre        |
 | `experiment_metadata.json`| Metadati del run (timestamp, family, etc.)   | sempre        |

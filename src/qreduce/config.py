@@ -3,16 +3,8 @@
 import math
 from dataclasses import dataclass, replace
 
-from qreduce.models import MISExecutionOptions, ResolvedRunConfig
+from qreduce.models import MISExecutionOptions, ReductionConfig
 from qreduce.status import TerminalReason
-
-# Default timeout for classical solver invocations when not explicitly configured.
-# Used by experiment interfaces (portfolio, facility_location, web) as the default
-# value for classical_time_limit_seconds.
-DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS: float = 60.0
-
-# Default time limit for end-to-end pipeline execution when not configured.
-DEFAULT_END_TO_END_RUNTIME_SECONDS: float = 60.0
 
 LOCAL_CHAIN_EMBEDDING_PROFILES = ("pegasus_p16", "zephyr_z12")
 
@@ -22,10 +14,10 @@ DEFAULT_DWAVE_NUM_READS = 1
 DEFAULT_IBM_QPU_SHOTS = 1024
 
 
-def resolve_mis_sampling(config: ResolvedRunConfig) -> ResolvedRunConfig:
+def resolve_mis_sampling(config: ReductionConfig) -> ReductionConfig:
     """Resolve the default sampling budgets for built-in backends."""
     execution = config.mis_execution
-    if execution is None or config.reduction.max_reduction_rounds == 0:
+    if execution is None:
         return config
     params = dict(execution.provider_parameters)
     match config.mis_solver_id:
@@ -145,9 +137,17 @@ class EffectiveTimeout:
     is_unlimited: bool = False
 
 
-def validate_resolved_run_config(config: ResolvedRunConfig) -> ValidationResult:
-    """Validate static invariants without inspecting a reduction graph."""
+def validate_reduction_config(config: ReductionConfig) -> ValidationResult:
+    """Validate one reduction request without inspecting its domain graph."""
     issues: list[ValidationIssue] = []
+    _validate_reduction_fields(issues, config, active=True)
+    return ValidationResult.invalid(*issues) if issues else ValidationResult.valid()
+
+
+def _validate_reduction_fields(
+    issues: list[ValidationIssue], config: ReductionConfig, *, active: bool,
+) -> None:
+    """Share MWIS validation with experiment configuration, including baselines."""
     reduction = config.reduction
     execution = config.mis_execution
     completion_policies = {"disabled", "greedy_by_weight", "greedy_by_degree", "greedy_weight_degree"}
@@ -157,24 +157,12 @@ def validate_resolved_run_config(config: ResolvedRunConfig) -> ValidationResult:
         _add_issue(issues, "unknown_policy", "mis_execution.completion_policy_id", "Unknown completion policy.")
     elif execution is not None and isinstance(execution.completion_enabled, bool) and execution.completion_enabled == (execution.completion_policy_id == "disabled"):
         _add_issue(issues, "inconsistent_policy", "mis_execution.completion_policy_id", "Completion flag and policy must agree; enable with a non-disabled policy.")
-    classical = config.classical_solve
-
-    if classical.model_export_enabled and (
-        not isinstance(classical.model_export_path, str)
-        or not classical.model_export_path.strip()
-    ):
-        _add_issue(
-            issues, "missing_export_path", "classical_solve.model_export_path",
-            "Model export requires an explicit non-blank file path.",
-        )
 
     _require_nonempty(issues, "schema_version", config.schema_version)
     _require_nonempty(issues, "run_identity.run_id", config.run_identity.run_id)
-    if type(reduction.max_reduction_rounds) is int and reduction.max_reduction_rounds == 0:
-        if config.mis_solver_id is not None or execution is not None:
-            _add_issue(issues, "mis_requires_reduction", "mis_solver_id",
-                       "mis_solver_id and mis_execution must be absent for a classical-only run.")
-    else:
+    _require_int_at_least(issues, "round_index", config.round_index, 0)
+    _require_finite_nonnegative(issues, "max_reduction_runtime_seconds", config.max_reduction_runtime_seconds)
+    if active:
         if not isinstance(config.mis_solver_id, str) or not config.mis_solver_id.strip():
             _add_issue(issues, "missing_mis_solver", "mis_solver_id",
                        "Active reduction requires an explicit MIS backend (mis_solver_id).")
@@ -188,39 +176,6 @@ def validate_resolved_run_config(config: ResolvedRunConfig) -> ValidationResult:
             issues, "blank_value", "mis_execution.requested_device_id",
             "Device ID must be a non-blank string.",
         )
-    _require_nonempty(
-        issues, "classical_solve.classical_solver_id", classical.classical_solver_id
-    )
-
-    _require_int_at_least(
-        issues,
-        "reduction.max_reduction_rounds",
-        reduction.max_reduction_rounds,
-        0,
-    )
-    # Recovery requires at least one reduction round
-    if reduction.max_reduction_rounds == 0:
-        if reduction.max_recovery_attempts != 0:
-            _add_issue(
-                issues,
-                "recovery_requires_reduction",
-                "reduction.max_recovery_attempts",
-                "Recovery requires max_reduction_rounds >= 1.",
-            )
-        if reduction.recovery_policy_on_domain_too_small != "fail":
-            _add_issue(
-                issues,
-                "recovery_requires_reduction",
-                "reduction.recovery_policy_on_domain_too_small",
-                "Recovery requires max_reduction_rounds >= 1.",
-            )
-        if reduction.recovery_policy_on_infeasible != "fail":
-            _add_issue(
-                issues,
-                "recovery_requires_reduction",
-                "reduction.recovery_policy_on_infeasible",
-                "Recovery requires max_reduction_rounds >= 1.",
-            )
     _require_int_at_least(
         issues,
         "reduction.candidate_domain_min_items",
@@ -246,53 +201,6 @@ def validate_resolved_run_config(config: ResolvedRunConfig) -> ValidationResult:
         reduction.num_source_mis_candidates,
         1,
     )
-    _require_int_at_least(
-        issues,
-        "reduction.target_binary_variables",
-        reduction.target_binary_variables,
-        0,
-    )
-    _require_finite_at_least(
-        issues, "reduction.min_reduction_ratio", reduction.min_reduction_ratio, 0.0
-    )
-    if reduction.min_reduction_ratio > 1.0:
-        _add_issue(
-            issues,
-            "ratio_above_one",
-            "reduction.min_reduction_ratio",
-            "min_reduction_ratio cannot exceed 1.",
-        )
-    _require_finite_nonnegative(
-        issues,
-        "reduction.max_end_to_end_runtime_seconds",
-        reduction.max_end_to_end_runtime_seconds,
-    )
-    _validate_recovery_policy(
-        issues,
-        "reduction.recovery_policy_on_domain_too_small",
-        reduction.recovery_policy_on_domain_too_small,
-    )
-    _validate_recovery_policy(
-        issues,
-        "reduction.recovery_policy_on_infeasible",
-        reduction.recovery_policy_on_infeasible,
-    )
-    _require_int_at_least(
-        issues,
-        "reduction.max_recovery_attempts",
-        reduction.max_recovery_attempts,
-        0,
-    )
-    if reduction.max_recovery_attempts > 0 and (
-        reduction.recovery_policy_on_domain_too_small == "fail"
-        and reduction.recovery_policy_on_infeasible == "fail"
-    ):
-        _add_issue(
-            issues,
-            "recovery_attempts_without_policy",
-            "reduction.max_recovery_attempts",
-            "max_recovery_attempts > 0 requires at least one recovery policy other than fail.",
-        )
 
     if config.lambda_edge is None and config.lambda_edge_policy is None:
         _add_issue(
@@ -358,27 +266,7 @@ def validate_resolved_run_config(config: ResolvedRunConfig) -> ValidationResult:
 
     if execution is not None:
         _validate_mis_execution(issues, execution)
-
-    _require_finite_nonnegative(
-        issues, "classical_solve.time_limit_seconds", classical.time_limit_seconds
-    )
-    if classical.mip_gap_tolerance is not None:
-        _require_finite_at_least(
-            issues,
-            "classical_solve.mip_gap_tolerance",
-            classical.mip_gap_tolerance,
-            0.0,
-        )
-    if classical.threads is not None:
-        _require_int_at_least(issues, "classical_solve.threads", classical.threads, 1)
-    for field in (
-        "primal_feasibility_tolerance", "integrality_tolerance",
-        "objective_recomputation_absolute_tolerance", "objective_recomputation_relative_tolerance",
-    ):
-        _require_finite_at_least(issues, f"classical_solve.{field}", getattr(classical, field), 0.0)
-    if execution is not None:
-        _validate_mis_compilation(issues, config, execution)
-    return ValidationResult.invalid(*issues) if issues else ValidationResult.valid()
+        _validate_mis_compilation(issues, config, execution, active=active)
 
 
 def _validate_mis_execution(issues: list[ValidationIssue], execution: MISExecutionOptions) -> None:
@@ -420,9 +308,8 @@ def _validate_mis_execution(issues: list[ValidationIssue], execution: MISExecuti
 
 
 def _validate_mis_compilation(
-    issues: list[ValidationIssue], config: ResolvedRunConfig, execution: MISExecutionOptions,
+    issues: list[ValidationIssue], config: ReductionConfig, execution: MISExecutionOptions, *, active: bool,
 ) -> None:
-    reduction = config.reduction
     # Embedding profile validation
     # Distinguish between: key absent (OK), key=string (validate), key=None (reject)
     compilation_params = execution.compilation_parameters
@@ -467,7 +354,7 @@ def _validate_mis_compilation(
                     "mis_solver_id='dwave_simulated_annealing'.",
                 )
             # Hardware profile requires reduction enabled
-            if reduction.max_reduction_rounds == 0:
+            if not active:
                 _add_issue(
                     issues,
                     "embedding_requires_reduction",
@@ -480,7 +367,7 @@ def _validate_mis_compilation(
             compilation_params["chain_strength"],
             embedding_profile=embedding_profile,
             solver_id=config.mis_solver_id,
-            reduction_active=reduction.max_reduction_rounds > 0,
+            reduction_active=active,
         )
         if error:
             _add_issue(issues, "invalid_chain_strength", "mis_execution.compilation_parameters.chain_strength", error)
@@ -682,18 +569,3 @@ def _require_optional_timeout(
     """
     if value is not None:
         _require_finite_nonnegative(issues, field, value)
-
-
-_VALID_RECOVERY_POLICIES = frozenset({"fail", "retry_with_larger_domain"})
-
-
-def _validate_recovery_policy(
-    issues: list[ValidationIssue], field: str, value: str
-) -> None:
-    if value not in _VALID_RECOVERY_POLICIES:
-        _add_issue(
-            issues,
-            "invalid_recovery_policy",
-            field,
-            f"Recovery policy must be one of: {', '.join(sorted(_VALID_RECOVERY_POLICIES))}.",
-        )

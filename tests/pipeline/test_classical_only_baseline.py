@@ -18,17 +18,19 @@ from qreduce.domains import (
     LogicalVariableCounts,
     ProtectionDeclaration,
 )
+from qreduce.experiments.configuration import (
+    ExperimentConfig,
+    ExperimentReductionPolicy,
+)
+from qreduce.experiments.workflow import ExperimentWorkflowResult, run_workflow
 from qreduce.models import (
     ClassicalSolveOptions,
     LambdaEdgePolicy,
     MISExecutionOptions,
     PolicyProvenance,
-    ReductionPolicy,
-    ResolvedRunConfig,
     RunIdentity,
 )
 from qreduce.mwis import ReductionGraph
-from qreduce.pipeline import PipelineRunResult, run_pipeline
 from qreduce.solving.mwis import MISSolverRegistry
 from qreduce.solving.residual import (
     ClassicalModelProvider,
@@ -58,7 +60,7 @@ def test_baseline_rejects_invalid_classical_result(value):
 
     registry = ClassicalSolverRegistry(include_builtins=False)
     registry.register("recording", InvalidSolver)
-    result = run_pipeline(SimpleProblem([SimpleItem("a")]), SimpleAdapter(),
+    result = run_workflow(SimpleProblem([SimpleItem("a")]), SimpleAdapter(),
                           make_classical_only_config(), classical_solver_registry=registry)
     assert result.run_result.terminal_reason is TerminalReason.CLASSICAL_SOLVER_FAILED
     assert result.run_result.adoption_status is AdoptionStatus.NOT_ADOPTED
@@ -74,7 +76,7 @@ def test_baseline_rejects_invalid_postcheck_result(value):
 
     registry = ClassicalSolverRegistry(include_builtins=False)
     registry.register("recording", RecordingClassicalSolver)
-    result = run_pipeline(SimpleProblem([SimpleItem("a")]), InvalidAdapter(),
+    result = run_workflow(SimpleProblem([SimpleItem("a")]), InvalidAdapter(),
                           make_classical_only_config(), classical_solver_registry=registry)
     assert result.run_result.terminal_reason is TerminalReason.ADAPTER_FAILURE
     assert result.run_result.adoption_status is AdoptionStatus.NOT_ADOPTED
@@ -104,7 +106,7 @@ def test_baseline_metric_failures_preserve_postcheck(mode, feasible):
         adapter.evaluate_domain_metrics = None
     registry = ClassicalSolverRegistry(include_builtins=False)
     registry.register("recording", RecordingClassicalSolver)
-    result = run_pipeline(SimpleProblem([SimpleItem("a")]), adapter,
+    result = run_workflow(SimpleProblem([SimpleItem("a")]), adapter,
                           make_classical_only_config(), classical_solver_registry=registry)
     assert result.run_result.terminal_reason is TerminalReason.ADAPTER_FAILURE
     assert result.run_result.adoption_status is AdoptionStatus.NOT_ADOPTED
@@ -128,7 +130,7 @@ def test_baseline_evaluates_metrics_after_negative_postcheck():
     adapter = NegativeAdapter()
     registry = ClassicalSolverRegistry(include_builtins=False)
     registry.register("recording", RecordingClassicalSolver)
-    result = run_pipeline(SimpleProblem([SimpleItem("a")]), adapter,
+    result = run_workflow(SimpleProblem([SimpleItem("a")]), adapter,
                           make_classical_only_config(), classical_solver_registry=registry)
     assert adapter.called
     assert result.run_result.terminal_reason is TerminalReason.POSTCHECK_FAILED
@@ -306,9 +308,9 @@ def make_classical_only_config(
     max_rounds: int = 0,
     classical_solver_id: str = "recording",
     mis_solver_id: str = "failing_mis",
-) -> ResolvedRunConfig:
+) -> ExperimentConfig:
     """Create a test configuration for classical-only baseline."""
-    reduction = ReductionPolicy(
+    reduction = ExperimentReductionPolicy(
         max_reduction_rounds=max_rounds,
         candidate_domain_min_items=1,
         candidate_domain_max_items=100,
@@ -320,7 +322,7 @@ def make_classical_only_config(
         recovery_policy_on_infeasible="fail",
         max_recovery_attempts=0,
     )
-    return ResolvedRunConfig(
+    return ExperimentConfig(
         schema_version="1.0",
         reduction=reduction,
         lambda_edge=10.0,
@@ -374,13 +376,13 @@ class TestClassicalOnlyBaseline:
         mis_registry = MISSolverRegistry(include_builtins=False)
         mis_registry.register("failing_mis", FailingMISSolver)
 
-        result = run_pipeline(
+        result = run_workflow(
             problem, adapter, config,
             classical_solver_registry=classical_registry,
             mis_solver_registry=mis_registry,
         )
 
-        assert isinstance(result, PipelineRunResult)
+        assert isinstance(result, ExperimentWorkflowResult)
         assert result.run_result.run_status == RunStatus.SUCCESS
         assert result.is_classical_only is True
         assert result.reduction_round_count == 0
@@ -402,7 +404,7 @@ class TestClassicalOnlyBaseline:
         mis_registry.register("failing_mis", FailingMISSolver)
 
         # This should succeed because MIS is never invoked
-        result = run_pipeline(
+        result = run_workflow(
             problem, adapter, config,
             classical_solver_registry=classical_registry,
             mis_solver_registry=mis_registry,
@@ -424,7 +426,7 @@ class TestClassicalOnlyBaseline:
         mis_registry = MISSolverRegistry(include_builtins=False)
         mis_registry.register("failing_mis", FailingMISSolver)
 
-        run_pipeline(
+        run_workflow(
             problem, adapter, config,
             classical_solver_registry=classical_registry,
             mis_solver_registry=mis_registry,
@@ -448,7 +450,7 @@ class TestClassicalOnlyBaseline:
         mis_registry = MISSolverRegistry(include_builtins=False)
         mis_registry.register("failing_mis", FailingMISSolver)
 
-        result = run_pipeline(
+        result = run_workflow(
             problem, adapter, config,
             classical_solver_registry=classical_registry,
             mis_solver_registry=mis_registry,
@@ -473,7 +475,7 @@ class TestClassicalOnlyBaseline:
         mis_registry = MISSolverRegistry(include_builtins=False)
         mis_registry.register("failing_mis", FailingMISSolver)
 
-        result = run_pipeline(
+        result = run_workflow(
             problem, adapter, config,
             classical_solver_registry=classical_registry,
             mis_solver_registry=mis_registry,
@@ -497,7 +499,7 @@ class TestClassicalOnlyBaseline:
         mis_registry = MISSolverRegistry(include_builtins=False)
         mis_registry.register("failing_mis", FailingMISSolver)
 
-        result = run_pipeline(
+        result = run_workflow(
             problem, adapter, config,
             classical_solver_registry=classical_registry,
             mis_solver_registry=mis_registry,
@@ -518,7 +520,7 @@ class TestClassicalOnlyBaseline:
         mis_registry = MISSolverRegistry(include_builtins=False)
         mis_registry.register("failing_mis", FailingMISSolver)
 
-        result = run_pipeline(
+        result = run_workflow(
             problem, adapter, config,
             classical_solver_registry=classical_registry,
             mis_solver_registry=mis_registry,
@@ -542,7 +544,7 @@ class TestClassicalOnlyBaseline:
         mis_registry = MISSolverRegistry(include_builtins=False)
         mis_registry.register("failing_mis", FailingMISSolver)
 
-        run_pipeline(
+        run_workflow(
             problem, adapter, config,
             classical_solver_registry=classical_registry,
             mis_solver_registry=mis_registry,
@@ -595,7 +597,7 @@ class TestClassicalOnlyWithRealSolver:
             ),
         )
 
-        result = run_pipeline(inputs.problem, inputs.adapter, config)
+        result = run_workflow(inputs.problem, inputs.adapter, config)
 
         assert result.run_result.run_status == RunStatus.SUCCESS
         assert result.is_classical_only is True
@@ -622,7 +624,7 @@ class TestClassicalOnlyEdgeCases:
         mis_registry = MISSolverRegistry(include_builtins=False)
         mis_registry.register("failing_mis", FailingMISSolver)
 
-        result = run_pipeline(
+        result = run_workflow(
             problem, adapter, config,
             classical_solver_registry=classical_registry,
             mis_solver_registry=mis_registry,
@@ -643,7 +645,7 @@ class TestClassicalOnlyEdgeCases:
         mis_registry = MISSolverRegistry(include_builtins=False)
         mis_registry.register("failing_mis", FailingMISSolver)
 
-        result = run_pipeline(
+        result = run_workflow(
             problem, adapter, config,
             classical_solver_registry=classical_registry,
             mis_solver_registry=mis_registry,

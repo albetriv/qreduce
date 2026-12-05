@@ -15,6 +15,17 @@ def validate_round_manifest(
         raise ValueError("Manifest round index does not match the current round.")
     if set(manifest.retained_item_ids) | set(manifest.excluded_item_ids) != set(input_item_ids):
         raise ValueError("Manifest must partition exactly the input domain.")
+    _validate_assignments((manifest,))
+
+
+def _validate_assignments(manifests: tuple[FixingManifest, ...]) -> None:
+    assignments: dict[str, float] = {}
+    for manifest in manifests:
+        for entry in manifest.entries:
+            for variable, value in entry.variable_values.items():
+                if variable in assignments and assignments[variable] != value:
+                    raise ValueError(f"Conflicting cumulative fixing for variable {variable!r}.")
+                assignments[variable] = value
 
 
 def validate_manifest_sequence(
@@ -42,12 +53,7 @@ def cumulative_fixing_manifest(
         raise ValueError("At least one round manifest is required.")
     retained = validate_manifest_sequence(original_item_ids, manifests)
     entries = tuple(entry for manifest in manifests for entry in manifest.entries)
-    assignments: dict[str, float] = {}
-    for entry in entries:
-        for variable, value in entry.variable_values.items():
-            if variable in assignments and assignments[variable] != value:
-                raise ValueError(f"Conflicting cumulative fixing for variable {variable!r}.")
-            assignments[variable] = value
+    _validate_assignments(manifests)
     excluded_set = set(original_item_ids) - set(retained)
     return FixingManifest(
         retained_item_ids=retained,

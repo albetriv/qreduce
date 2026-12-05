@@ -20,10 +20,9 @@ from qreduce.logging_context import (
 # Logger names that may be modified during tests
 _LOGGERS_TO_SNAPSHOT = [
     "qreduce",
-    "qreduce.pipeline",
-    "qreduce.pipeline.unified",
-    "qreduce.pipeline.single_pass",
-    "qreduce.pipeline.multi_round",
+    "qreduce.experiments.workflow",
+    "qreduce.experiments.workflow_rounds",
+    "qreduce.reduction.engine",
     "qreduce.experiments",
     "qreduce.experiments.runner",
     "qreduce.solving",
@@ -462,7 +461,7 @@ class TestLibraryBehavior:
         root_logger.addHandler(app_handler)
 
         # qreduce logger should propagate to root when propagate=True
-        qreduce_logger = logging.getLogger("qreduce.pipeline")
+        qreduce_logger = logging.getLogger("qreduce.reduction.engine")
         qreduce_logger.setLevel(logging.DEBUG)
 
         # Enable propagation for this test
@@ -475,7 +474,7 @@ class TestLibraryBehavior:
 
         content = log_file.read_text()
         assert "Library log message" in content
-        assert "qreduce.pipeline" in content
+        assert "qreduce.reduction.engine" in content
         # Note: cleanup_logging fixture will restore original propagate value
 
 
@@ -521,7 +520,8 @@ class TestLoggingIntegration:
         script.write_text("""
 import sys
 import qreduce
-from qreduce.pipeline import run_pipeline
+from qreduce.experiments.workflow import run_workflow
+from qreduce.reduction import run_reduction
 # Just importing should not produce any output
 print("OK")
 """)

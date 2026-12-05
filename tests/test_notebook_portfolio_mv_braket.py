@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 
 from qreduce.artifacts.metadata import sha256_hex
+from qreduce.experiments.artifacts import ExperimentArtifactError
 from qreduce.experiments.portfolio_mv.identity import portfolio_identity
+from qreduce.notebooks.portfolio_mv import available_runs, load_run_view
 from qreduce.notebooks.portfolio_mv_braket import (
     BASELINE_RUN,
     QPU_RECOVERED_RUN,
@@ -117,6 +119,7 @@ def publish(root, run_id, *, metadata=None, classic=False):
         "run_status": "success",
         "created_at": "fixture",
         "round_count": int(not classic),
+        "is_classical_only": classic,
         "files": {name: sha256_hex(data) for name, data in files.items()},
     }
     for name, data in files.items():
@@ -203,6 +206,18 @@ def test_generic_braket_identity_fallback(tmp_path, case):
     }))
     run = load_braket_ptf12(tmp_path, SV1_RUN, device_type="SIMULATOR")
     assert run.status == ("validato" if case in {"missing", "null"} else "non validato")
+
+
+def test_notebook_loads_only_supported_run_artifacts(tmp_path):
+    current = publish(tmp_path, SV1_RUN, metadata=metadata("SIMULATOR"))
+    legacy = publish(tmp_path, "legacy", metadata=metadata("SIMULATOR"))
+    rewrite(legacy, "run_manifest.json", lambda row: row.update(artifact_schema_version="1.0"), rehash=False)
+
+    view = load_run_view(tmp_path, SV1_RUN)
+    assert view.round_result == json.loads((current / ROUND_FILE).read_text())
+    assert available_runs(tmp_path) == [SV1_RUN]
+    with pytest.raises(ExperimentArtifactError, match=r"Unsupported artifact schema version '1\.0'"):
+        load_run_view(tmp_path, "legacy")
 
 
 def test_missing_and_partial_are_explicit(tmp_path):

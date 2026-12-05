@@ -248,7 +248,7 @@ def test_cli_zero_values_are_preserved(monkeypatch, arg_name, arg_value, expecte
 
 def test_cli_recovery_policy_passes_real_validator(monkeypatch, tmp_path):
     """Recovery policy built by CLI passes the actual configuration validator."""
-    from qreduce.config import validate_resolved_run_config
+    from qreduce.experiments.configuration import validate_experiment_config
     from qreduce.experiments.portfolio_mv import __main__ as cli_module
     from qreduce.experiments.portfolio_mv.inputs import build_synthetic_portfolio_inputs
 
@@ -279,13 +279,13 @@ def test_cli_recovery_policy_passes_real_validator(monkeypatch, tmp_path):
     inputs = build_synthetic_portfolio_inputs("_test", mis_solver_id="dwave_simulated_annealing", asset_count=6)
     from dataclasses import replace
     config = replace(inputs.config, reduction=policy)
-    result = validate_resolved_run_config(config)
+    result = validate_experiment_config(config)
     assert result.is_valid, f"Validation failed: {[i.message for i in result.issues]}"
 
 
 def test_cli_zero_runtime_is_accepted_as_unlimited(monkeypatch, tmp_path):
     """A zero runtime limit passed via CLI is accepted as unlimited (no time limit)."""
-    from qreduce.config import validate_resolved_run_config
+    from qreduce.experiments.configuration import validate_experiment_config
     from qreduce.experiments.portfolio_mv import __main__ as cli_module
     from qreduce.experiments.portfolio_mv.inputs import build_synthetic_portfolio_inputs
 
@@ -314,6 +314,6 @@ def test_cli_zero_runtime_is_accepted_as_unlimited(monkeypatch, tmp_path):
     inputs = build_synthetic_portfolio_inputs("_test", mis_solver_id="dwave_simulated_annealing", asset_count=6)
     from dataclasses import replace
     config = replace(inputs.config, reduction=policy)
-    result = validate_resolved_run_config(config)
+    result = validate_experiment_config(config)
     # Zero runtime limit should now be accepted (means unlimited)
     assert result.is_valid, f"Zero runtime limit should be accepted as unlimited: {result.issues}"

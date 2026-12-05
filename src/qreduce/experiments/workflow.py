@@ -1,4 +1,4 @@
-"""Unified pipeline orchestration for QReduce reduction and classical solve."""
+"""End-to-end orchestration for QReduce experiments."""
 
 import logging
 from collections.abc import Mapping
@@ -10,8 +10,6 @@ from qreduce.artifacts.metadata import redact_metadata, to_primitive
 from qreduce.config import (
     ValidationResult,
     effective_timeout,
-    resolve_mis_sampling,
-    validate_resolved_run_config,
 )
 from qreduce.domains import (
     DomainEvaluationMetric,
@@ -19,20 +17,26 @@ from qreduce.domains import (
     FixingManifest,
     LogicalVariableCounts,
     ProtectionDeclaration,
-    ReducibleProblemAdapter,
 )
-from qreduce.logging_context import logging_context
-from qreduce.models import ResolvedRunConfig, RunResult
-from qreduce.pipeline.classical_execution import (
+from qreduce.experiments.classical_execution import (
     evaluate_domain_metrics,
     execute_classical_solver,
+    validate_logical_counts,
 )
-from qreduce.pipeline.context import compute_input_hash, validate_logical_counts
-from qreduce.pipeline.recovery import RecoveryAttempt
-from qreduce.pipeline.single_pass import (
+from qreduce.experiments.configuration import (
+    ExperimentConfig,
+    resolve_experiment_sampling,
+    validate_experiment_config,
+)
+from qreduce.experiments.contracts import ExperimentAdapter
+from qreduce.experiments.recovery import RecoveryAttempt
+from qreduce.experiments.workflow_outcome import RunResult
+from qreduce.logging_context import logging_context
+from qreduce.reduction import (
     CandidateDomainItemRecord,
     CandidateRecord,
 )
+from qreduce.reduction.context import compute_input_hash
 from qreduce.solving.mwis import (
     MISBackendResult,
     MISCompilationResult,
@@ -101,10 +105,10 @@ class ReductionRoundResult:
 
 
 @dataclass(frozen=True, slots=True)
-class PipelineRunResult:
+class ExperimentWorkflowResult:
     """Complete in-memory, serializable output of a unified QReduce pipeline run.
 
-    This is the single top-level result type for the public pipeline API.
+    The experiment result combines reduction, residual solve and verification.
 
     Semantics by max_reduction_rounds:
     - 0: Classical baseline, round_results is empty, no reduction applied
@@ -113,7 +117,7 @@ class PipelineRunResult:
     """
 
     run_result: RunResult
-    resolved_config: ResolvedRunConfig
+    resolved_config: ExperimentConfig
 
     # Reduction rounds (empty for classical-only baseline)
     round_results: tuple[ReductionRoundResult, ...] = ()
@@ -170,15 +174,15 @@ class PipelineRunResult:
         return redact_metadata(to_primitive(self))  # type: ignore[return-value]
 
 
-def run_pipeline(
+def run_workflow(
     problem: object,
-    adapter: ReducibleProblemAdapter,
-    config: ResolvedRunConfig,
+    adapter: ExperimentAdapter,
+    config: ExperimentConfig,
     *,
     mis_solver_registry: MISSolverRegistry | None = None,
     classical_solver_registry: ClassicalSolverRegistry | None = None,
     _model_export_write_path: str | None = None,
-) -> PipelineRunResult:
+) -> ExperimentWorkflowResult:
     """Execute the unified QReduce pipeline.
 
     Behavior is determined by config.reduction.max_reduction_rounds:
@@ -194,7 +198,7 @@ def run_pipeline(
     path). The backend writes to _model_export_write_path; the runner is responsible
     for moving the file to the final path after successful completion.
     """
-    config = resolve_mis_sampling(config)
+    config = resolve_experiment_sampling(config)
     run_id = config.run_identity.run_id
     max_rounds = config.reduction.max_reduction_rounds
 
@@ -209,7 +213,7 @@ def run_pipeline(
         started_at = perf_counter()
 
         # Validate configuration
-        validation = validate_resolved_run_config(config)
+        validation = validate_experiment_config(config)
         if not validation.is_valid:
             logger.warning(
                 "Configuration validation failed: %s",
@@ -230,7 +234,9 @@ def run_pipeline(
             )
         else:
             logger.info("Executing reduction pipeline with up to %d rounds", max_rounds)
-            result = _run_reduction_pipeline(
+            from qreduce.experiments.workflow_rounds import _run_reduction_rounds
+
+            result = _run_reduction_rounds(
                 problem, adapter, config,
                 mis_solver_registry=mis_solver_registry,
                 classical_solver_registry=classical_solver_registry,
@@ -243,7 +249,7 @@ def run_pipeline(
         return result
 
 
-def _log_pipeline_result(result: PipelineRunResult, elapsed: float) -> None:
+def _log_pipeline_result(result: ExperimentWorkflowResult, elapsed: float) -> None:
     """Log the final pipeline result."""
     run_result = result.run_result
     status = run_result.run_status.value
@@ -269,13 +275,13 @@ def _log_pipeline_result(result: PipelineRunResult, elapsed: float) -> None:
 
 def _run_classical_only(
     problem: object,
-    adapter: ReducibleProblemAdapter,
-    config: ResolvedRunConfig,
+    adapter: ExperimentAdapter,
+    config: ExperimentConfig,
     *,
     classical_solver_registry: ClassicalSolverRegistry | None = None,
     started_at: float,
     _model_export_write_path: str | None = None,
-) -> PipelineRunResult:
+) -> ExperimentWorkflowResult:
     """Execute classical-only baseline without any MWIS reduction.
 
     This path:
@@ -554,7 +560,7 @@ def _run_classical_only(
         policy_hash=config.policy_provenance.policy_hash,
     )
 
-    return PipelineRunResult(
+    return ExperimentWorkflowResult(
         run_result=run_result,
         resolved_config=config,
         round_results=(),  # No reduction rounds for classical-only
@@ -576,39 +582,13 @@ def _run_classical_only(
     )
 
 
-def _run_reduction_pipeline(
-    problem: object,
-    adapter: ReducibleProblemAdapter,
-    config: ResolvedRunConfig,
-    *,
-    mis_solver_registry: MISSolverRegistry | None = None,
-    classical_solver_registry: ClassicalSolverRegistry | None = None,
-    started_at: float,
-    _model_export_write_path: str | None = None,
-) -> PipelineRunResult:
-    """Execute reduction pipeline with one or more rounds.
-
-    This delegates to the internal multi-round implementation which returns
-    PipelineRunResult directly.
-    """
-    from qreduce.pipeline.multi_round import _run_reduction_rounds
-
-    return _run_reduction_rounds(
-        problem, adapter, config,
-        mis_solver_registry=mis_solver_registry,
-        classical_solver_registry=classical_solver_registry,
-        started_at=started_at,
-        _model_export_write_path=_model_export_write_path,
-    )
-
-
 def _issues_message(validation: ValidationResult) -> str:
     """Format validation issues into a diagnostic message."""
     return "; ".join(f"{issue.field}: {issue.message}" for issue in validation.issues)
 
 
 def _failed_pipeline(
-    config: ResolvedRunConfig,
+    config: ExperimentConfig,
     stage: PipelineStage,
     terminal_reason: TerminalReason | None,
     message: str,
@@ -621,8 +601,8 @@ def _failed_pipeline(
     final_retained_item_ids: tuple[str, ...] = (),
     round_results: tuple[ReductionRoundResult, ...] = (),
     recovery_attempts: tuple[RecoveryAttempt, ...] = (),
-) -> PipelineRunResult:
-    """Create a failed PipelineRunResult."""
+) -> ExperimentWorkflowResult:
+    """Create a failed ExperimentWorkflowResult."""
     elapsed = perf_counter() - started_at
     run_result = RunResult(
         run_id=config.run_identity.run_id,
@@ -637,7 +617,7 @@ def _failed_pipeline(
         input_hash=input_hash,
         policy_hash=config.policy_provenance.policy_hash,
     )
-    return PipelineRunResult(
+    return ExperimentWorkflowResult(
         run_result=run_result,
         resolved_config=config,
         round_results=round_results,
@@ -655,7 +635,7 @@ def _failed_pipeline(
 
 
 def _make_pipeline_result(
-    config: ResolvedRunConfig,
+    config: ExperimentConfig,
     stage: PipelineStage,
     run_status: RunStatus,
     terminal_reason: TerminalReason | None,
@@ -673,8 +653,8 @@ def _make_pipeline_result(
     recovery_attempts: tuple[RecoveryAttempt, ...] = (),
     adoption_status: AdoptionStatus = AdoptionStatus.NOT_ADOPTED,
     postcheck_status: PostcheckStatus = PostcheckStatus.NOT_RUN,
-) -> PipelineRunResult:
-    """Create a PipelineRunResult with specified parameters."""
+) -> ExperimentWorkflowResult:
+    """Create a ExperimentWorkflowResult with specified parameters."""
     elapsed = perf_counter() - started_at
     run_result = RunResult(
         run_id=config.run_identity.run_id,
@@ -692,7 +672,7 @@ def _make_pipeline_result(
         input_hash=input_hash,
         policy_hash=config.policy_provenance.policy_hash,
     )
-    return PipelineRunResult(
+    return ExperimentWorkflowResult(
         run_result=run_result,
         resolved_config=config,
         round_results=round_results,

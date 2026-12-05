@@ -579,12 +579,13 @@ class TestIntegrationWithCardinality:
         """Baseline (classical-only) run with cardinality constraints using SCIP."""
         import tempfile
 
+        from qreduce.experiments.configuration import ExperimentReductionPolicy
         from qreduce.experiments.portfolio_mv.execution import run_portfolio_experiment
-        from qreduce.models import ReductionPolicy, RunStatus
+        from qreduce.status import RunStatus
 
         with tempfile.TemporaryDirectory() as tmpdir:
             # max_reduction_rounds=0 means baseline (no reduction)
-            reduction = ReductionPolicy(
+            reduction = ExperimentReductionPolicy(
                 max_reduction_rounds=0,
                 candidate_domain_min_items=1,
                 candidate_domain_max_items=10,
@@ -630,13 +631,14 @@ class TestIntegrationWithCardinality:
         """
         import tempfile
 
+        from qreduce.experiments.configuration import ExperimentReductionPolicy
         from qreduce.experiments.portfolio_mv.execution import run_portfolio_experiment
-        from qreduce.models import ReductionPolicy, RunStatus
+        from qreduce.status import RunStatus
 
         with tempfile.TemporaryDirectory() as tmpdir:
             # max_reduction_rounds=1 means single-pass
             # Use conservative domain limits to ensure reduction succeeds
-            reduction = ReductionPolicy(
+            reduction = ExperimentReductionPolicy(
                 max_reduction_rounds=1,
                 candidate_domain_min_items=5,
                 candidate_domain_max_items=8,

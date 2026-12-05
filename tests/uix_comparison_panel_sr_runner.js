@@ -135,6 +135,18 @@ function entry(id, classical, sharpe) {
     // A missing catalog produces one expected resource-loading error in jsdom.
     assert.equal(errors.length, 1, errors.map(error => error.message).join('\n'));
     assert.match(errors[0].message, /run_catalog\.js/);
+    const obsolete = entry('obsolete', true, 1);
+    const obsoleteManifest = JSON.parse(obsolete.files['run_manifest.json']);
+    obsoleteManifest.artifact_schema_version = '1.0';
+    obsolete.files['run_manifest.json'] = JSON.stringify(obsoleteManifest);
+    await writeCatalog([...entries, obsolete]);
+    refresh.click();
+    await waitFor(() => !refresh.disabled);
+    select(a, 'obsolete');
+    await waitFor(() => /Unsupported artifact schema version/.test(status.textContent));
+    assert.match(status.textContent, /"1\.0" \(expected 1\.1\)/);
+    assert.equal(report.children.length, 0);
+    assert.ok(swap.disabled);
     process.stdout.write('sr panel ok\n');
   } finally {
     dom?.window.close();

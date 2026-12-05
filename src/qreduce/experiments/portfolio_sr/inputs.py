@@ -23,6 +23,7 @@ from datetime import date
 from pathlib import Path
 from types import MappingProxyType
 
+from qreduce.experiments.configuration import ExperimentReductionPolicy
 from qreduce.experiments.portfolio_sr.adapter import SharpePortfolioAdapter
 from qreduce.experiments.portfolio_sr.datasets import (
     ReturnStatistics,
@@ -37,7 +38,6 @@ from qreduce.experiments.portfolio_sr.models import (
     SharpeGraphPolicy,
     SharpePortfolioProblem,
 )
-from qreduce.models import ReductionPolicy
 
 # Default paths
 DEFAULT_SP500_CSV = Path("data/yahoo/SP500.csv")
@@ -426,7 +426,7 @@ def default_reduction_policy(
     max_reduction_rounds: int = 1,
     has_cardinality: bool = False,
     min_selected_assets: int | None = None,
-) -> ReductionPolicy:
+) -> ExperimentReductionPolicy:
     """Create default reduction policy for Sharpe portfolio.
 
     Args:
@@ -436,7 +436,7 @@ def default_reduction_policy(
         min_selected_assets: Minimum selections to support in the default candidate domain.
 
     Returns:
-        ReductionPolicy with sensible defaults.
+        ExperimentReductionPolicy with sensible defaults.
 
     """
     # Target around 60% of assets as candidate domain
@@ -446,7 +446,7 @@ def default_reduction_policy(
     # Every model contains selection binaries, irrespective of cardinality.
     target_binaries = 3
 
-    return ReductionPolicy(
+    return ExperimentReductionPolicy(
         max_reduction_rounds=max_reduction_rounds,
         candidate_domain_min_items=min_items,
         candidate_domain_max_items=max_items,

@@ -16,16 +16,16 @@ from qreduce.artifacts.metadata import (
     to_primitive,
     utc_created_at,
 )
-from qreduce.domains import ReducibleProblemAdapter
 from qreduce.experiments.artifacts import (
     ARTIFACT_SCHEMA_VERSION,
     COMMAND_LINE_FILENAME,
     UI_FAVORITE_FILENAME,
 )
+from qreduce.experiments.configuration import ExperimentConfig
+from qreduce.experiments.contracts import ExperimentAdapter
 from qreduce.experiments.ui_favorite import favorite_from_command
+from qreduce.experiments.workflow import ExperimentWorkflowResult, run_workflow
 from qreduce.logging_context import logging_context
-from qreduce.models import ResolvedRunConfig
-from qreduce.pipeline import PipelineRunResult, run_pipeline
 from qreduce.solving.mwis import MISSolverRegistry
 from qreduce.solving.residual import ClassicalSolverRegistry
 from qreduce.solving.solver_ids import BuiltinMISSolverId
@@ -39,7 +39,7 @@ class ExperimentRun:
 
     experiment_id: str
     run_directory: Path
-    result: PipelineRunResult
+    result: ExperimentWorkflowResult
 
 
 def ibm_qpu_journal_path(output_root: str | Path, run_id: str) -> Path:
@@ -51,8 +51,8 @@ def ibm_qpu_journal_path(output_root: str | Path, run_id: str) -> Path:
 def run_experiment(
     experiment_id: str,
     problem: object,
-    adapter: ReducibleProblemAdapter,
-    config: ResolvedRunConfig,
+    adapter: ExperimentAdapter,
+    config: ExperimentConfig,
     *,
     mis_solver_registry: MISSolverRegistry | None = None,
     classical_solver_registry: ClassicalSolverRegistry | None = None,
@@ -91,6 +91,7 @@ def run_experiment(
 
         if (
             config.mis_solver_id == BuiltinMISSolverId.PASQAL_CLOUD_EMULATOR
+            and config.reduction.max_reduction_rounds > 0
             and mis_solver_registry is None
         ):
             # This journal must survive failure/cleanup of the staged run artifacts.
@@ -151,10 +152,10 @@ def run_experiment(
                     config.classical_solve, model_export_path=str(export_path)
                 ))
 
-            # Execute unified pipeline - pass staging path for backend to write to
-            logger.debug("Invoking pipeline")
+            # Keep backend writes in staging until publication.
+            logger.debug("Invoking experiment workflow")
             try:
-                result = run_pipeline(
+                result = run_workflow(
                     problem,
                     adapter,
                     config,
@@ -163,7 +164,7 @@ def run_experiment(
                     _model_export_write_path=backend_write_path,
                 )
             except Exception:
-                logger.exception("Pipeline execution failed")
+                logger.exception("Experiment workflow execution failed")
                 raise
 
             # Check if export succeeded and handle external publish
@@ -219,7 +220,7 @@ def _write_artifacts(
     directory: Path,
     experiment_id: str,
     problem: object,
-    result: PipelineRunResult,
+    result: ExperimentWorkflowResult,
     experiment_metadata: Mapping[str, object],
     exported: Path | None,
     export_path: Path | None,

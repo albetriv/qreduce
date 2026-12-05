@@ -6,9 +6,9 @@ L'esperimento repository facility location e descritto in
 `experiments/facility-location.md`; non estende il contratto del
 kernel e non promuove le altre famiglie pianificate.
 
-QReduce e` un framework per ridurre il dominio combinatorio di grandi problemi di ottimizzazione mista prima della loro risoluzione classica.
+QReduce riduce il dominio combinatorio di grandi problemi di ottimizzazione mista. Il core termina con una proposta, non con una soluzione finale. Il workflow end-to-end del repository appartiene agli esperimenti.
 
-Il framework usa Maximum Weight Independent Set (MWIS) come meccanismo di selezione strutturale. Il kernel costruisce una rappresentazione canonica del problema MWIS, comprensiva di grafo, QUBO e, quando utile, BQM o Ising. Un adapter di esecuzione la compila verso il formato richiesto dal backend configurato e ne normalizza gli esiti in sample binarie. Dopo validazione e possibile repair, tali sample diventano candidate di insiemi indipendenti da cui derivare un sottoinsieme di decisioni binarie da trattenere. Il problema residuo viene quindi risolto da un backend classico.
+Il framework usa Maximum Weight Independent Set (MWIS) come meccanismo di selezione strutturale. Il kernel costruisce una rappresentazione canonica del problema MWIS, comprensiva di grafo, QUBO e, quando utile, BQM o Ising. Un adapter di esecuzione la compila verso il formato richiesto dal backend configurato e ne normalizza gli esiti in sample binarie. Dopo validazione e possibile repair, tali sample diventano candidate di insiemi indipendenti da cui derivare un sottoinsieme di decisioni binarie da trattenere. Negli esperimenti, un backend classico risolve il residuo in una fase separata.
 
 QReduce adotta uno schema di riduzione assimilabile a una **MIS invertita**: la MWIS non fissa direttamente la soluzione discreta finale del problema originale. Le candidate MWIS servono invece a costruire un dominio candidato ridotto; il backend classico sceglie poi i valori finali delle decisioni binarie ancora disponibili e delle eventuali variabili continue o discrete collegate, rispettando l'obiettivo e tutti i vincoli hard originali.
 
@@ -23,13 +23,13 @@ problema originale grande
   -> normalizzazione delle risposte in sample binarie canoniche
   -> repair, validazione e ranking delle candidate di insieme indipendente
   -> costruzione di un dominio combinatorio ridotto
-  -> fissaggio esplicito delle decisioni escluse
-  -> solve classico del problema residuo
+  -> manifest validato con i fissaggi proposti e diagnostica (fine del core)
+  -> applicazione: costruzione e solve del residuo, verifica e adozione
 ```
 
-QReduce supporta una riduzione in singolo passaggio e una iterativa. Il budget del problema residuo indica i requisiti sulle risorse necessarie alla sua risoluzione: dimensioni, memoria, compatibilita` hardware, tempo e costo possono essere combinati e, se obbligatori, devono essere rispettati congiuntamente. La valutazione generale di tale budget e` prevista, non implementata come criterio generale di arresto. Il target dimensionale e` distinto da una garanzia di successo.
+Il core esegue un round per chiamata; l'applicazione decide se iterare. Il budget del problema residuo indica i requisiti sulle risorse necessarie alla sua risoluzione: dimensioni, memoria, compatibilità hardware, tempo e costo possono essere combinati e, se obbligatori, devono essere rispettati congiuntamente. La valutazione generale di tale budget è prevista, non implementata come criterio generale di arresto. Il target dimensionale è distinto da una garanzia di successo.
 
-Timeout della pipeline, delle fasi e delle singole invocazioni, numero di round, recovery, valutazioni, job e shot sono limiti di esecuzione o parametri operativi, non budget del problema. La loro scadenza non dimostra che il residuo soddisfi il budget; in particolare un timeout del solver non dimostra che il problema sia risolvibile entro quel tempo.
+Timeout end-to-end, delle fasi e delle singole invocazioni, numero di round, recovery, valutazioni, job e shot sono limiti di esecuzione o parametri operativi, non budget del problema. La loro scadenza non dimostra che il residuo soddisfi il budget; in particolare un timeout del solver non dimostra che il problema sia risolvibile entro quel tempo.
 
 ## 1.1 Ruolo del documento e stato di implementazione
 
@@ -47,14 +47,15 @@ normativa per i requisiti e le garanzie.
 
 QReduce deve:
 
-- supportare problemi grandi MIP, MIQP e, tramite estensioni esplicite del
-  contratto classico, MIQCP con decisioni binarie riducibili;
+- accettare problemi di dominio con binarie riducibili tramite adapter; il
+  percorso sperimentale di modellazione e solve rappresenta MILP e MIQP con
+  vincoli lineari;
 - usare MIS per proporre un dominio discreto piu` piccolo, non per sostituire automaticamente il problema originale ne` per fissare direttamente la selezione finale;
 - mantenere il kernel indipendente da provider, SDK e modello computazionale del backend MIS;
 - supportare backend MIS locali o remoti, classici o quantistici, tramite adapter che dichiarano capability e rappresentazioni accettate;
 - consentire compilation da una rappresentazione MWIS canonica verso QUBO/BQM, Ising/Hamiltoniane, circuiti gate-based, rappresentazioni native di grafo o altri formati specifici del backend;
-- mantenere il solve finale dei vincoli hard e dell'obiettivo originale in un backend classico;
-- supportare riduzione single-pass e multi-round;
+- lasciare all'applicazione il solve finale con i vincoli hard e l'obiettivo originali; negli esperimenti il solver residuo è classico;
+- fornire un round indipendente, componibile in un workflow multi-round applicativo;
 - distinguere in modo esplicito riduzione euristica, fixing sicuro e fixing imposto dall'utente;
 - rendere disponibili risultati completi, deterministici quando possibile e auditabili; il runner interno del repository li persiste come artifact;
 - consentire adapter per diversi domini applicativi senza incorporare logica di dominio nel kernel;
@@ -64,6 +65,7 @@ QReduce deve:
 
 QReduce non deve:
 
+- interpretare modelli di ottimizzazione generici o configurare, importare o chiamare un solver del residuo dal core;
 - dichiarare ottimalita` globale del problema originale quando ha applicato esclusioni euristiche;
 - assumere che qualsiasi problema MIP possa essere trasformato utilmente in MIS;
 - interpretare la MIS come il complemento del grafo o come un'inversione dei segni/degli obiettivi della QUBO: l'inversione riguarda il flusso decisionale, dalla MIS al dominio candidato e poi al solve classico;
@@ -87,7 +89,7 @@ implementazione.
 | Adapter di dominio dimostrativo interno | obbligatorio: esempio end-to-end confinato negli esperimenti del repository; dimostra il contratto adapter senza rendere il kernel dipendente dal dominio ne` costituire una funzionalita` generale della distribuzione |
 | Rappresentazione MWIS canonica: grafo, QUBO e conversione BQM/Ising quando applicabile; validazione, repair e candidate domain | obbligatorio |
 | Backend MIS locale concreto, euristico o simulato | obbligatorio; non deve rendere il kernel dipendente da uno specifico provider o SDK |
-| Cataloghi/factory built-in per solver MIS e classico | obbligatorio: QReduce risolve gli ID standard senza registry forniti dal chiamante |
+| Cataloghi/factory built-in per solver MIS e classico | obbligatorio: il core risolve gli ID MWIS; gli esperimenti risolvono quelli residui |
 | Backend MIS locale `dwave_simulated_annealing` | obbligatorio: integrazione lazy con Ocean `dimod` + `dwave-samplers`, QUBO e simulated annealing locale senza credenziali, QPU o embedding |
 | Backend classici `cplex` e `scip` | obbligatorio: integrazioni lazy con failure esplicita se binding, runtime o licenza non sono disponibili |
 | Adapter annealing/BQM D-Wave Ocean remoto | opzionale; Leap Hybrid o QPU restano adapter distinti con capability, credenziali, device ed embedding dichiarati |
@@ -145,9 +147,10 @@ lo stesso run e round. La riconciliazione può associare un ID soltanto dopo
 aver verificato il job remoto con il tag di correlazione e il device.
 
 La CLI `recover-ibm` accetta `--evaluation-index N` oppure `--final`, mutuamente
-esclusivi; il finale è il default per i round variazionali. Il recupero legacy
-del singolo job per round è preservato senza selettori. Il recupero non invia
-job, non crea un finale assente, non riprende COBYLA e non riavvia la pipeline.
+esclusivi; il finale è il default per i round variazionali. Il singolo job
+già inviato a parametri fissi si recupera senza selettori. Il recupero del
+backend non invia job, non crea un finale assente, non riprende COBYLA e non
+riavvia il workflow sperimentale.
 
 La fase 1 storica a parametri fissi è riuscita: run `ptf_12_reduce_ibm_qpu`,
 job `dc6s39uq4uuc73ac3cj0` su `ibm_marrakesh`, 1000 shot. I problemi Aer e QPU sono
@@ -194,7 +197,7 @@ registry possono essere usate soltanto come meccanismo esplicito di estensione.
 
 ## 4. Classe di problemi supportata
 
-QReduce supporta problemi con la forma concettuale:
+Il core riceve un oggetto opaco con decisioni riducibili descritte dall'adapter. Non interpreta obiettivi o vincoli. Per il percorso applicativo, il problema originale ha la forma concettuale:
 
 ```text
 minimize or maximize F(delta, x, y)
@@ -241,7 +244,7 @@ un'estensione esplicita del contratto adapter/backend. Il riferimento a MIQCP
 negli obiettivi del progetto indica questa destinazione architetturale, non una
 capacita` gia` fornita dalla rappresentazione residuale corrente.
 
-Il problema e` adatto a QReduce quando sono vere tutte le condizioni seguenti:
+Per la riduzione servono le condizioni 1–3; le condizioni 4–5 riguardano il percorso sperimentale di solve residuo:
 
 1. Esiste un insieme identificabile di decisioni binarie riducibili.
 2. E` possibile assegnare a ogni decisione un punteggio di retention o utilita` locale.
@@ -280,17 +283,16 @@ Un'applicazione esterna possiede un problema di dominio e usa QReduce come compo
 Applicazione esterna
   1. carica o costruisce il problema originale;
   2. seleziona una policy esplicita di grafo, MIS, repair e riduzione;
-  3. costruisce adapter di dominio, backend MIS e backend classico;
-  4. invoca QReduce con tali dipendenze e con la configurazione risolta;
-  5. riceve risultato, fixing manifest e post-check;
-  6. applica decisioni di business o metriche di dominio esterne.
+  3. configura l'adapter di riduzione e il backend MWIS;
+  4. invoca run_reduction con problema, adapter e ReductionConfig;
+  5. riceve dominio candidato, manifest dei fissaggi e diagnostica;
+  6. se utilizzabile, applica il manifest, risolve il residuo con il solver
+     scelto dall'applicazione, verifica la soluzione e decide se adottarla.
 
-Adapter di dominio
+Adapter di riduzione
   - identifica le decisioni binarie riducibili;
   - costruisce il grafo con pesi e ragioni degli archi;
-  - traduce il candidate domain in fixing del problema originale;
-  - costruisce il problema residuo;
-  - verifica la soluzione finale rispetto alla semantica del dominio.
+  - traduce il candidate domain in una proposta di fixing del problema originale.
 
 QReduce
   - orchestra la pipeline MWIS e la riduzione;
@@ -312,25 +314,22 @@ original_problem
   + domain_adapter
   + reduction_policy
   + mis_solver_id
-  + classical_solver_id
   + run_identity
-  -> QReduce.run(...)
-  -> reduction_result
+  -> qreduce.reduction.run_reduction(problem, adapter, config)
+  -> ReductionResult
 
 reduction_result
   -> candidate_domain
   -> fixing_manifest
-  -> residual_classical_result
-  -> postcheck_result
-  -> in-memory run summary, metrics and diagnostics
+  -> stato e motivo di arresto della riduzione, metriche e diagnostica
   -> risultato in memoria senza effetti su filesystem
 ```
 
-La firma `QReduce.run(...)` e` concettuale e non costituisce ancora un'API Python pubblica. L'API concreta deve mantenere gli stessi confini di responsabilita`.
+Il chiamante può fornire `mis_solver_registry` come argomento keyword-only. Non serve un registro dei solver residui.
 
 La scelta della policy appartiene al chiamante. Per esempio, il chiamante puo` passare una policy fornita manualmente, sperimentale o calibrata da un workflow esterno. QReduce serializza i relativi metadata di provenance, ma non confronta run precedenti e non modifica la policy durante il run.
 
-L'applicazione adotta una soluzione soltanto se il risultato classico e` feasible e il post-check dell'adapter e` positivo. In caso contrario deve trattare l'esito come failure o partial result secondo le proprie regole di dominio; QReduce conserva comunque nel risultato in memoria metriche, dati intermedi disponibili e failure reason.
+L'applicazione verifica la soluzione contro i vincoli originali e i fissaggi prima di decidere se adottarla. Il core conserva metriche, dati intermedi e motivi di arresto della riduzione; non restituisce esiti del solve o del post-check.
 
 ## 6. Modello MIS
 
@@ -422,9 +421,9 @@ delta = (1 + z) / 2
 z = 2 * delta - 1
 ```
 
-## 7. Pipeline single-pass
+## 7. Round di riduzione
 
-La pipeline single-pass deve seguire questi stadi. Il termine `RawMISSample` indica solo una sample binaria prodotta dal backend: non implica che sia indipendente, massimale o di peso massimo. Piu` `RawMISSample` distinte possono provenire da sampling euristico/stocastico, da esecuzioni con seed diversi oppure da un backend deterministico configurato per enumerare piu` soluzioni; il framework non assume una sola di tali origini.
+`run_reduction` deve seguire questi stadi in un solo round. Il termine `RawMISSample` indica solo una sample binaria prodotta dal backend: non implica che sia indipendente, massimale o di peso massimo. Piu` `RawMISSample` distinte possono provenire da sampling euristico/stocastico, da esecuzioni con seed diversi oppure da un backend deterministico configurato per enumerare piu` soluzioni; il framework non assume una sola di tali origini.
 
 ```text
 1. Validare il problema e identificare le decisioni binarie riducibili.
@@ -439,13 +438,11 @@ La pipeline single-pass deve seguire questi stadi. Il termine `RawMISSample` ind
 10. Deduplicare gli esiti validi dopo l'elaborazione e ordinarli per la selezione delle candidate.
 11. Selezionare fino a `num_source_mis_candidates` `RankedRetentionCandidate`, soggette alla policy di diversita`.
 12. Aggregare le candidate, applicare la protezione dichiarata, il precheck e il cap per ottenere il candidate domain effettivo `C_effective`; tale dominio e` una proposta di ricerca e non una selezione finale.
-13. Fissare fuori da `C_effective` le decisioni binarie escluse.
-14. Risolvere il problema residuo con un solver classico entro il tempo disponibile, lasciando al solver la scelta delle decisioni binarie non fissate e delle altre variabili del modello.
-15. Validare la soluzione finale rispetto ai vincoli originali, alle tolleranze e al fixing manifest.
-16. Restituire provenance, metriche e failure reason disponibili, anche in caso di terminazione anticipata. Il runner interno puo` poi persistere il risultato come artifact.
+13. Costruire e validare il manifest con i fissaggi proposti per le decisioni escluse.
+14. Restituire dominio, manifest utilizzabile quando disponibile, provenance, metriche e motivo di arresto anche in caso di terminazione anticipata.
 ```
 
-La pipeline non puo` adottare una soluzione finale se il post-check del modello originale fallisce.
+Un risultato utilizzabile non implica ammissibilità del residuo né preservazione dell'ottimo originale. L'applicazione decide se applicare il manifest; un manifest assente o non valido non è applicabile.
 
 ## 8. Candidate domain e riduzione
 
@@ -541,7 +538,7 @@ x_i = 0        for every i in V \ C_effective
 
 Il modello deve mantenere l'obiettivo originale e tutti i vincoli globali applicabili. La riduzione non autorizza a omettere vincoli che coinvolgono elementi esclusi, come bilanci, demand satisfaction, costi di switching o condizioni di stato iniziale. Il backend classico puo` pertanto scegliere qualsiasi combinazione fattibile degli item in `C_effective`, incluse combinazioni che non coincidono con una singola candidate MWIS, purche` rispetti il modello originale e il fixing manifest.
 
-## 9. Riduzione iterativa
+## 9. Iterazione negli esperimenti
 
 ### 9.1 Stato iniziale
 
@@ -550,11 +547,11 @@ P_0 = problema originale
 V_0 = dominio completo delle decisioni riducibili
 ```
 
-Il limite temporale end-to-end del kernel inizia prima della validazione iniziale e termina dopo il post-check o la failure terminale. Include validazione, costruzione del grafo, sampling, repair, solve classico e post-check; non include la serializzazione del runner interno, ne` attese esterne non attribuibili al processo, che devono comunque essere registrate separatamente quando misurabili.
+Il budget del round di riduzione è distinto dalla deadline end-to-end degli esperimenti. Quest'ultima include riduzione, solve e post-check, non si azzera a ogni round o tentativo e non include la pubblicazione degli artifact.
 
 ### 9.2 Round t
 
-Per ogni round `t`:
+Per ogni round `t`, il core produce il dominio e il relativo manifest; l'applicazione costruisce `P_(t+1)` e decide, anche in base all'esito del solve, se avviare un nuovo round:
 
 ```text
 G_t = build_graph(P_t, V_t)
@@ -668,21 +665,21 @@ Ogni elemento aggiunto deve riportare una reason code. Il framework non puo` agg
 
 ### 9.5 Policy di recovery
 
-QReduce non esegue rollback ne` riattiva item gia` fissati. Le policy di recovery ammesse sono configurabili e devono essere esplicite:
+L'esperimento decide se ampliare il dominio nello stesso round. Il core può proporre un ampliamento riusando ranking e campioni, rispettando cap e protezioni e rivalidando dominio e manifest, senza rilanciare MWIS. Non riattiva item esclusi in round precedenti. Le policy di recovery degli esperimenti sono esplicite:
 
 ```text
-on_candidate_domain_too_small:
+recovery_policy_on_domain_too_small:
     fail
-    retain_more_ranked_items_before_fixing
+    retry_with_larger_domain
 
-on_reduced_problem_infeasible:
+recovery_policy_on_infeasible:
     fail
-    retry_with_larger_domain_from_same_round
+    retry_with_larger_domain
 
 max_recovery_attempts >= 0
 ```
 
-`retain_more_ranked_items_before_fixing` e `retry_with_larger_domain_from_same_round` possono essere usate soltanto prima di rendere terminale il fixing del round e devono ricostruire il problema a partire da `P_t`. Ogni tentativo deve rendere disponibili reason code, durata e dominio propri; un futuro runner multi-round dovra` persisterli separatamente. Se la policy e` `fail`, l'infeasibilita` del problema residuo termina il run senza fallback silenzioso.
+I tentativi ricostruiscono il problema a partire da `P_t`. L'orchestratore registra motivo, durata e dominio per tentativo. Timeout senza incumbent, errori di costruzione o di solve e backend indisponibili sono distinti dall'inammissibilità dichiarata dal solver. Con policy `fail`, l'inammissibilità termina il run senza fallback silenzioso.
 
 ## 10. Tipi di fixing e garanzie
 
@@ -1046,7 +1043,7 @@ Per `A = B = empty set`, la distanza e` definita come `0`. La diversita` deve es
 
 ## 13. Adapter di dominio
 
-Il kernel QReduce deve dipendere da contratti di dominio, non da formule specifiche di una singola applicazione. `problem` e `reduced_problem` sono oggetti opachi posseduti dall'adapter: il kernel non deve dipendere da docplex, PySCIPOpt, CPLEX, SCIP o da una rappresentazione matematica universale.
+Il core QReduce dipende da `ReductionAdapter`, non da formule specifiche di una singola applicazione. `problem` è un oggetto opaco. Il core non richiede un `reduced_problem`, non importa moduli del residuo e non dipende da una rappresentazione matematica universale.
 
 I contratti minimi serializzabili sono:
 
@@ -1068,29 +1065,19 @@ class DomainValidationResult:
     failure_reasons: tuple[str, ...]
 
 
-@dataclass(frozen=True)
-class FinalSolutionValidationResult:
-    postcheck_feasible: bool
-    fixed_variable_compliance: bool
-    original_constraint_compliance: bool
-    objective_recomputed: float | None
-    failure_reasons: tuple[str, ...]
 ```
 
 Un adapter deve fornire almeno:
 
 ```python
-class ReducibleProblemAdapter:
-    def describe_logical_variables(self, problem) -> LogicalVariableCounts:
-        ...
-
+class ReductionAdapter:
     def identify_reducible_items(self, problem) -> list[str]:
         ...
 
     def build_conflict_graph(self, problem, state) -> ReductionGraph:
         ...
 
-    def declare_protected_items(self, problem) -> tuple[str, ...]:
+    def declare_protected_items(self, problem) -> tuple[str, ...] | ProtectionDeclaration:
         ...
 
     def validate_candidate_domain(
@@ -1100,30 +1087,27 @@ class ReducibleProblemAdapter:
     ) -> DomainValidationResult:
         ...
 
-    def restrict_problem(
+    def build_fixing_manifest(
         self,
         problem,
         retained_item_ids: tuple[str, ...],
-        fixing_manifest,
-    ):
-        ...
-
-    def validate_final_solution(
-        self,
-        original_problem,
-        solution,
-        fixing_manifest,
-        tolerances,
-    ) -> FinalSolutionValidationResult:
+    ) -> FixingManifest:
         ...
 ```
+
+Il contratto sperimentale `ExperimentAdapter` aggiunge i conteggi logici,
+`restrict_problem` per applicare il manifest e materializzare il residuo,
+e `validate_final_solution` per il post-check. Una classe concreta può
+implementare entrambi i ruoli. I risultati della verifica riportano
+conformità ai fissaggi e ai vincoli originali, obiettivo ricomputato quando
+disponibile, tolleranze e motivi di errore.
 
 La risoluzione classica appartiene al `ClassicalBackend`. L'adapter compila il
 proprio problema residuale in un modello solver-agnostico e non deve importare o
 configurare binding di solver. Il backend selezionato traduce quel modello nel
 runtime nativo senza conoscere il tipo concreto del dominio.
 
-L'adapter e` responsabile di:
+I due ruoli dell'adapter sono responsabili di:
 
 - definire la semantica di nodi, archi e pesi;
 - preservare semantica, objective e vincoli del problema originale durante il fixing;
@@ -1144,7 +1128,7 @@ validazioni coerenti con la propria semantica.
 
 Ogni `item_id` restituito dall'adapter deve essere unico, serializzabile e stabile almeno per tutta la durata del run. Il framework deve rifiutare item duplicati, pesi non finiti, archi con endpoint assenti e reason mancanti per archi o fixing.
 
-L'adapter deve descrivere i conteggi delle variabili logiche libere del problema
+L'adapter sperimentale deve descrivere i conteggi delle variabili logiche libere del problema
 originale e residuo con `LogicalVariableCounts(binary_free, integer_free,
 continuous_free)`, tre interi non negativi obbligatori e disgiunti. Le variabili
 fissate esplicitamente da bounds coincidenti o fixing noti all'adapter sono
@@ -1156,7 +1140,11 @@ restano disponibili nelle failure successive; quelli residui sono assenti fino
 alla costruzione e descrizione del residuo. Gli adapter preesistenti devono
 essere aggiornati a questo contratto incompatibile.
 
-## 14. Backend classici
+## 14. Backend classici degli esperimenti
+
+La risoluzione del residuo appartiene all'applicazione. Gli esperimenti usano
+`qreduce.solving.residual` come integrazione opzionale per CPLEX e SCIP; tale
+modulo non è una dipendenza del core. Le integrazioni QPU riguardano il MWIS.
 
 QReduce deve avere un'interfaccia uniforme per la risoluzione residuale:
 
@@ -1263,6 +1251,11 @@ discretizzazioni, penalità né embedding.
 
 ## 15. Post-check della soluzione finale
 
+Il post-check è responsabilità del workflow sperimentale (o del chiamante
+esterno). Si esegue soltanto quando il solver restituisce una soluzione
+utilizzabile, anche dopo un timeout con incumbent, e verifica la soluzione
+ricostruita rispetto al problema originale e ai fissaggi cumulativi.
+
 Ogni soluzione restituita dal backend classico deve essere verificata indipendentemente attraverso l'adapter di dominio.
 
 Il post-check deve distinguere:
@@ -1317,7 +1310,11 @@ Se un'applicazione dichiara una policy come calibrata, raccomandata, congelata o
 
 ### 16.2 Metriche tecniche minime per ogni run
 
-Per ogni run QReduce deve rendere disponibili nel risultato in memoria, e il runner interno deve poter persistere, almeno:
+Il risultato del core rende disponibili configurazione e provenance, identità
+del round, dominio, manifest e diagnostica MWIS fino allo stadio raggiunto.
+Le metriche di solve, post-check e adozione non fanno parte del risultato
+della sola riduzione. Il risultato end-to-end degli esperimenti e i relativi
+artifact raccolgono almeno:
 
 ```text
 original binary variable count
@@ -1342,8 +1339,10 @@ domain-specific evaluation metrics supplied by the adapter or caller, with metri
 run status and terminal reason
 ```
 
-La pipeline pubblica espone un solo entry point, `run_pipeline`. La modalita`
-classical-only e` richiesta solo quando `max_reduction_rounds` e` l'intero zero;
+Il solo ingresso pubblico di esecuzione della riduzione è `run_reduction`.
+Negli esperimenti, la modalità baseline senza riduzione è richiesta soltanto
+quando `max_reduction_rounds` è l'intero zero; non chiama `run_reduction`.
+Il runner usa un orchestratore interno distinto dall'API della libreria;
 il numero di round effettivamente eseguiti resta distinto dalla modalita`
 richiesta. Con zero round la configurazione risolta non contiene un backend
 MIS né opzioni di esecuzione MIS; con round positivi il backend deve essere
@@ -1353,7 +1352,7 @@ quando disponibile, la durata del round inclusi i tentativi di recovery e la
 ratio di riduzione del dominio di quel round. Il limite temporale end-to-end rimane globale.
 
 Nel single-pass i campioni normalizzati vengono prima deduplicati per vettore
-binario, sommando le occorrenze. La pipeline ordina i vettori distinti dando
+binario, sommando le occorrenze. Il core ordina i vettori distinti dando
 precedenza agli insiemi indipendenti.
 All'interno di ciascun gruppo usa, nell'ordine, il peso di selezione decrescente,
 il numero di nodi selezionati decrescente, l'energia QUBO canonica crescente
@@ -1363,7 +1362,7 @@ di occorrenze non influisce sul ranking.
 Tutti i campioni distinti passano alla post-elaborazione e compaiono nei
 `candidate_records`, anche se non diventano candidate valide. `unique_sample_count`
 conta i vettori distinti ricevuti; `processed_unique_sample_count` conta quelli
-per cui la pipeline ha prodotto un record. `repaired_candidate_count` conta
+per cui il core ha prodotto un record. `repaired_candidate_count` conta
 i record riparati con successo, anche se successivamente non selezionati.
 Le metriche persistite per round distinguono `effective_mis_reads` (letture
 finali effettive, quando dichiarate, zero per il presolve),
@@ -1375,9 +1374,10 @@ va interpretata come zero. Le ratio
 del round e cumulativa coincidono per un singolo round e misurano gli item del
 grafo dopo protezioni e cap, non il numero di variabili logiche. Sono assenti
 prima della costruzione del dominio. Il tempo end-to-end nel risultato comprende
-validazione, pipeline e valutazione di dominio fino al ritorno del risultato.
+validazione, riduzione, solve e valutazione di dominio fino al ritorno del
+risultato sperimentale.
 
-Nel single-pass corrente l'adapter implementa obbligatoriamente
+Nel workflow sperimentale l'adapter applicativo implementa
 `evaluate_domain_metrics(problem, classical_result, postcheck_result)`. Il metodo
 e` invocato dopo un post-check eseguito, anche se negativo; se il post-check non
 e` raggiunto, le metriche di dominio sono `None`. Una sequenza vuota indica invece
@@ -1443,7 +1443,12 @@ prima di preparare ed eseguire il run. Gli argomenti sono quotati per una shell
 POSIX; wrapper esterni e variabili d'ambiente non fanno parte del comando
 registrato. Le chiamate via API non registrano la riga di comando del processo.
 
-L'API della libreria deve restituire per ogni esecuzione un risultato in memoria serializzabile e auditabile, con identificatore di run immutabile, configurazione risolta, esito terminale, dati intermedi disponibili, metriche e diagnostica. La pipeline non deve scrivere file o directory come effetto implicito di un run.
+`ReductionResult` è il risultato in memoria di un round, con identità,
+configurazione risolta, esito e motivo di arresto, dati intermedi, metriche e
+diagnostica. Quando `is_usable` è vero, contiene un manifest applicabile,
+non una soluzione finale. Il core non pubblica artifact. Il runner riceve un
+`ExperimentWorkflowResult`, che per il percorso end-to-end registra anche
+esito del solve, post-check, metriche e adozione.
 
 Per input opachi l'adapter puo` esporre `describe_input(problem)` con una
 rappresentazione canonica priva di dati sensibili. Se disponibile e serializzabile,
@@ -1452,8 +1457,8 @@ il valore e` `None`, senza dedurre identita` dall'hash di file. La redazione puo
 rendere identici input diversi e non sostituisce l'esclusione dei dati sensibili.
 
 L'export del modello residuo e` una scrittura esplicitamente richiesta tramite
-`model_export_enabled`, disabilitata per default nell'esperimento. Per l'uso
-diretto della pipeline il chiamante fornisce `model_export_path`, percorso
+`model_export_enabled`, disabilitata per default nell'esperimento. Un
+override può fornire `model_export_path`, percorso
 completo del file; un percorso mancante o gia` esistente produce failure di
 configurazione. Il runner interno, quando l'export e` abilitato senza override,
 risolve il percorso a `{output_root}/{run_id}/residual_model.lp`,
@@ -1466,18 +1471,35 @@ rimuoverlo. I due percorsi non costituiscono una transazione atomica unica.
 
 Il chiamante della libreria puo` persistere, trasmettere o scartare il risultato in memoria secondo le proprie esigenze; il kernel non fornisce un exporter pubblico. Il repository include un runner interno, non distribuito con la libreria, che esegue esperimenti e salva obbligatoriamente artifact JSON per l'analisi successiva nei notebook. Ogni artifact strutturato prodotto dal runner deve dichiarare, direttamente o nel relativo manifest, `artifact_schema_version`, `producer_version`, `run_id`, `created_at`, `config_hash` e un content hash per ciascun file pubblicato.
 
+L'unico schema attivo del manifest degli artifact è `1.1`. I consumer
+rifiutano le versioni non supportate senza lettura parziale o conversione.
+Gli output storici non sono riscritti: i run in formato dismesso vanno
+rigenerati per essere aperti con i consumer correnti.
+
 Per ogni run pubblicato dal runner interno, la struttura minima e`:
 
 ```text
 {output_root}/{run_id}/
   config_used.json
+  experiment_metadata.json
   problem.json
-  canonical_mwis_problem.json       # presente se la compilation MIS e` disponibile
   run_result.json
   run_manifest.json
+  round_00_result.json              # un file per round registrato, a partire da 00
+  recovery_attempts.json            # presente se ci sono tentativi di recovery
   command_line.txt                  # opzionale, se il comando di avvio e` noto
   ui_favorite.json                  # opzionale, se il comando e` rappresentabile
 ```
+
+Quando la compilazione MWIS produce un job, il problema canonico è salvato
+nel risultato del round, in `mis_compilation_result.compiled_job.compiled_problem`.
+Il loader verifica che `round_count` coincida con il numero dei file di round
+elencati nel manifest, che gli indici siano consecutivi da zero e che quelli
+nei contenuti coincidano con quelli nei nomi dei file. `is_classical_only`
+indica la baseline richiesta dalla configurazione, non l'assenza di round:
+anche un run con riduzione richiesta può terminare prima del primo round.
+`has_reduction`, se presente, deve coincidere con il fatto che il conteggio
+sia positivo. Una baseline non ha file di round.
 
 Quando disponibile, il comando di avvio viene salvato in `command_line.txt`
 come testo UTF-8 con quoting per shell POSIX. Il manifest ne registra l'hash
@@ -1508,13 +1530,19 @@ policy version
 proof or user-request reference, if applicable
 ```
 
-Il risultato in memoria deve preservare failure e candidate non adottate fino allo stage raggiunto; non e` ammesso eliminare risultati negativi per produrre statistiche apparentemente migliori. Il runner deve serializzare `config_used.json`, `problem.json`, `run_result.json` e `run_manifest.json`; deve serializzare anche `canonical_mwis_problem.json` quando la pipeline ha completato la compilation MIS. I formati concreti degli artifact provider-specifici devono essere registrati nel manifest; un consumer non puo` dedurli dall'estensione del file. Per ogni esecuzione MIS esportata devono essere disponibili provider e backend richiesti/effettivi, famiglia del backend, modalita` locale/remota, device se applicabile, capability risolte, rappresentazione compilata, mapping/embedding/transpilation se applicabili, parametri effettivi, stato di completion e decisione di fallback. I metadata serializzati devono essere redatti da credenziali, token, segreti e dati personali.
+Il risultato in memoria deve preservare failure e candidate non adottate fino allo stage raggiunto; non e` ammesso eliminare risultati negativi per produrre statistiche apparentemente migliori. I formati concreti degli artifact provider-specifici devono essere registrati nel manifest; un consumer non puo` dedurli dall'estensione del file. Per ogni esecuzione MIS esportata devono essere disponibili provider e backend richiesti/effettivi, famiglia del backend, modalita` locale/remota, device se applicabile, capability risolte, rappresentazione compilata, mapping/embedding/transpilation se applicabili, parametri effettivi, stato di completion e decisione di fallback. I metadata serializzati devono essere redatti da credenziali, token, segreti e dati personali.
 
 Riferimenti a benchmark, calibration run, validation run o policy selection eseguiti esternamente possono essere registrati nel risultato in memoria e nel `run_manifest.json` come provenance opaca. Il kernel li conserva e li collega a `config_hash` e `policy_hash`, ma non legge dataset esterni, non aggrega risultati di piu` run e non determina la policy migliore. I notebook di esperimento devono leggere gli artifact pubblicati dal filesystem e non rieseguire la pipeline.
 
 ## 18. Configurazione
 
-La configurazione deve essere divisa concettualmente in:
+`ReductionConfig` contiene solo policy, opzioni e ID del backend MWIS,
+identità del run e del round, budget di riduzione e provenance.
+`ExperimentConfig` configura il workflow end-to-end: aggiunge iterazione,
+baseline, recovery, solver residuo, tolleranze e export. In particolare il
+round non richiede una configurazione classica fittizia.
+
+Le responsabilità di configurazione sono divise concettualmente in:
 
 ```text
 problem adapter configuration
@@ -1531,21 +1559,23 @@ run identity and reproducibility configuration
 internal experiment artifact configuration
 ```
 
-Parametri minimi di riduzione:
+Parametri della policy di un round:
 
 ```text
-max_reduction_rounds
 candidate_domain_min_items
 candidate_domain_max_items
 num_source_mis_candidates
+```
+
+Parametri di iterazione e recupero negli esperimenti:
+
+```text
+max_reduction_rounds
 min_reduction_ratio
 target_binary_variables
 max_end_to_end_runtime_seconds
-retain_mandatory_items
-retain_incumbent_supported_items
-incumbent_protection_mode
-on_candidate_domain_too_small
-on_reduced_problem_infeasible
+recovery_policy_on_domain_too_small
+recovery_policy_on_infeasible
 max_recovery_attempts
 ```
 
@@ -1626,8 +1656,14 @@ I parametri di timeout seguono una convenzione uniforme:
 
 Parametri interessati:
 
-- `max_end_to_end_runtime_seconds`: limite temporale globale della pipeline. Con `0`
-  la pipeline non ha limite di tempo end-to-end.
+- `max_reduction_runtime_seconds`: limite del singolo round nell'API di
+  riduzione, inclusa la costruzione del manifest dei fissaggi. Se una proposta
+  altrimenti valida raggiunge o supera la scadenza, non viene restituito un
+  manifest utilizzabile: il risultato indica `REDUCTION_TIME_LIMIT_EXHAUSTED`
+  e conserva la diagnostica MWIS. Il controllo non interrompe forzatamente
+  l'adapter. Il workflow sperimentale passa il tempo residuo disponibile.
+- `max_end_to_end_runtime_seconds`: limite globale degli esperimenti, condiviso
+  da tutti i round e tentativi. Con `0` non si applica un limite end-to-end.
 - `time_limit_seconds` (classical solve): limite per ogni invocazione del
   solver classico. Con `0` ogni solve prosegue fino al completamento o
   all'esaurimento del limite temporale end-to-end (se finito).
@@ -1637,16 +1673,17 @@ Parametri interessati:
   Con `0` la compilazione prosegue senza limite di fase.
 
 Il timeout effettivo di ogni fase e` il minimo tra il limite di fase
-configurato e il limite temporale end-to-end residuo. Se entrambi sono `0` (illimitati),
+configurato e il tempo residuo del budget pertinente (round per MWIS,
+end-to-end per il solve residuo). Se entrambi sono `0` (illimitati),
 la fase non ha limite temporale. Se il limite temporale end-to-end e` finito ma il
 limite di fase e` `0`, la fase usa il tempo residuo come limite. Se il limite
 di fase e` finito ma il limite temporale end-to-end e` `0`, la fase usa il limite di
 fase.
 
 Il limite temporale "esaurito" (residuo ≤ 0 con configurazione finita) e` distinto da
-"illimitato" (configurazione = 0). Un limite esaurito interrompe la pipeline
-con `END_TO_END_TIME_LIMIT_EXHAUSTED`; un limite illimitato consente
-l'esecuzione senza vincoli temporali globali.
+"illimitato" (configurazione = 0). Un limite esaurito interrompe la fase
+interessata e registra il motivo applicabile; un limite illimitato non
+impone un vincolo temporale aggiuntivo.
 
 Sono supportati esclusivamente i nomi target dei campi temporali, delle API e
 dei reason code. Non sono previsti alias o conversioni dei nomi precedenti.
@@ -1675,7 +1712,12 @@ I riferimenti esterni di policy sono metadata di provenance e non abilitano comp
 
 ## 19. Stati e failure reason
 
-La pipeline deve distinguere `run_status`, `stage`, `terminal_reason`, `classical_solver_status`, `postcheck_status` e `adoption_status`. `run_status` non sostituisce il motivo specifico di terminazione.
+La sola riduzione registra `stage` e `terminal_reason`; `is_usable` indica
+una proposta utilizzabile, non un esito del solver. Il workflow sperimentale
+distingue `run_status`, `stage`, `terminal_reason`, `classical_solver_status`,
+`postcheck_status` e `adoption_status`. `run_status` non sostituisce il motivo
+specifico di terminazione. Le fasi `restriction`, `classical` e `postcheck`
+appartengono solo al workflow sperimentale.
 
 ```text
 run_status:
@@ -1796,6 +1838,10 @@ Uno stato `success` richiede un risultato classico post-check feasible senza tim
 
 ### 20.6 Iterazione
 
+- La baseline non chiama MWIS. Un ampliamento nello stesso round non
+  sottomette nuovi job; un nuovo round ha identità distinta. Verificare
+  offline preflight, journal, recovery e assenza di doppie submission.
+
 - I domini sono monotoni: `V_(t+1)` deve essere sottoinsieme di `V_t`; gli elementi protetti sono applicati prima del fixing e devono appartenere a `V_t`.
 - Il processo si arresta su target dimension, riduzione marginale insufficiente, limite di round e limite temporale.
 - Il recovery con dominio maggiore ricostruisce da `P_t`, rispetta `max_recovery_attempts` e non riattiva item fissati in round precedenti.
@@ -1814,7 +1860,10 @@ Uno stato `success` richiede un risultato classico post-check feasible senza tim
 - La configurazione risolta serializza `policy_id`, `policy_version`, `policy_hash`, `policy_source` e `policy_selection_status` quando sono forniti dal chiamante.
 - Gli stessi metadata di policy sono riportati nel `run_manifest.json` e collegabili agli artifact del run.
 - QReduce esegue la stessa policy risolta in modo riproducibile a parita` di input, seed, capability e backend effettivo.
-- Il kernel registra failure, infeasibility e post-check failed nel risultato in memoria; il runner interno non elimina gli artifact di run normalizzati negativi.
+- Il core conserva gli errori di riduzione. Il workflow conserva anche
+  inammissibilità e post-check negativi; il runner pubblica i run falliti.
+- Writer, loader, cataloghi e notebook verificano il round trip dello schema
+  `1.1` e rifiutano gli schemi dismessi.
 - Le metriche tecniche obbligatorie sono disponibili anche quando il chiamante non fornisce riferimento classico, objective gap o metriche di dominio.
 - QReduce non espone una funzione che scelga automaticamente una policy migliore sulla base di benchmark o risultati di run precedenti.
 
@@ -1822,23 +1871,23 @@ Uno stato `success` richiede un risultato classico post-check feasible senza tim
 
 QReduce soddisfa i criteri di accettazione quando:
 
-1. Il kernel usa esclusivamente il contratto `ReducibleProblemAdapter`; adapter, modelli residui e post-check di dominio sono forniti dall'applicazione chiamante o confinati negli esperimenti interni.
-2. Il framework esegue il percorso completo `graph -> MIS -> candidate domain -> restricted classical solve -> post-check`.
+1. Da un wheel installato senza esperimenti e senza CPLEX/SCIP, `run_reduction` esegue un round con un backend MWIS di test e un `ReductionAdapter` privo di `restrict_problem` e `validate_final_solution`, senza importare il residuo.
+2. Solo gli esperimenti orchestrano nel repository il percorso completo `graph -> MWIS -> candidate domain + manifest -> restricted solve -> post-check`, con baseline separata, round e recovery. Il core non chiama il solve, la restrizione o il post-check.
 3. Il kernel non dipende da SDK, provider, QPU, simulatore o formato di job specifico e la rappresentazione MWIS canonica e` serializzabile.
-4. La pipeline risolve senza registry del chiamante i backend built-in MIS,
+4. Il core risolve senza registry del chiamante i backend built-in MIS,
    tra cui `dwave_simulated_annealing` e `pasqal_local`; accetta inoltre registry MIS
    espliciti per estendere il catalogo con backend compatibili, senza rendere i
    relativi SDK una dipendenza core.
 5. Il backend exact e` disponibile solo per test diagnostici piccoli.
 6. La configurazione valida capability, rappresentazione, parametri e modalita` di esecuzione prima della compilation e rifiuta esplicitamente adapter o capability non disponibili.
 7. Il framework normalizza i risultati del backend in sample binarie canoniche e ricalcola le metriche strutturali necessarie all'audit.
-8. La pipeline risolve senza registry del chiamante i cataloghi classici built-in
+8. Il workflow sperimentale risolve senza registry del chiamante i cataloghi classici built-in
    `cplex` e `scip`; accetta inoltre un registry classico esplicito per estendere
    il catalogo con solver compatibili senza renderli un requisito della libreria.
-9. La riduzione applica fixing espliciti e rende disponibile un fixing manifest serializzabile nel risultato in memoria.
+9. La riduzione valida e restituisce un manifest serializzabile; è l'applicazione a imporre i fissaggi. Manifest incoerenti e assegnazioni cumulative contraddittorie sono rifiutati.
 10. Il framework distingue origine e garanzia di fixing euristico, sicuro e imposto dall'utente.
 11. La configurazione standard impone la condizione certificante `lambda_edge > max_i(w_i)` e i test piccoli ne verificano la proprieta`.
-12. Un run single-pass restituisce in memoria configurazione risolta, capability, compilation ed esecuzione MIS disponibili, fixing manifest, metriche tecniche, hash e failure parziali fino allo stage raggiunto. Il runner interno del repository persiste obbligatoriamente gli artifact degli esperimenti; il kernel non espone un exporter pubblico.
+12. Un round restituisce in memoria configurazione, provenance, dati MWIS, manifest quando valido, metriche e failure fino allo stadio raggiunto. Il runner persiste gli artifact degli esperimenti. Non restano alias per la vecchia pipeline né lettori dedicati agli schemi dismessi.
 13. Il framework serializza la provenance opzionale della policy fornita dal chiamante e le metriche tecniche necessarie per confronti esterni, senza implementare o imporre un workflow di calibrazione o selezione automatica della policy.
 14. I test unitari e di integrazione elencati nelle sezioni rilevanti passano.
 15. La documentazione dichiara chiaramente che il solve ottimo del problema residuo non implica ottimalita` del problema originale dopo fixing euristico o user-imposed.

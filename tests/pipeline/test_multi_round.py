@@ -11,19 +11,20 @@ from qreduce.domains import (
     LogicalVariableCounts,
     ProtectionDeclaration,
 )
+from qreduce.experiments.configuration import (
+    ExperimentConfig,
+    ExperimentReductionPolicy,
+)
+from qreduce.experiments.workflow import ExperimentWorkflowResult, run_workflow
+from qreduce.experiments.workflow_outcome import RunResult
 from qreduce.models import (
     ClassicalSolveOptions,
     LambdaEdgePolicy,
     MISExecutionOptions,
     PolicyProvenance,
-    ReductionPolicy,
-    ResolvedRunConfig,
     RunIdentity,
-    RunResult,
 )
 from qreduce.mwis import ReductionGraph
-from qreduce.pipeline import run_pipeline
-from qreduce.pipeline.unified import PipelineRunResult
 from qreduce.solving.mwis import MISSolverRegistry, RawMISSample
 from qreduce.solving.mwis.dwave_simulated_annealing_backend import (
     DWaveSimulatedAnnealingMISBackend,
@@ -50,11 +51,11 @@ from qreduce.status import (
 
 
 def test_requested_mode_is_distinct_from_executed_rounds(monkeypatch):
-    import qreduce.pipeline.multi_round as rounds
+    import qreduce.experiments.workflow_rounds as rounds
 
     config = make_multi_round_config(max_rounds=1)
     monkeypatch.setattr(rounds, "perf_counter", lambda: 1e15)
-    result = run_pipeline(SimpleProblem([SimpleItem("a")]), SimpleAdapter(), config)
+    result = run_workflow(SimpleProblem([SimpleItem("a")]), SimpleAdapter(), config)
     assert result.run_result.terminal_reason is TerminalReason.END_TO_END_TIME_LIMIT_EXHAUSTED
     assert result.round_results == ()
     assert result.is_classical_only is False
@@ -63,9 +64,10 @@ def test_requested_mode_is_distinct_from_executed_rounds(monkeypatch):
     from qreduce.experiments.artifacts import ExperimentRunArtifacts
 
     artifact = ExperimentRunArtifacts(
-        run_directory=None, manifest={"round_count": 0, "is_classical_only": False},
+        run_directory=None,
+        manifest={"artifact_schema_version": "1.1", "round_count": 0, "is_classical_only": False},
         config={"reduction": {"max_reduction_rounds": 1}}, experiment_metadata={},
-        problem=None, result={}, canonical_mwis_problem=None,
+        problem=None, result={},
     )
     assert artifact.is_classical_only is False
 
@@ -84,15 +86,15 @@ def test_input_hash_preserved_when_identification_fails():
         def identify_reducible_items(self, problem):
             raise RuntimeError("cannot identify")
 
-    result = run_pipeline(SimpleProblem([SimpleItem("a")]), FailingAdapter(),
+    result = run_workflow(SimpleProblem([SimpleItem("a")]), FailingAdapter(),
                           make_multi_round_config(max_rounds=2))
     assert result.run_result.terminal_reason is TerminalReason.ADAPTER_FAILURE
     assert result.run_result.input_hash == sha256_hex({"id": "example"})
     assert result.round_results == ()
 
 def test_two_rounds_have_independent_runtime_and_ratio(monkeypatch):
-    import qreduce.pipeline.multi_round as rounds
-    from qreduce.pipeline.single_pass import RoundExecutionResult
+    import qreduce.experiments.workflow_rounds as rounds
+    from qreduce.experiments.workflow_round import RoundExecutionResult
 
     ticks = iter((1.0, 2.0, 5.0, 6.0, 7.0, 12.0, 13.0))
     monkeypatch.setattr(rounds, "perf_counter", lambda: next(ticks))
@@ -126,8 +128,8 @@ def test_two_rounds_have_independent_runtime_and_ratio(monkeypatch):
 
 
 def test_inter_round_restriction_failure_preserves_evidence(monkeypatch):
-    import qreduce.pipeline.multi_round as rounds
-    from qreduce.pipeline.single_pass import RoundExecutionResult
+    import qreduce.experiments.workflow_rounds as rounds
+    from qreduce.experiments.workflow_round import RoundExecutionResult
 
     config = make_multi_round_config(max_rounds=2)
     problem = SimpleProblem([SimpleItem("a"), SimpleItem("b")])
@@ -153,7 +155,7 @@ def test_inter_round_restriction_failure_preserves_evidence(monkeypatch):
 
     monkeypatch.setattr(rounds, "_run_round_with_recovery", execute)
     monkeypatch.setattr(rounds, "_check_stopping_criteria", lambda *args: None)
-    result = run_pipeline(problem, FailingAdapter(), config)
+    result = run_workflow(problem, FailingAdapter(), config)
     assert result.run_result.stage is PipelineStage.RESTRICTION
     assert result.run_result.terminal_reason is TerminalReason.ADAPTER_FAILURE
     assert result.run_result.diagnostic_message == "restrict_problem: second restriction failed"
@@ -164,8 +166,8 @@ def test_inter_round_restriction_failure_preserves_evidence(monkeypatch):
 
 
 def test_cumulative_manifest_failure_invalidates_partial_success(monkeypatch):
-    import qreduce.pipeline.multi_round as rounds
-    from qreduce.pipeline.single_pass import RoundExecutionResult
+    import qreduce.experiments.workflow_rounds as rounds
+    from qreduce.experiments.workflow_round import RoundExecutionResult
 
     config = make_multi_round_config(max_rounds=1)
     manifest = FixingManifest(("a",), (), (), origin="test")
@@ -331,9 +333,9 @@ def make_multi_round_config(
     recovery_on_infeasible: str = "fail",
     max_recovery: int = 0,
     **kwargs,
-) -> ResolvedRunConfig:
+) -> ExperimentConfig:
     """Create a test configuration for multi-round."""
-    reduction = ReductionPolicy(
+    reduction = ExperimentReductionPolicy(
         max_reduction_rounds=max_rounds,
         candidate_domain_min_items=1,
         candidate_domain_max_items=100,
@@ -345,7 +347,7 @@ def make_multi_round_config(
         recovery_policy_on_infeasible=recovery_on_infeasible,
         max_recovery_attempts=max_recovery,
     )
-    return ResolvedRunConfig(
+    return ExperimentConfig(
         schema_version="1.0",
         reduction=reduction,
         lambda_edge=10.0,
@@ -475,7 +477,7 @@ def test_pipeline_adopts_complete_preparation_or_recovers_from_constant_row(mode
     )
     registry = MISSolverRegistry(include_builtins=False)
     registry.register("dwave_simulated_annealing", FixtureBackend)
-    result = run_pipeline(problem, Adapter(), config, mis_solver_registry=registry)
+    result = run_workflow(problem, Adapter(), config, mis_solver_registry=registry)
     classical = result.classical_result
     if mode == "infeasible":
         assert result.run_result.terminal_reason is TerminalReason.CLASSICAL_SOLVER_INFEASIBLE
@@ -534,7 +536,7 @@ def test_all_distinct_samples_are_processed_without_retrying_rejected_domain():
     registry.register("dwave_simulated_annealing", FixtureBackend)
 
     adapter = RejectBestDomain()
-    result = run_pipeline(problem, adapter, config, mis_solver_registry=registry)
+    result = run_workflow(problem, adapter, config, mis_solver_registry=registry)
     assert adapter.checked == [("a",)]
     assert result.run_result.terminal_reason is TerminalReason.CANDIDATE_DOMAIN_TOO_SMALL
     assert result.run_result.adoption_status is AdoptionStatus.NOT_ADOPTED
@@ -564,12 +566,12 @@ def test_single_round_behaves_like_single_pass():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", RecordingClassicalSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
 
-    assert isinstance(result, PipelineRunResult)
+    assert isinstance(result, ExperimentWorkflowResult)
     assert len(result.round_results) == 1
     assert result.run_result.run_status in (RunStatus.SUCCESS, RunStatus.PARTIAL_SUCCESS, RunStatus.FAILED)
     assert result.metrics.get("round_count") == 1
@@ -589,7 +591,7 @@ def test_multi_round_stops_on_success():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", RecordingClassicalSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -614,7 +616,7 @@ def test_multi_round_reaches_max_rounds():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", lambda: solver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -639,7 +641,7 @@ def test_multi_round_cumulative_manifest_tracks_all_exclusions():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", RecordingClassicalSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -665,7 +667,7 @@ def test_multi_round_monotonicity_retained_items_never_increase():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", lambda: solver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -695,7 +697,7 @@ def test_multi_round_excluded_items_never_reappear():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", lambda: solver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -739,7 +741,7 @@ def test_multi_round_round_index_propagates_to_backends():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", RoundRecordingSolver)
 
-    run_pipeline(
+    run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -749,10 +751,10 @@ def test_multi_round_round_index_propagates_to_backends():
 
 def test_config_validation_rejects_invalid_recovery_policy():
     """Invalid recovery policies are rejected at validation."""
-    from qreduce.config import validate_resolved_run_config
+    from qreduce.experiments.configuration import validate_experiment_config
 
     config = make_multi_round_config(recovery_on_small="invalid_policy")
-    result = validate_resolved_run_config(config)
+    result = validate_experiment_config(config)
 
     assert not result.is_valid
     assert any("invalid_recovery_policy" in issue.code for issue in result.issues)
@@ -760,14 +762,14 @@ def test_config_validation_rejects_invalid_recovery_policy():
 
 def test_config_validation_requires_policy_for_recovery_attempts():
     """max_recovery_attempts > 0 requires at least one non-fail policy."""
-    from qreduce.config import validate_resolved_run_config
+    from qreduce.experiments.configuration import validate_experiment_config
 
     config = make_multi_round_config(
         max_recovery=3,
         recovery_on_small="fail",
         recovery_on_infeasible="fail",
     )
-    result = validate_resolved_run_config(config)
+    result = validate_experiment_config(config)
 
     assert not result.is_valid
     assert any("recovery_attempts_without_policy" in issue.code for issue in result.issues)
@@ -775,14 +777,14 @@ def test_config_validation_requires_policy_for_recovery_attempts():
 
 def test_config_validation_accepts_valid_recovery_config():
     """Valid recovery configuration passes validation."""
-    from qreduce.config import validate_resolved_run_config
+    from qreduce.experiments.configuration import validate_experiment_config
 
     config = make_multi_round_config(
         max_recovery=3,
         recovery_on_small="retry_with_larger_domain",
         recovery_on_infeasible="fail",
     )
-    result = validate_resolved_run_config(config)
+    result = validate_experiment_config(config)
 
     assert result.is_valid
 
@@ -796,7 +798,7 @@ def test_multi_round_metrics_include_round_count():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", RecordingClassicalSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -806,7 +808,7 @@ def test_multi_round_metrics_include_round_count():
 
 
 def test_multi_round_result_is_serializable():
-    """PipelineRunResult can be converted to dict for persistence."""
+    """ExperimentWorkflowResult can be converted to dict for persistence."""
     problem = SimpleProblem([SimpleItem("a", 1.0)])
     adapter = SimpleAdapter()
     config = make_multi_round_config(max_rounds=1)
@@ -814,7 +816,7 @@ def test_multi_round_result_is_serializable():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", RecordingClassicalSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -899,7 +901,7 @@ def test_recovery_expands_domain_on_infeasible():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", DomainTrackingSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -919,7 +921,7 @@ def test_recovery_expands_domain_on_infeasible():
 
 def test_recovery_attempts_are_recorded():
     """RecoveryAttempt records are created with correct metadata."""
-    from qreduce.pipeline.recovery import RecoveryAttempt
+    from qreduce.experiments.recovery import RecoveryAttempt
 
     problem = SimpleProblem([
         SimpleItem("a", 1.0),
@@ -950,7 +952,7 @@ def test_recovery_attempts_are_recorded():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", AlwaysInfeasibleSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -994,7 +996,7 @@ def test_recovery_stops_when_domain_cannot_expand():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", AlwaysInfeasibleSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -1011,7 +1013,7 @@ def test_cumulative_manifest_error_is_not_silenced():
     This test verifies that a conflict in cumulative manifest validation
     results in a FAILED status with ADAPTER_FAILURE, not a silent pass.
     """
-    from qreduce.pipeline.rounds import cumulative_fixing_manifest
+    from qreduce.reduction.rounds import cumulative_fixing_manifest
 
     # First verify that cumulative_fixing_manifest actually raises on conflict
     manifest1 = FixingManifest(
@@ -1098,7 +1100,7 @@ def test_post_check_uses_original_problem_with_cumulative_manifest():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", RecordingClassicalSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -1145,7 +1147,7 @@ def test_infeasible_without_recovery_terminates_immediately():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", InfeasibleSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -1201,7 +1203,7 @@ def test_adapter_failure_in_recovery_build_fixing_manifest():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", InfeasibleThenFailSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -1256,7 +1258,7 @@ def test_adapter_failure_in_recovery_restrict_problem():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", InfeasibleSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -1314,7 +1316,7 @@ def test_adapter_failure_in_recovery_validate_candidate_domain():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", InfeasibleSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -1396,7 +1398,7 @@ def test_end_to_end_recovery_with_portfolio_adapter_and_adoption():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", InfeasibleThenOptimalSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )
@@ -1488,7 +1490,7 @@ def test_recovery_normalizes_invalid_postcheck(mode):
     solver = RetrySolver()
     registry = ClassicalSolverRegistry(include_builtins=False)
     registry.register("recording", lambda: solver)
-    result = run_pipeline(problem, InvalidPostcheckAdapter(), config, classical_solver_registry=registry)
+    result = run_workflow(problem, InvalidPostcheckAdapter(), config, classical_solver_registry=registry)
     assert solver.calls == 2, result.run_result.diagnostic_message
     assert result.run_result.stage is (PipelineStage.CLASSICAL if mode == "bad_solver" else PipelineStage.POSTCHECK)
     assert result.run_result.terminal_reason is (
@@ -1545,7 +1547,7 @@ def test_end_to_end_multi_round_success_without_recovery():
     classical_registry = ClassicalSolverRegistry(include_builtins=False)
     classical_registry.register("recording", OptimalSolver)
 
-    result = run_pipeline(
+    result = run_workflow(
         problem, adapter, config,
         classical_solver_registry=classical_registry,
     )

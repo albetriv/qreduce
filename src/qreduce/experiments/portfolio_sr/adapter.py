@@ -1,4 +1,4 @@
-"""Sharpe portfolio adapter implementing ReducibleProblemAdapter protocol.
+"""Sharpe portfolio adapter for reduction and residual verification.
 
 This adapter enables QReduce domain reduction for Sharpe ratio optimization:
 - Maps tickers to MWIS nodes
@@ -40,7 +40,7 @@ from qreduce.solving.residual.contracts import ClassicalSolveResult
 class SharpePortfolioAdapter:
     """Adapter for Sharpe portfolio reduction via MWIS.
 
-    Implements the ReducibleProblemAdapter protocol for integration with
+    Implements the reduction and experiment adapter protocols for integration with
     the QReduce pipeline.
     """
 

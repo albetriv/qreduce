@@ -1,7 +1,7 @@
 # QReduce
 
-QReduce riduce il dominio combinatorio di grandi problemi di ottimizzazione
-mista prima di risolvere il problema residuo.
+QReduce propone come ridurre il dominio combinatorio di grandi problemi di
+ottimizzazione mista. Risolvere il problema residuo è compito dell'applicazione.
 
 Usa **Maximum Weight Independent Set (MWIS)** per proporre quali decisioni
 binarie lasciare disponibili al solver del residuo. Lasciare disponibile una
@@ -11,32 +11,31 @@ dei vincoli e in funzione dell'obiettivo del modello originale.
 La QUBO del MWIS è un problema ausiliario di riduzione: i suoi termini quadratici
 non vengono sommati all'obiettivo di dominio.
 
-## Come funziona
+## Core di riduzione
 
 ```text
 applicazione esterna
   -> problema originale + policy esplicita
-  -> adapter di dominio + solver ID configurati
+  -> adapter di riduzione + backend MWIS configurato
   -> QReduce
-  -> candidate domain + fixing manifest + solve residuo + post-check
-  -> decisione dell'applicazione
+  -> dominio candidato + manifest dei fissaggi + diagnostica
 ```
 
 **Flusso interno:**
 
 ```text
-problema MILP/MIQP con vincoli lineari e variabili binarie riducibili
+problema di dominio con variabili binarie riducibili
   -> grafo di conflitto/ridondanza
   -> MWIS canonico (QUBO e/o BQM/Ising)
   -> esecuzione del MIS solver
   -> validazione, repair e candidate domain
-  -> fissaggio a zero delle decisioni escluse
-  -> risoluzione del problema residuo
-  -> verifica della soluzione finale
+  -> manifest validato con i fissaggi proposti
 ```
 
-**Quali problemi può ridurre QReduce?** Il modello può essere un MILP (obiettivo
-lineare) o un MIQP (obiettivo quadratico), in entrambi i casi con vincoli lineari.
+**Quali problemi può ridurre QReduce?** Il core riceve un problema di dominio
+tramite adapter: non legge né compila modelli di ottimizzazione. Il percorso
+documentato di modellazione e solve negli esperimenti usa MILP (obiettivo
+lineare) o MIQP (obiettivo quadratico), in entrambi i casi con vincoli lineari.
 L'obiettivo può includere variabili binarie, intere non binarie e continue. Per
 esempio, il termine `10 * δ_attiva` è lineare e può rappresentare il costo
 fisso di attivazione. Per eseguire la riduzione, l'adapter individua nel modello
@@ -62,28 +61,28 @@ se una quantità intera non negativa può essere positiva solo quando la binaria
 «produrre» vale 1, fissare quella binaria a zero impone di non produrre.
 Lasciarla disponibile consente al solver di decidere se produrre e quanto.
 
-**Chi risolve il residuo?** La riduzione MWIS e la risoluzione del residuo sono
-due fasi distinte. Come nella [home di QReduce](./uix/index.html#home), lo schema
-generale può prevedere un solver classico o un backend basato su QPU anche per
-la seconda fase. **Nell'implementazione attuale, il residuo è risolto da un
-solver classico; le QPU sono supportate nella fase di riduzione MWIS.** La
-preparazione per CPLEX e SCIP sostituisce i fissaggi espliciti prima di
-tradurre il modello nativo. Il backend ricostruisce i valori eliminati prima
-del post-check, che verifica vincoli originali e fissaggi. L'export contiene
-il modello nativo compatto; il risultato conserva la mappa di ricostruzione
 e le dimensioni. Un ottimo sul residuo non certifica l'ottimo globale del
-problema di partenza.
+L'entry point `qreduce.reduction.run_reduction` esegue un round con un
+`ReductionAdapter` e una `ReductionConfig`. Non richiede un solver del
+residuo. L'esempio assume che le funzioni applicative e la configurazione
+del backend MWIS siano già definite:
 
-L'applicazione mantiene la responsabilita` del modello di dominio, della scelta
-della policy, delle metriche di qualita` e dell'adozione del risultato. QReduce
-gestisce la riduzione e restituisce un risultato auditabile in memoria.
+```python
+from qreduce.reduction import run_reduction
 
-L'entry point principale e` `qreduce.pipeline.run_pipeline`.
+proposta = run_reduction(problema, adapter, config)
+if proposta.is_usable and proposta.fixing_manifest is not None:
+    residuo = applica_fissaggi(problema, proposta.fixing_manifest)
+    soluzione = risolvi(residuo)
+    if soluzione is not None and verifica(problema, soluzione, proposta.fixing_manifest):
+        valuta_adozione(soluzione)
+```
 
-Per i nuovi run con riduzione serve un backend MIS esplicito; le baseline
-a zero round non ne usano uno. Il backend restituisce tutte le bitstring
-logiche distinte osservate nel campionamento finale, con le occorrenze.
-La pipeline elabora tutte le bitstring distinte ricevute. La policy di
+Una proposta utilizzabile non implica che il residuo sia ammissibile o che
+l'ottimo originale sia preservato. Il backend MWIS può essere classico, un
+simulatore o una QPU, secondo le capability del backend. Il backend restituisce
+tutte le bitstring logiche distinte osservate nel campionamento finale, con le
+occorrenze. Il core elabora tutte le bitstring distinte ricevute. La policy di
 riduzione decide poi quante candidate usare per costruire il dominio residuo.
 
 Per orientarsi tra mapping, campionamento e hardware, vedi le guide visuali
@@ -103,8 +102,8 @@ esecuzione asincrona.
 Portfolio MV espone anche `ibm_cloud_qpu`: richiede il gruppo `experiments`,
 riduzione attiva e un dispositivo IBM Runtime esplicito. Il job esegue lavoro
 remoto reale: verifica disponibilità, quota e costi del tuo piano. La scadenza
-locale non annulla il job; per recuperarlo senza un nuovo invio, consulta la
-[guida Portfolio MV](docs/experiments/portfolio-mv.md#ibm-runtime-su-qpu).
+locale non annulla il job; i comandi e le modalità di recupero sono descritti
+qui sotto.
 Il percorso QPU usa ora QAOA variazionale con COBYLA, al posto dei parametri
 fissi: `--ibm-qaoa-reps` ha default `2`; `--ibm-qaoa-maxiter` richiede un
 intero positivo esplicito (nessun default QPU). Gli shot configurati sono usati
@@ -121,8 +120,9 @@ circuito non sono dichiarate equivalenti ad Aer. Il journal riserva il round
 una sola volta e distingue le identità `<round>/qaoa/eval:N` e
 `<round>/qaoa/final`; impedisce il riavvio automatico o tramite nuova esecuzione
 di COBYLA per lo stesso run/round. `recover-ibm --evaluation-index N` recupera
-una valutazione; `--final` è il default per i round variazionali. Il recupero
-legacy è preservato: non invia nuovi job e non riavvia la pipeline.
+una valutazione; `--final` è il default per i round variazionali. Si possono
+recuperare anche i job a parametri fissi già inviati: il recupero del backend
+non invia nuovi job e non riavvia il workflow sperimentale.
 
 La fase 1 a parametri fissi è già riuscita su hardware reale: run
 `ptf_12_reduce_ibm_qpu`, job `dc6s39uq4uuc73ac3cj0`, dispositivo `ibm_marrakesh`,
@@ -160,7 +160,7 @@ compatibile con i file account dell'SDK IBM. Aer non usa queste credenziali.
 
 Installare le dipendenze del gruppo con `poetry install --with experiments`.
 Per opzioni e limiti dei tre esperimenti disponibili, vedere la
-[documentazione esperimenti](docs/experiments/README.md#ibm-aer-negli-esperimenti).
+[documentazione esperimenti](docs/experiments/README.md#prove-cli-locali).
 
 ### Amazon Braket Hybrid Jobs per Portfolio MV
 
@@ -186,7 +186,7 @@ Le prove di migrazione su due istanze non costituiscono una prova remota
 end-to-end del backend QReduce. Per dettagli
 si veda la [guida Pasqal](docs/pasqal-guida-visuale.md).
 
-Le tre modalita` di esecuzione sono determinate da `max_reduction_rounds`:
+Negli esperimenti, `max_reduction_rounds` determina la modalità di esecuzione:
 - `0`: classical-only baseline, senza riduzione;
 - `1`: single-pass, un solo round di riduzione;
 - `>1`: multi-round, arresto al primo successo o successo parziale.
@@ -224,7 +224,15 @@ I dependency groups `experiments` e `notebooks` sono definiti nel
 poetry install --without experiments,notebooks
 ```
 
-## Esperimenti interni
+## Workflow end-to-end degli esperimenti
+
+Portfolio MV, Portfolio SR e Facility Location formulano il problema,
+applicano i fissaggi, scelgono il solver del residuo (CPLEX o SCIP, dove
+previsto) e verificano la soluzione contro i vincoli originali e i fissaggi.
+Negli esperimenti le QPU sono backend per il **MWIS**, non per il residuo.
+L'orchestratore sperimentale gestisce round e recovery; la baseline non
+chiama il core né richiede un backend MWIS. I dettagli sul residuo sono nella
+[guida agli esperimenti](docs/experiments/README.md).
 
 Gli esperimenti sono organizzati per famiglia di problemi:
 
@@ -236,7 +244,7 @@ outputs/<famiglia>/<run_id>/
 
 Runner e loader degli artifact sono condivisi; adapter e parametri appartengono
 alle singole famiglie. I notebook caricano artifact gia` prodotti tramite
-`load_experiment_run` e non eseguono direttamente la pipeline.
+`load_experiment_run` e non eseguono direttamente il workflow sperimentale.
 
 Un run con esito `failed` viene comunque salvato come risultato analizzabile.
 I run avviati dalla CLI salvano il comando di avvio, quando disponibile, in
@@ -292,7 +300,7 @@ poetry install --with notebooks
 ```
 
 Per il [notebook MV da 250 asset](./notebooks/experiments/portfolio_mv/ptf_250_stability.ipynb), la guida allo
-[sweep di stabilità](./docs/experiments/portfolio-mv.md#sweep-di-stabilità-del-caso-ptf_250)
+[sweep di stabilità](./docs/experiments/portfolio-stability.md#notebook-mv-da-250-asset)
 descrive come produrre e visualizzare gli artefatti per quattro assi di
 taratura a problema fisso e per la verifica separata sui seed, con una
 baseline abbinata a ogni istanza.

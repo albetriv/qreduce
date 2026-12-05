@@ -1,37 +1,37 @@
-"""Domain-neutral single-pass MWIS reduction and residual solve orchestration."""
+"""One-round MWIS reduction and deterministic proposal expansion."""
 
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from pathlib import Path
+from enum import StrEnum
 from time import perf_counter
 from types import MappingProxyType
 
 from qreduce.artifacts.metadata import redact_metadata, to_primitive
 from qreduce.capabilities import validate_backend_compatibility
-from qreduce.config import effective_timeout, validate_resolved_run_config
+from qreduce.config import (
+    effective_timeout,
+    resolve_mis_sampling,
+    validate_reduction_config,
+)
 from qreduce.domains import (
-    DomainEvaluationMetric,
-    FinalSolutionValidationResult,
+    DomainValidationResult,
     FixingManifest,
-    LogicalVariableCounts,
     ProtectionDeclaration,
-    ReducibleProblemAdapter,
+    ReductionAdapter,
 )
 from qreduce.logging_context import logging_context
-from qreduce.models import ResolvedRunConfig, RunResult
+from qreduce.models import ReductionConfig
 from qreduce.mwis import CanonicalMWISProblem, build_mwis_qubo, qubo_to_ising
 from qreduce.mwis.energy import ising_energy, qubo_energy
 from qreduce.mwis.ising import delta_to_spin
 from qreduce.mwis.validation import validate_binary_selection
-from qreduce.pipeline.classical_execution import (
-    evaluate_domain_metrics,
-    execute_classical_solver,
-)
-from qreduce.pipeline.context import validate_logical_counts
-from qreduce.pipeline.rounds import cumulative_fixing_manifest
+from qreduce.reduction.context import compute_input_hash
+from qreduce.reduction.recovery import expand_ranked_domain, rank_recovery_items
+from qreduce.reduction.rounds import validate_round_manifest
 from qreduce.solving.mwis import (
     MISBackendRequest,
     MISBackendResult,
@@ -50,24 +50,19 @@ from qreduce.solving.mwis.completion import (
     CompletionPolicyId,
     complete_candidate,
 )
-from qreduce.solving.residual import (
-    ClassicalSolveRequest,
-    ClassicalSolveResult,
-    ClassicalSolverRegistry,
-    UnknownClassicalSolverError,
-    builtin_classical_solver_registry,
-)
+from qreduce.status import ProblemForm, TerminalReason
 
 logger = logging.getLogger(__name__)
-from qreduce.status import (
-    AdoptionStatus,
-    ClassicalSolverStatus,
-    PipelineStage,
-    PostcheckStatus,
-    ProblemForm,
-    RunStatus,
-    TerminalReason,
-)
+
+
+class ReductionStage(StrEnum):
+    """Phase in which reduction stopped, independent of the residual workflow."""
+
+    VALIDATION = "validation"
+    GRAPH = "graph"
+    MIS = "mis"
+    CANDIDATE_DOMAIN = "candidate_domain"
+    FIXINGS = "fixings"
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +108,7 @@ class CandidateRecord:
             object.__setattr__(self, "candidate_rank_key", tuple(self.candidate_rank_key))
 
     def to_dict(self) -> dict[str, object]:
+        """Return the candidate audit as primitive values."""
         return redact_metadata(to_primitive(self))  # type: ignore[return-value]
 
 
@@ -133,17 +129,20 @@ class CandidateDomainItemRecord:
             raise ValueError("Candidate-domain item records require a decision and reason.")
 
     def to_dict(self) -> dict[str, object]:
+        """Return the item audit as primitive values."""
         return redact_metadata(to_primitive(self))  # type: ignore[return-value]
 
 
 @dataclass(frozen=True, slots=True)
-class RoundExecutionResult:
-    """Internal serializable output produced while executing one reduction round."""
+class ReductionResult:
+    """A reduction proposal and its audit, with no residual-solver outcome."""
 
-    run_result: RunResult
-    resolved_config: ResolvedRunConfig
-    original_variable_counts: LogicalVariableCounts | None = None
-    residual_variable_counts: LogicalVariableCounts | None = None
+    config: ReductionConfig
+    stage: ReductionStage
+    terminal_reason: TerminalReason | None = None
+    diagnostic_message: str | None = None
+    input_hash: str | None = None
+    input_item_ids: tuple[str, ...] = ()
     retained_item_ids: tuple[str, ...] = ()
     fixing_manifest: FixingManifest | None = None
     selected_mis_samples: tuple[RawMISSample, ...] = ()
@@ -152,161 +151,153 @@ class RoundExecutionResult:
     protection_declaration: ProtectionDeclaration | None = None
     mis_compilation_result: MISCompilationResult | None = None
     mis_execution_result: MISBackendResult | None = None
-    classical_result: ClassicalSolveResult | None = None
-    postcheck_result: FinalSolutionValidationResult | None = None
-    domain_evaluation_metrics: tuple[DomainEvaluationMetric, ...] | None = None
-    objective_sense: str = "minimize"
-    original_primal_bound: float | None = None
-    original_dual_bound: float | None = None
-    original_bound_provenance: str = "none"
-    original_problem_optimality_claim: str = "none"
-    residual_problem_optimality_claim: str = "unavailable"
+    recovery_ranking: tuple[str, ...] = ()
+    graph_policy_version: str | None = None
     metrics: Mapping[str, object] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "retained_item_ids", tuple(self.retained_item_ids))
-        object.__setattr__(
-            self, "selected_mis_samples", tuple(self.selected_mis_samples)
-        )
-        object.__setattr__(self, "candidate_records", tuple(self.candidate_records))
-        object.__setattr__(
-            self, "candidate_domain_item_records", tuple(self.candidate_domain_item_records)
-        )
         object.__setattr__(self, "metrics", MappingProxyType(dict(self.metrics)))
 
+    @property
+    def is_usable(self) -> bool:
+        """Indicate a validated proposal, not feasibility or optimality of the residual."""
+        return self.terminal_reason is None and self.fixing_manifest is not None
+
+    @property
+    def excluded_item_ids(self) -> tuple[str, ...]:
+        """Return the proposed complement, even if the proposal is too small."""
+        retained = set(self.retained_item_ids)
+        return tuple(item for item in self.input_item_ids if item not in retained)
+
     def to_dict(self) -> dict[str, object]:
-        """Return the complete in-memory result for repository runner persistence or transport."""
+        """Return redacted, serialization-ready proposal and diagnostics."""
         return redact_metadata(to_primitive(self))  # type: ignore[return-value]
 
 
-def _execute_reduction_round_with_counts(
+def run_reduction(
     problem: object,
-    adapter: ReducibleProblemAdapter,
-    config: ResolvedRunConfig,
+    adapter: ReductionAdapter,
+    config: ReductionConfig,
     *,
     mis_solver_registry: MISSolverRegistry | None = None,
-    classical_solver_registry: ClassicalSolverRegistry | None = None,
-    _model_export_write_path: str | None = None,
-    _started_at: float | None = None,
-    _round_index: int = 0,
-    _original_problem: object | None = None,
-    _previous_manifests: tuple[FixingManifest, ...] = (),
-) -> RoundExecutionResult:
-    """Validate mandatory logical counts and preserve them across partial outcomes."""
-    validation = validate_resolved_run_config(config)
+) -> ReductionResult:
+    """Propose one round of fixings without applying them or solving the residual."""
+    started_at = perf_counter()
+    validation = validate_reduction_config(config)
     if not validation.is_valid:
-        return _failed(config, PipelineStage.VALIDATION, validation.terminal_reason, _issues_message(validation))
-    try:
-        describe = getattr(adapter, "describe_logical_variables", None)
-        if not callable(describe):
-            raise TypeError("Adapter must implement describe_logical_variables.")
-        original_counts = validate_logical_counts(describe(problem))
-    except Exception as error:  # noqa: BLE001 - Adapter contract failures are normalized.
-        return _failed(config, PipelineStage.VALIDATION, TerminalReason.ADAPTER_FAILURE, str(error))
-    tracking_adapter = _LogicalCountsAdapter(adapter)
-    result = _execute_reduction_round(
-        problem, tracking_adapter, config,
-        mis_solver_registry=mis_solver_registry,
-        classical_solver_registry=classical_solver_registry,
-        _model_export_write_path=_model_export_write_path,
-        _started_at=_started_at,
-        _round_index=_round_index,
-        _original_problem=_original_problem,
-        _previous_manifests=_previous_manifests,
-    )
+        return _failed(config, ReductionStage.VALIDATION, validation.terminal_reason, _issues_message(validation))
+    config = resolve_mis_sampling(config)
+    with logging_context(run_id=config.run_identity.run_id, round_index=config.round_index):
+        input_hash = compute_input_hash(adapter, problem)
+        result = _propose(problem, adapter, config, mis_solver_registry, started_at)
+    metrics = dict(result.metrics)
     if result.mis_execution_result is not None:
         execution = result.mis_execution_result
         received_count = len({(sample.node_order, sample.delta) for sample in execution.samples})
-        processed = result.candidate_records
-        result = replace(result, metrics={
-            **result.metrics,
-            "effective_mis_reads": execution.effective_execution_parameters.get("effective_shots"),
-            "received_distinct_sample_count": received_count,
-            "unique_sample_count": received_count,
-            "processed_unique_sample_count": len(processed),
-            "aggregated_candidate_count": len(result.selected_mis_samples),
-            "repaired_candidate_count": sum(
-                record.repair_status == "repaired" for record in processed
-            ),
-        })
-    result = replace(
-        result, original_variable_counts=original_counts,
-        residual_variable_counts=tracking_adapter.residual_counts,
-    )
-    return _evaluate_round_domain_metrics(problem if _original_problem is None else _original_problem, adapter, result)
-
-
-def _evaluate_round_domain_metrics(
-    problem: object, adapter: ReducibleProblemAdapter, result: RoundExecutionResult,
-) -> RoundExecutionResult:
-    """Evaluate and validate domain metrics after any completed post-check."""
-    if result.postcheck_result is None:
-        return result
-    try:
-        metrics = evaluate_domain_metrics(problem, adapter, result.classical_result, result.postcheck_result)
-        return replace(result, domain_evaluation_metrics=metrics)
-    except Exception as error:  # noqa: BLE001 - Adapter failures are normalized.
-        return replace(result, run_result=replace(
-            result.run_result, run_status=RunStatus.FAILED,
-            terminal_reason=TerminalReason.ADAPTER_FAILURE,
-            adoption_status=AdoptionStatus.NOT_ADOPTED,
-            diagnostic_message=f"evaluate_domain_metrics: {error}",
-        ))
-
-
-class _LogicalCountsAdapter:
-    """Capture residual counts as part of restriction without changing domain objects."""
-
-    def __init__(self, adapter: ReducibleProblemAdapter) -> None:
-        self._adapter = adapter
-        self.residual_counts: LogicalVariableCounts | None = None
-
-    def __getattr__(self, name: str) -> object:
-        return getattr(self._adapter, name)
-
-    def restrict_problem(
-        self, problem: object, retained_item_ids: tuple[str, ...], fixing_manifest: FixingManifest
-    ) -> object:
-        residual = self._adapter.restrict_problem(problem, retained_item_ids, fixing_manifest)
-        self.residual_counts = validate_logical_counts(
-            self._adapter.describe_logical_variables(residual)
+        metrics.update(
+            effective_mis_reads=execution.effective_execution_parameters.get("effective_shots"),
+            received_distinct_sample_count=received_count,
+            unique_sample_count=received_count,
+            processed_unique_sample_count=len(result.candidate_records),
+            aggregated_candidate_count=len(result.selected_mis_samples),
+            repaired_candidate_count=sum(record.repair_status == "repaired" for record in result.candidate_records),
         )
-        return residual
+    elapsed = perf_counter() - started_at
+    metrics["reduction_runtime_seconds"] = elapsed
+    if result.is_usable and 0 < config.max_reduction_runtime_seconds <= elapsed:
+        return replace(
+            result, input_hash=input_hash, metrics=metrics, fixing_manifest=None,
+            terminal_reason=TerminalReason.REDUCTION_TIME_LIMIT_EXHAUSTED,
+            diagnostic_message="The reduction budget was exhausted before the proposal could be returned.",
+        )
+    return replace(result, input_hash=input_hash, metrics=metrics)
 
 
-def _execute_reduction_round(
-    problem: object,
-    adapter: ReducibleProblemAdapter,
-    config: ResolvedRunConfig,
-    *,
-    mis_solver_registry: MISSolverRegistry | None = None,
-    classical_solver_registry: ClassicalSolverRegistry | None = None,
-    _model_export_write_path: str | None = None,
-    _started_at: float | None = None,
-    _round_index: int = 0,
-    _original_problem: object | None = None,
-    _previous_manifests: tuple[FixingManifest, ...] = (),
-) -> RoundExecutionResult:
-    """Run one reduction using built-in solver factories and optional extensions."""
-    assert config.mis_solver_id is not None and config.mis_execution is not None
-    if (
-        config.classical_solve.model_export_enabled
-        and _model_export_write_path is None
-        and Path(config.classical_solve.model_export_path).exists()
+def expand_reduction(
+    problem: object, adapter: ReductionAdapter, proposal: ReductionResult,
+) -> ReductionResult:
+    """Add one eligible ranked item and revalidate, without any MWIS backend call.
+
+    Use the same input problem as the proposal. Return the unchanged result
+    when the round cannot be expanded or its cap has been reached.
+    """
+    if not proposal.recovery_ranking or (
+        not proposal.is_usable and proposal.terminal_reason is not TerminalReason.CANDIDATE_DOMAIN_TOO_SMALL
     ):
-        return _failed(
-            config, PipelineStage.VALIDATION, TerminalReason.INVALID_CONFIGURATION,
-            "Model export path already exists; refusing to overwrite it.",
+        return proposal
+    retained = expand_ranked_domain(
+        proposal.input_item_ids, proposal.retained_item_ids, proposal.recovery_ranking,
+        proposal.config.reduction.candidate_domain_max_items,
+    )
+    if retained == proposal.retained_item_ids:
+        return proposal
+    return _validate_proposal(problem, adapter, replace(proposal, retained_item_ids=retained), expanded=True)
+
+
+def _validate_proposal(
+    problem: object, adapter: ReductionAdapter, proposal: ReductionResult, *, expanded: bool,
+) -> ReductionResult:
+    retained = proposal.retained_item_ids
+    assert proposal.protection_declaration is not None
+    proposal = replace(
+        proposal, stage=ReductionStage.CANDIDATE_DOMAIN, fixing_manifest=None,
+        terminal_reason=None, diagnostic_message=None,
+        candidate_domain_item_records=_candidate_domain_item_records(
+            proposal.input_item_ids, proposal.selected_mis_samples, retained, proposal.protection_declaration,
+        ),
+        metrics={**proposal.metrics, "candidate_domain_size": len(retained)},
+    )
+
+    def too_small(reason: str) -> ReductionResult:
+        return replace(proposal, terminal_reason=TerminalReason.CANDIDATE_DOMAIN_TOO_SMALL, diagnostic_message=reason)
+
+    if len(retained) < proposal.config.reduction.candidate_domain_min_items:
+        return too_small("The capped candidate domain is smaller than candidate_domain_min_items.")
+    try:
+        domain_validation = adapter.validate_candidate_domain(problem, retained)
+        if not isinstance(domain_validation, DomainValidationResult):
+            raise TypeError("validate_candidate_domain must return DomainValidationResult.")
+    except Exception as error:  # noqa: BLE001 - Adapter failures are normalized.
+        return replace(proposal, terminal_reason=TerminalReason.ADAPTER_FAILURE,
+                       diagnostic_message=f"The adapter failed while validating the candidate domain: {error}")
+    if not domain_validation.is_valid:
+        return too_small("; ".join(domain_validation.failure_reasons))
+    if domain_validation.minimum_required_items is not None and len(retained) < domain_validation.minimum_required_items:
+        return too_small("The candidate domain is smaller than the adapter's minimum_required_items.")
+
+    proposal = replace(proposal, stage=ReductionStage.FIXINGS)
+    try:
+        manifest = adapter.build_fixing_manifest(problem, retained)
+        if not isinstance(manifest, FixingManifest) or not _fixing_manifest_matches_candidate_domain(
+            manifest, proposal.input_item_ids, retained,
+        ):
+            raise ValueError("The adapter returned a fixing manifest inconsistent with the candidate domain.")
+        manifest = replace(
+            manifest,
+            round_index=proposal.config.round_index,
+            source_candidate_ids=tuple(record.candidate_id for record in proposal.candidate_records
+                                       if record.selection_status == "selected"),
+            policy_version=proposal.graph_policy_version,
+            provenance={**manifest.provenance, "recovery_expanded": True} if expanded else manifest.provenance,
         )
-    started_at = _started_at if _started_at is not None else perf_counter()
+        validate_round_manifest(proposal.input_item_ids, manifest, proposal.config.round_index)
+    except Exception as error:  # noqa: BLE001 - An invalid manifest must not escape as usable.
+        return replace(proposal, terminal_reason=TerminalReason.ADAPTER_FAILURE, diagnostic_message=str(error))
+    return replace(proposal, fixing_manifest=manifest)
+
+
+def _propose(
+    problem: object, adapter: ReductionAdapter, config: ReductionConfig,
+    mis_solver_registry: MISSolverRegistry | None, started_at: float,
+) -> ReductionResult:
+    assert config.mis_solver_id is not None and config.mis_execution is not None
     mis_solver_registry = mis_solver_registry or builtin_mis_solver_registry()
-    classical_solver_registry = classical_solver_registry or builtin_classical_solver_registry()
     try:
         mis_solver = mis_solver_registry.create(config.mis_solver_id)
     except UnknownMISSolverError as error:
         return _failed(
             config,
-            PipelineStage.VALIDATION,
+            ReductionStage.VALIDATION,
             TerminalReason.INVALID_CONFIGURATION,
             str(error),
         )
@@ -315,12 +306,15 @@ def _execute_reduction_round(
         try:
             canonical_problem = build_canonical_mwis_problem(problem, adapter, config)
             graph = canonical_problem.graph
+            item_ids = tuple(adapter.identify_reducible_items(problem))
+            if len(set(item_ids)) != len(item_ids) or set(item_ids) != set(graph.node_ids):
+                raise ValueError("The MWIS graph must contain exactly the adapter's reducible items.")
             logger.debug("Graph built: nodes=%d edges=%d", len(graph.node_ids), len(graph.edges))
         except Exception as error:  # noqa: BLE001 - Domain errors become normalized outcomes.
             logger.warning("Graph construction failed: %s", error)
             return _failed(
                 config,
-                PipelineStage.GRAPH,
+                ReductionStage.GRAPH,
                 TerminalReason.GRAPH_CONSTRUCTION_FAILED,
                 str(error),
             )
@@ -328,12 +322,12 @@ def _execute_reduction_round(
     try:
         capabilities = mis_solver.capabilities()
     except Exception as error:  # noqa: BLE001 - Extension failures must be normalized.
-        return _failed(config, PipelineStage.MIS, TerminalReason.MIS_BACKEND_UNAVAILABLE, str(error))
+        return _failed(config, ReductionStage.MIS, TerminalReason.MIS_BACKEND_UNAVAILABLE, str(error))
     required_problem_form = _select_problem_form(capabilities.supported_problem_forms)
     if required_problem_form is None:
         return _failed(
             config,
-            PipelineStage.MIS,
+            ReductionStage.MIS,
             TerminalReason.MIS_PROBLEM_REPRESENTATION_UNSUPPORTED,
             "The selected MIS solver does not support a canonical QReduce problem representation.",
         )
@@ -343,17 +337,17 @@ def _execute_reduction_round(
     if not capability_validation.is_valid:
         return _failed(
             config,
-            PipelineStage.MIS,
+            ReductionStage.MIS,
             capability_validation.terminal_reason,
             _issues_message(capability_validation),
         )
     compilation_timeout = effective_timeout(
         config.mis_execution.compilation_time_limit_seconds or 0.0,
-        _remaining_time_limit_or_zero(config, started_at),
-        config.reduction.max_end_to_end_runtime_seconds,
+        _remaining_time_limit_seconds(config, started_at),
+        config.max_reduction_runtime_seconds,
     )
     if not compilation_timeout.validation.is_valid:
-        return _time_limit_exhausted(config, PipelineStage.MIS)
+        return _time_limit_exhausted(config, ReductionStage.MIS)
     # Determine the effective timeout: None with is_unlimited means no limit (pass 0 to MWIS)
     # A finite value means use that value
     compilation_timeout_value = 0.0 if compilation_timeout.is_unlimited else (compilation_timeout.timeout_seconds or 0.0)
@@ -366,7 +360,7 @@ def _execute_reduction_round(
         canonical_problem,
         MISCompilationRequest(
             run_id=config.run_identity.run_id,
-            round_index=_round_index,
+            round_index=config.round_index,
             node_order=graph.node_ids,
             remaining_time_seconds=compilation_timeout_value,
             requested_provider_id=capabilities.provider_id,
@@ -381,11 +375,11 @@ def _execute_reduction_round(
         if not isinstance(compilation, MISCompilationResult):
             raise TypeError("MIS backend must return MISCompilationResult.")
     except Exception as error:  # noqa: BLE001 - Extension failures must be normalized.
-        return _failed(config, PipelineStage.MIS, TerminalReason.MIS_COMPILATION_FAILED, str(error))
+        return _failed(config, ReductionStage.MIS, TerminalReason.MIS_COMPILATION_FAILED, str(error))
     if compilation.compiled_job is None:
         return _failed(
             config,
-            PipelineStage.MIS,
+            ReductionStage.MIS,
             compilation.terminal_reason,
             compilation.diagnostic_message,
             mis_compilation_result=compilation,
@@ -393,12 +387,12 @@ def _execute_reduction_round(
         )
     execution_timeout = effective_timeout(
         config.mis_execution.execution_time_limit_seconds or 0.0,
-        _remaining_time_limit_or_zero(config, started_at),
-        config.reduction.max_end_to_end_runtime_seconds,
+        _remaining_time_limit_seconds(config, started_at),
+        config.max_reduction_runtime_seconds,
     )
     if not execution_timeout.validation.is_valid:
         return _time_limit_exhausted(
-            config, PipelineStage.MIS, mis_compilation_result=compilation
+            config, ReductionStage.MIS, mis_compilation_result=compilation
         )
     # Determine the effective timeout: None with is_unlimited means no limit (pass 0 to MWIS)
     execution_timeout_value = 0.0 if execution_timeout.is_unlimited else (execution_timeout.timeout_seconds or 0.0)
@@ -410,7 +404,7 @@ def _execute_reduction_round(
             compilation.compiled_job,
             MISBackendRequest(
                 run_id=config.run_identity.run_id,
-                round_index=_round_index,
+                round_index=config.round_index,
                 compiled_job_id=compilation.compiled_job.compiled_job_id,
                 node_order=graph.node_ids,
                 random_seed=config.mis_execution.random_seed,
@@ -424,7 +418,7 @@ def _execute_reduction_round(
         except Exception as error:  # noqa: BLE001 - Extension failures must be normalized.
             logger.warning("MWIS execution failed: %s", error)
             return _failed(
-                config, PipelineStage.MIS, TerminalReason.MIS_EXECUTION_FAILED, str(error),
+                config, ReductionStage.MIS, TerminalReason.MIS_EXECUTION_FAILED, str(error),
                 mis_compilation_result=compilation,
                 metrics=_run_metrics(started_at, mis_compilation_result=compilation),
             )
@@ -434,7 +428,7 @@ def _execute_reduction_round(
     }:
         return _failed(
             config,
-            PipelineStage.MIS,
+            ReductionStage.MIS,
             execution.terminal_reason,
             execution.diagnostic_message,
             mis_compilation_result=compilation,
@@ -448,7 +442,7 @@ def _execute_reduction_round(
     if execution.completion_status is MISCompletionStatus.TIME_LIMITED and not execution.samples:
         return _failed(
             config,
-            PipelineStage.MIS,
+            ReductionStage.MIS,
             execution.terminal_reason or TerminalReason.MIS_EXECUTION_TIME_LIMIT_EXHAUSTED,
             execution.diagnostic_message,
             mis_compilation_result=compilation,
@@ -463,7 +457,7 @@ def _execute_reduction_round(
     if normalized.terminal_reason is not None:
         return _failed(
             config,
-            PipelineStage.MIS,
+            ReductionStage.MIS,
             normalized.terminal_reason,
             normalized.diagnostic_message,
             mis_compilation_result=compilation,
@@ -503,7 +497,7 @@ def _execute_reduction_round(
     if not selected_samples:
         return _failed(
             config,
-            PipelineStage.CANDIDATE_DOMAIN,
+            ReductionStage.CANDIDATE_DOMAIN,
             TerminalReason.NO_VALID_MIS_CANDIDATE,
             "The MIS solver produced no valid independent-set candidate samples.",
             mis_compilation_result=compilation,
@@ -525,7 +519,7 @@ def _execute_reduction_round(
     except Exception as error:  # noqa: BLE001 - Adapter failures are normalized.
         return _failed(
             config,
-            PipelineStage.CANDIDATE_DOMAIN,
+            ReductionStage.CANDIDATE_DOMAIN,
             TerminalReason.ADAPTER_FAILURE,
             f"The adapter failed while declaring protected items: {error}",
             selected_mis_samples=selected_samples,
@@ -552,7 +546,7 @@ def _execute_reduction_round(
     if unknown_protected_item_ids:
         return _failed(
             config,
-            PipelineStage.CANDIDATE_DOMAIN,
+            ReductionStage.CANDIDATE_DOMAIN,
             TerminalReason.ADAPTER_FAILURE,
             "The adapter declared protected item IDs outside the reduction graph: "
             + ", ".join(unknown_protected_item_ids),
@@ -577,7 +571,7 @@ def _execute_reduction_round(
     ):
         return _failed(
             config,
-            PipelineStage.CANDIDATE_DOMAIN,
+            ReductionStage.CANDIDATE_DOMAIN,
             TerminalReason.PROTECTED_ITEMS_EXCEED_CANDIDATE_DOMAIN_CAP,
             "The number of protected candidate-domain items exceeds candidate_domain_max_items.",
             selected_mis_samples=selected_samples,
@@ -603,471 +597,38 @@ def _execute_reduction_round(
         protected_item_ids=protection_declaration.required_item_ids,
         best_effort_item_ids=protection_declaration.best_effort_item_ids,
     )
-    candidate_domain_item_records = _candidate_domain_item_records(
-        graph.node_ids,
-        selected_samples,
-        retained_item_ids,
-        protection_declaration,
+    frequencies = Counter(
+        item for record in candidate_records if record.selection_status == "selected"
+        for item in record.selected_item_ids
     )
-    if len(retained_item_ids) < config.reduction.candidate_domain_min_items:
-        return _failed(
-            config,
-            PipelineStage.CANDIDATE_DOMAIN,
-            TerminalReason.CANDIDATE_DOMAIN_TOO_SMALL,
-            "The capped candidate domain is smaller than candidate_domain_min_items.",
-            retained_item_ids,
-            selected_mis_samples=selected_samples,
-            candidate_records=candidate_records,
-            candidate_domain_item_records=candidate_domain_item_records,
-            protection_declaration=protection_declaration,
-            mis_compilation_result=compilation,
-            mis_execution_result=execution,
-            metrics=_run_metrics(
-                started_at,
-                raw_sample_count=len(execution.samples),
-                unique_sample_count=len(ranked_distinct),
-                valid_candidate_count=len(valid_samples),
-                selected_candidate_count=len(selected_samples),
-                candidate_domain_size=len(retained_item_ids),
-                mis_compilation_result=compilation,
-                mis_execution_result=execution,
-            ),
-        )
-    try:
-        domain_validation = adapter.validate_candidate_domain(problem, retained_item_ids)
-    except Exception as error:  # noqa: BLE001 - Adapter failures are normalized.
-        return _failed(
-            config,
-            PipelineStage.CANDIDATE_DOMAIN,
-            TerminalReason.ADAPTER_FAILURE,
-            f"The adapter failed while validating the candidate domain: {error}",
-            retained_item_ids,
-            selected_mis_samples=selected_samples,
-            candidate_records=candidate_records,
-            candidate_domain_item_records=candidate_domain_item_records,
-            protection_declaration=protection_declaration,
-            mis_compilation_result=compilation,
-            mis_execution_result=execution,
-            metrics=_candidate_metrics(
-                started_at,
-                execution,
-                compilation,
-                ranked_distinct,
-                valid_samples,
-                selected_samples,
-                retained_item_ids,
-            ),
-        )
-    if not domain_validation.is_valid:
-        return _failed(
-            config,
-            PipelineStage.CANDIDATE_DOMAIN,
-            TerminalReason.CANDIDATE_DOMAIN_TOO_SMALL,
-            "; ".join(domain_validation.failure_reasons),
-            retained_item_ids,
-            selected_mis_samples=selected_samples,
-            candidate_records=candidate_records,
-            candidate_domain_item_records=candidate_domain_item_records,
-            protection_declaration=protection_declaration,
-            mis_compilation_result=compilation,
-            mis_execution_result=execution,
-            metrics=_candidate_metrics(
-                started_at,
-                execution,
-                compilation,
-                ranked_distinct,
-                valid_samples,
-                selected_samples,
-                retained_item_ids,
-            ),
-        )
-    if (
-        domain_validation.minimum_required_items is not None
-        and len(retained_item_ids) < domain_validation.minimum_required_items
-    ):
-        return _failed(
-            config,
-            PipelineStage.CANDIDATE_DOMAIN,
-            TerminalReason.CANDIDATE_DOMAIN_TOO_SMALL,
-            "The candidate domain is smaller than the adapter's minimum_required_items.",
-            retained_item_ids,
-            selected_mis_samples=selected_samples,
-            candidate_records=candidate_records,
-            candidate_domain_item_records=candidate_domain_item_records,
-            protection_declaration=protection_declaration,
-            mis_compilation_result=compilation,
-            mis_execution_result=execution,
-            metrics=_candidate_metrics(
-                started_at,
-                execution,
-                compilation,
-                ranked_distinct,
-                valid_samples,
-                selected_samples,
-                retained_item_ids,
-            ),
-        )
-    try:
-        fixing_manifest = adapter.build_fixing_manifest(problem, retained_item_ids)
-        if isinstance(fixing_manifest, FixingManifest):
-            fixing_manifest = replace(
-                fixing_manifest, round_index=_round_index,
-                source_candidate_ids=tuple(
-                    record.candidate_id for record in candidate_records
-                    if record.selection_status == "selected"
-                ),
-                policy_version=graph.graph_policy_version,
-            )
-    except Exception as error:  # noqa: BLE001 - Adapter restriction failures are normalized.
-        return _failed(
-            config,
-            PipelineStage.RESTRICTION,
-            TerminalReason.ADAPTER_FAILURE,
-            str(error),
-            retained_item_ids,
-            selected_mis_samples=selected_samples,
-            candidate_records=candidate_records,
-            candidate_domain_item_records=candidate_domain_item_records,
-            protection_declaration=protection_declaration,
-            mis_compilation_result=compilation,
-            mis_execution_result=execution,
-            metrics=_candidate_metrics(
-                started_at,
-                execution,
-                compilation,
-                ranked_distinct,
-                valid_samples,
-                selected_samples,
-                retained_item_ids,
-            ),
-        )
-    if not _fixing_manifest_matches_candidate_domain(
-        fixing_manifest, graph.node_ids, retained_item_ids
-    ):
-        return _failed(
-            config,
-            PipelineStage.RESTRICTION,
-            TerminalReason.ADAPTER_FAILURE,
-            "The adapter returned a fixing manifest inconsistent with the candidate domain.",
-            retained_item_ids,
-            fixing_manifest=fixing_manifest,
-            selected_mis_samples=selected_samples,
-            candidate_records=candidate_records,
-            candidate_domain_item_records=candidate_domain_item_records,
-            protection_declaration=protection_declaration,
-            mis_compilation_result=compilation,
-            mis_execution_result=execution,
-            metrics=_candidate_metrics(
-                started_at,
-                execution,
-                compilation,
-                ranked_distinct,
-                valid_samples,
-                selected_samples,
-                retained_item_ids,
-            ),
-        )
-    try:
-        reduced_problem = adapter.restrict_problem(
-            problem, retained_item_ids, fixing_manifest
-        )
-    except Exception as error:  # noqa: BLE001 - Adapter restriction failures are normalized.
-        return _failed(
-            config,
-            PipelineStage.RESTRICTION,
-            TerminalReason.ADAPTER_FAILURE,
-            str(error),
-            retained_item_ids,
-            fixing_manifest=fixing_manifest,
-            selected_mis_samples=selected_samples,
-            candidate_records=candidate_records,
-            candidate_domain_item_records=candidate_domain_item_records,
-            protection_declaration=protection_declaration,
-            mis_compilation_result=compilation,
-            mis_execution_result=execution,
-            metrics=_candidate_metrics(
-                started_at,
-                execution,
-                compilation,
-                ranked_distinct,
-                valid_samples,
-                selected_samples,
-                retained_item_ids,
-            ),
-        )
-    try:
-        classical_solver = classical_solver_registry.create(
-            config.classical_solve.classical_solver_id
-        )
-    except UnknownClassicalSolverError as error:
-        return _failed(
-            config,
-            PipelineStage.CLASSICAL,
-            TerminalReason.INVALID_CONFIGURATION,
-            str(error),
-            retained_item_ids,
-            selected_mis_samples=selected_samples,
-            candidate_records=candidate_records,
-            candidate_domain_item_records=candidate_domain_item_records,
-            protection_declaration=protection_declaration,
-            fixing_manifest=fixing_manifest,
-            mis_compilation_result=compilation,
-            mis_execution_result=execution,
-            metrics=_candidate_metrics(
-                started_at,
-                execution,
-                compilation,
-                ranked_distinct,
-                valid_samples,
-                selected_samples,
-                retained_item_ids,
-            ),
-        )
-    # Check if time limit is exhausted (but not if unlimited)
-    if _is_time_limit_exhausted(config, started_at):
-        return _time_limit_exhausted(
-            config,
-            PipelineStage.CLASSICAL,
-            retained_item_ids,
-            selected_mis_samples=selected_samples,
-            candidate_records=candidate_records,
-            candidate_domain_item_records=candidate_domain_item_records,
-            protection_declaration=protection_declaration,
-            fixing_manifest=fixing_manifest,
-            mis_compilation_result=compilation,
-            mis_execution_result=execution,
-            metrics=_candidate_metrics(
-                started_at,
-                execution,
-                compilation,
-                ranked_distinct,
-                valid_samples,
-                selected_samples,
-                retained_item_ids,
-            ),
-        )
-    configured_time_limit = config.reduction.max_end_to_end_runtime_seconds
-    remaining_time_limit = _remaining_time_limit_seconds(config, started_at)
-    with logging_context(stage="classical_solve", solver_id=config.classical_solve.classical_solver_id):
-        logger.info("Starting classical solve solver_id=%s", config.classical_solve.classical_solver_id)
-        try:
-            classical_result = execute_classical_solver(
-            classical_solver,
-            reduced_problem,
-            ClassicalSolveRequest(
-                run_id=config.run_identity.run_id,
-                round_index=_round_index,
-                time_limit_seconds=config.classical_solve.time_limit_seconds,
-                remaining_end_to_end_seconds=remaining_time_limit,
-                mip_gap_tolerance=config.classical_solve.mip_gap_tolerance,
-                primal_feasibility_tolerance=config.classical_solve.primal_feasibility_tolerance,
-                random_seed=config.classical_solve.random_seed,
-                threads=config.classical_solve.threads,
-                model_export_enabled=config.classical_solve.model_export_enabled,
-                model_export_path=(
-                    _model_export_write_path or config.classical_solve.model_export_path
-                ),
-                requested_solver_id=config.classical_solve.classical_solver_id,
-                configured_end_to_end_runtime_seconds=configured_time_limit,
-            ),
-            staging_path=_model_export_write_path,
-            logical_path=config.classical_solve.model_export_path,
-            )
-            logger.debug("Classical solve completed feasible=%s objective=%s", classical_result.solver_claimed_feasible, classical_result.objective_value)
-        except Exception as error:  # noqa: BLE001 - Extension failures must be normalized.
-            logger.warning("Classical solver failed: %s", error)
-            return _failed(
-                config, PipelineStage.CLASSICAL, TerminalReason.CLASSICAL_SOLVER_FAILED,
-                str(error), retained_item_ids, fixing_manifest=fixing_manifest,
-                selected_mis_samples=selected_samples, candidate_records=candidate_records,
-                candidate_domain_item_records=candidate_domain_item_records,
-                protection_declaration=protection_declaration,
-                mis_compilation_result=compilation, mis_execution_result=execution,
-                metrics=_candidate_metrics(started_at, execution, compilation,
-                                           ranked_distinct, valid_samples,
-                                           selected_samples, retained_item_ids),
-            )
-    if not classical_result.has_usable_solution:
-        return _failed(
-            config,
-            PipelineStage.CLASSICAL,
-            classical_result.terminal_reason,
-            classical_result.diagnostic_message,
-            retained_item_ids,
-            classical_result,
-            selected_mis_samples=selected_samples,
-            candidate_records=candidate_records,
-            candidate_domain_item_records=candidate_domain_item_records,
-            protection_declaration=protection_declaration,
-            fixing_manifest=fixing_manifest,
-            mis_compilation_result=compilation,
-            mis_execution_result=execution,
-            metrics=_candidate_metrics(
-                started_at,
-                execution,
-                compilation,
-                ranked_distinct,
-                valid_samples,
-                selected_samples,
-                retained_item_ids,
-                classical_result,
-            ),
-        )
-    with logging_context(stage="postcheck"):
-        logger.debug("Starting post-check validation")
-        try:
-            original = problem if _original_problem is None else _original_problem
-            manifest = fixing_manifest
-            if _previous_manifests:
-                original_items = tuple(adapter.identify_reducible_items(original))
-                manifest = cumulative_fixing_manifest(original_items, (*_previous_manifests, fixing_manifest))
-            postcheck = adapter.validate_final_solution(
-                original,
-                dict(classical_result.variable_values),
-                manifest,
-                config.classical_solve,
-                solver_objective_value=classical_result.objective_value,
-            )
-            if not isinstance(postcheck, FinalSolutionValidationResult):
-                raise TypeError("validate_final_solution must return FinalSolutionValidationResult.")
-            logger.debug("Post-check completed feasible=%s", postcheck.postcheck_feasible)
-        except Exception as error:  # noqa: BLE001 - Adapter failures must be normalized.
-            logger.warning("Post-check adapter failed: %s", error)
-            return _failed(
-                config, PipelineStage.POSTCHECK, TerminalReason.ADAPTER_FAILURE,
-                f"The adapter failed during post-check: {error}",
-                retained_item_ids, classical_result,
-                fixing_manifest=fixing_manifest, selected_mis_samples=selected_samples,
-                candidate_records=candidate_records,
-                candidate_domain_item_records=candidate_domain_item_records,
-                protection_declaration=protection_declaration,
-                mis_compilation_result=compilation, mis_execution_result=execution,
-                metrics=_candidate_metrics(
-                    started_at, execution, compilation, ranked_distinct,
-                    valid_samples, selected_samples, retained_item_ids, classical_result,
-                ),
-            )
-    if not postcheck.postcheck_feasible:
-        return RoundExecutionResult(
-            run_result=RunResult(
-                run_id=config.run_identity.run_id,
-                run_status=RunStatus.FAILED,
-                stage=PipelineStage.POSTCHECK,
-                terminal_reason=TerminalReason.POSTCHECK_FAILED,
-                classical_solver_status=classical_result.classical_solver_status,
-                postcheck_status=PostcheckStatus.FAILED,
-                adoption_status=AdoptionStatus.NOT_ADOPTED,
-                diagnostic_message="; ".join(postcheck.failure_reasons),
-                config_hash=config.config_hash(),
-            ),
-            retained_item_ids=retained_item_ids,
-            resolved_config=config,
-            fixing_manifest=fixing_manifest,
-            selected_mis_samples=selected_samples,
-            candidate_records=candidate_records,
-            candidate_domain_item_records=candidate_domain_item_records,
-            protection_declaration=protection_declaration,
-            mis_compilation_result=compilation,
-            mis_execution_result=execution,
-            classical_result=classical_result,
-            postcheck_result=postcheck,
-            metrics=_candidate_metrics(
-                started_at,
-                execution,
-                compilation,
-                ranked_distinct,
-                valid_samples,
-                selected_samples,
-                retained_item_ids,
-                classical_result,
-                postcheck,
-            ),
-        )
-    run_status = (
-        RunStatus.PARTIAL_SUCCESS
-        if classical_result.is_time_limited
-        else RunStatus.SUCCESS
-    )
-    return RoundExecutionResult(
-        run_result=RunResult(
-            run_id=config.run_identity.run_id,
-            run_status=run_status,
-            stage=PipelineStage.POSTCHECK,
-            terminal_reason=classical_result.terminal_reason,
-            classical_solver_status=classical_result.classical_solver_status,
-            postcheck_status=PostcheckStatus.PASSED,
-            adoption_status=AdoptionStatus.ADOPTED,
-            config_hash=config.config_hash(),
-        ),
+    recovery_items = tuple(sorted(frequencies, key=lambda item: (-frequencies[item], item)))
+    proposal = ReductionResult(
+        config=config,
+        stage=ReductionStage.CANDIDATE_DOMAIN,
+        input_item_ids=graph.node_ids,
         retained_item_ids=retained_item_ids,
-        resolved_config=config,
-        fixing_manifest=fixing_manifest,
+        recovery_ranking=rank_recovery_items(graph.node_ids, recovery_items, graph.node_weights),
         selected_mis_samples=selected_samples,
         candidate_records=candidate_records,
-        candidate_domain_item_records=candidate_domain_item_records,
         protection_declaration=protection_declaration,
         mis_compilation_result=compilation,
         mis_execution_result=execution,
-        classical_result=classical_result,
-        postcheck_result=postcheck,
         metrics=_candidate_metrics(
-            started_at,
-            execution,
-            compilation,
-            ranked_distinct,
-            valid_samples,
-            selected_samples,
-            retained_item_ids,
-            classical_result,
-            postcheck,
+            started_at, execution, compilation, ranked_distinct, valid_samples,
+            selected_samples, retained_item_ids,
         ),
+        graph_policy_version=graph.graph_policy_version,
     )
+    return _validate_proposal(problem, adapter, proposal, expanded=False)
 
 
 def _failed(
-    config: ResolvedRunConfig,
-    stage: PipelineStage,
-    terminal_reason: TerminalReason | None,
-    diagnostic_message: str | None,
-    retained_item_ids: tuple[str, ...] = (),
-    classical_result: ClassicalSolveResult | None = None,
-    *,
-    fixing_manifest: FixingManifest | None = None,
-    selected_mis_samples: tuple[RawMISSample, ...] = (),
-    candidate_records: tuple[CandidateRecord, ...] = (),
-    candidate_domain_item_records: tuple[CandidateDomainItemRecord, ...] = (),
-    protection_declaration: ProtectionDeclaration | None = None,
-    mis_compilation_result: MISCompilationResult | None = None,
-    mis_execution_result: MISBackendResult | None = None,
-    metrics: Mapping[str, object] | None = None,
-) -> RoundExecutionResult:
-    return RoundExecutionResult(
-        run_result=RunResult(
-            run_id=config.run_identity.run_id,
-            run_status=RunStatus.FAILED,
-            stage=stage,
-            terminal_reason=terminal_reason or TerminalReason.ADAPTER_FAILURE,
-            classical_solver_status=(
-                classical_result.classical_solver_status
-                if classical_result is not None
-                else ClassicalSolverStatus.NOT_RUN
-            ),
-            postcheck_status=PostcheckStatus.NOT_RUN,
-            adoption_status=AdoptionStatus.NOT_ADOPTED,
-            diagnostic_message=diagnostic_message,
-            config_hash=config.config_hash(),
-        ),
-        resolved_config=config,
-        retained_item_ids=retained_item_ids,
-        fixing_manifest=fixing_manifest,
-        selected_mis_samples=selected_mis_samples,
-        candidate_records=candidate_records,
-        candidate_domain_item_records=candidate_domain_item_records,
-        protection_declaration=protection_declaration,
-        mis_compilation_result=mis_compilation_result,
-        mis_execution_result=mis_execution_result,
-        classical_result=classical_result,
-        metrics=metrics or {},
+    config: ReductionConfig, stage: ReductionStage, terminal_reason: TerminalReason | None,
+    diagnostic_message: str | None, **audit: object,
+) -> ReductionResult:
+    return ReductionResult(
+        config=config, stage=stage, terminal_reason=terminal_reason or TerminalReason.ADAPTER_FAILURE,
+        diagnostic_message=diagnostic_message, **audit,
     )
 
 
@@ -1090,7 +651,7 @@ def _select_problem_form(supported_forms: frozenset[ProblemForm]) -> ProblemForm
 
 
 def build_canonical_mwis_problem(
-    problem: object, adapter: ReducibleProblemAdapter, config: ResolvedRunConfig,
+    problem: object, adapter: ReductionAdapter, config: ReductionConfig,
 ) -> CanonicalMWISProblem:
     """Build the same canonical problem for reduction and compile-only preflight."""
     graph = adapter.build_conflict_graph(problem)
@@ -1101,7 +662,7 @@ def build_canonical_mwis_problem(
     return CanonicalMWISProblem(graph, qubo, qubo_to_ising(qubo))
 
 
-def _resolved_lambda_edge(config: ResolvedRunConfig) -> float:
+def _resolved_lambda_edge(config: ReductionConfig) -> float:
     """Return the validated effective edge penalty from the explicit value or policy."""
     if config.lambda_edge is not None:
         return config.lambda_edge
@@ -1111,57 +672,34 @@ def _resolved_lambda_edge(config: ResolvedRunConfig) -> float:
 
 
 def _remaining_time_limit_seconds(
-    config: ResolvedRunConfig, started_at: float
+    config: ReductionConfig, started_at: float
 ) -> float:
-    """Return the remaining end-to-end time limit at the current pipeline stage.
+    """Return the remaining budget of this reduction call.
 
     Returns:
         - 0.0 if the configured time limit is 0 (unlimited)
         - The positive remaining time if still available
         - A non-positive value if the time limit is exhausted
     """
-    configured = config.reduction.max_end_to_end_runtime_seconds
+    configured = config.max_reduction_runtime_seconds
     if configured == 0:
         return 0.0  # Unlimited time
     return configured - (perf_counter() - started_at)
 
 
-def _is_time_limit_exhausted(config: ResolvedRunConfig, started_at: float) -> bool:
-    """Check if the end-to-end time limit is exhausted.
-
-    Returns False if the time limit is unlimited (configured to 0).
-    """
-    configured = config.reduction.max_end_to_end_runtime_seconds
-    if configured == 0:
-        return False  # Unlimited time cannot be exhausted
-    remaining = configured - (perf_counter() - started_at)
-    return remaining <= 0
-
-
-def _remaining_time_limit_or_zero(config: ResolvedRunConfig, started_at: float) -> float:
-    """Return the remaining end-to-end time limit for timeout clamping helpers.
-
-    If the time limit is unlimited (configured to 0), returns 0.0 to signal no limit.
-    """
-    configured = config.reduction.max_end_to_end_runtime_seconds
-    if configured == 0:
-        return 0.0  # Unlimited
-    return configured - (perf_counter() - started_at)
-
-
 def _time_limit_exhausted(
-    config: ResolvedRunConfig,
-    stage: PipelineStage,
+    config: ReductionConfig,
+    stage: ReductionStage,
     retained_item_ids: tuple[str, ...] = (),
     **result_context: object,
-) -> RoundExecutionResult:
+) -> ReductionResult:
     """Produce the normalized result used when no positive backend time_limit remains."""
     return _failed(
         config,
         stage,
-        TerminalReason.END_TO_END_TIME_LIMIT_EXHAUSTED,
-        "The end-to-end time limit was exhausted before the next backend invocation.",
-        retained_item_ids,
+        TerminalReason.REDUCTION_TIME_LIMIT_EXHAUSTED,
+        "The reduction budget was exhausted before the next backend invocation.",
+        retained_item_ids=retained_item_ids,
         **result_context,
     )
 
@@ -1174,8 +712,6 @@ def _candidate_metrics(
     valid_samples: tuple[RawMISSample, ...],
     selected_samples: tuple[RawMISSample, ...],
     retained_item_ids: tuple[str, ...],
-    classical_result: ClassicalSolveResult | None = None,
-    postcheck_result: FinalSolutionValidationResult | None = None,
 ) -> dict[str, object]:
     """Build the common in-memory observability summary after candidate selection."""
     return _run_metrics(
@@ -1187,8 +723,6 @@ def _candidate_metrics(
         candidate_domain_size=len(retained_item_ids),
         mis_compilation_result=compilation,
         mis_execution_result=execution,
-        classical_result=classical_result,
-        postcheck_result=postcheck_result,
     )
 
 
@@ -1202,12 +736,10 @@ def _run_metrics(
     candidate_domain_size: int | None = None,
     mis_compilation_result: MISCompilationResult | None = None,
     mis_execution_result: MISBackendResult | None = None,
-    classical_result: ClassicalSolveResult | None = None,
-    postcheck_result: FinalSolutionValidationResult | None = None,
 ) -> dict[str, object]:
     """Build metrics that callers may inspect or persist without filesystem side effects."""
     metrics: dict[str, object] = {
-        "end_to_end_runtime_seconds": perf_counter() - started_at
+        "reduction_runtime_seconds": perf_counter() - started_at
     }
     if raw_sample_count is not None:
         metrics["raw_sample_count"] = raw_sample_count
@@ -1235,26 +767,13 @@ def _run_metrics(
         metrics["mis_backend_family"] = mis_execution_result.backend_family
         metrics["mis_execution_mode"] = mis_execution_result.execution_mode
         metrics["mis_device_id"] = mis_execution_result.effective_device_id
-    if classical_result is not None:
-        metrics["classical_runtime_seconds"] = classical_result.runtime_seconds
-        metrics["classical_solver_claimed_feasible"] = (
-            classical_result.solver_claimed_feasible
-        )
-        metrics["objective_value"] = classical_result.objective_value
-        metrics["best_bound"] = classical_result.best_bound
-        metrics["solver_gap"] = classical_result.gap
-    if postcheck_result is not None:
-        metrics["postcheck_feasible"] = postcheck_result.postcheck_feasible
-        metrics["postcheck_failure_reasons"] = postcheck_result.failure_reasons
-        if postcheck_result.objective_recomputed is not None:
-            metrics["objective_recomputed"] = postcheck_result.objective_recomputed
     return metrics
 
 
 def _valid_or_repaired_samples(
     problem: CanonicalMWISProblem,
     samples: tuple[RawMISSample, ...],
-    config: ResolvedRunConfig,
+    config: ReductionConfig,
 ) -> tuple[RawMISSample, ...]:
     """Return structurally valid samples, repairing invalid samples only when enabled.
 
@@ -1285,7 +804,7 @@ def _valid_or_repaired_samples(
     return tuple(valid_samples)
 
 
-def _build_completion_policy(config: ResolvedRunConfig) -> CompletionPolicy:
+def _build_completion_policy(config: ReductionConfig) -> CompletionPolicy:
     """Build a CompletionPolicy from the resolved config."""
     policy_id_str = config.mis_execution.completion_policy_id
     policy_id = CompletionPolicyId(policy_id_str)
@@ -1325,7 +844,7 @@ def _candidate_records(
     valid_samples: tuple[RawMISSample, ...],
     selected_samples: tuple[RawMISSample, ...],
     selection_rejection_reasons: Mapping[str, str],
-    config: ResolvedRunConfig,
+    config: ReductionConfig,
 ) -> tuple[CandidateRecord, ...]:
     """Describe every deduplicated sample, including invalid and non-selected outcomes."""
     valid_by_id = {sample.raw_sample_id: sample for sample in valid_samples}
@@ -1357,7 +876,7 @@ def _candidate_record(
     problem: CanonicalMWISProblem,
     raw_sample: RawMISSample,
     processed_sample: RawMISSample | None,
-    config: ResolvedRunConfig,
+    config: ReductionConfig,
     *,
     selection_status: str,
     rejection_reason: str | None,
@@ -1436,7 +955,7 @@ def _candidate_record(
 def _candidate_rejection_reason(
     processed_sample: RawMISSample | None,
     selection_rejection_reasons: Mapping[str, str],
-    config: ResolvedRunConfig,
+    config: ReductionConfig,
 ) -> str | None:
     """Expose why a candidate did not reach the selected source-candidate set."""
     if processed_sample is None:
@@ -1547,7 +1066,7 @@ def _recomputed_sample(
 
 
 def _select_diverse_samples(
-    samples: tuple[RawMISSample, ...], config: ResolvedRunConfig
+    samples: tuple[RawMISSample, ...], config: ReductionConfig
 ) -> tuple[RawMISSample, ...]:
     """Rank valid samples and retain up to the configured number under Jaccard diversity."""
     selected_samples, _ = _select_diverse_samples_with_audit(samples, config)
@@ -1555,7 +1074,7 @@ def _select_diverse_samples(
 
 
 def _select_diverse_samples_with_audit(
-    samples: tuple[RawMISSample, ...], config: ResolvedRunConfig
+    samples: tuple[RawMISSample, ...], config: ReductionConfig
 ) -> tuple[tuple[RawMISSample, ...], Mapping[str, str]]:
     """Apply diversity selection while retaining deterministic reasons for every rejection."""
     ranked_samples = sorted(samples, key=_candidate_rank_key)
@@ -1589,7 +1108,7 @@ def _candidate_domain_item_ids(
     node_ids: tuple[str, ...],
     node_weights: Mapping[str, float],
     selected_samples: tuple[RawMISSample, ...],
-    config: ResolvedRunConfig,
+    config: ReductionConfig,
     *,
     protected_item_ids: tuple[str, ...] = (),
     best_effort_item_ids: tuple[str, ...] = (),

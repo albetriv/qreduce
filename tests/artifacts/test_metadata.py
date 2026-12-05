@@ -9,12 +9,14 @@ from qreduce.artifacts.metadata import (
     sha256_hex,
     utc_created_at,
 )
+from qreduce.experiments.configuration import (
+    ExperimentConfig,
+    ExperimentReductionPolicy,
+)
 from qreduce.models import (
     ClassicalSolveOptions,
     LambdaEdgePolicy,
     MISExecutionOptions,
-    ReductionPolicy,
-    ResolvedRunConfig,
     RunIdentity,
 )
 from qreduce.status import (
@@ -22,11 +24,11 @@ from qreduce.status import (
 )
 
 
-def make_config() -> ResolvedRunConfig:
+def make_config() -> ExperimentConfig:
     """Build a resolved configuration containing nested contracts and enums."""
-    return ResolvedRunConfig(
+    return ExperimentConfig(
         schema_version="1.0",
-        reduction=ReductionPolicy(1, 1, 5, 2, 0.1, 3, 60.0),
+        reduction=ExperimentReductionPolicy(1, 1, 5, 2, 0.1, 3, 60.0),
         lambda_edge=2.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,

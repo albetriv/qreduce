@@ -211,6 +211,18 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     assert.ok(!a.disabled && !b.disabled);
     assert.equal(a.options.length, entries.length + 1);
     assert.ok(tab.classList.contains('active'));
+    const obsolete = entry('obsolete', true);
+    const obsoleteManifest = JSON.parse(obsolete.files['run_manifest.json']);
+    obsoleteManifest.artifact_schema_version = '1.0';
+    obsolete.files['run_manifest.json'] = JSON.stringify(obsoleteManifest);
+    await writeCatalog([...entries, obsolete]);
+    refresh.click();
+    await waitFor(() => !refresh.disabled);
+    select(a, 'obsolete');
+    await waitFor(() => /Unsupported artifact schema version/.test(status.textContent));
+    assert.match(status.textContent, /"1\.0" \(expected 1\.1\)/);
+    assert.equal(report.children.length, 0);
+    assert.ok(swap.disabled);
     process.stdout.write('panel ok\n');
   } finally {
     dom?.window.close();

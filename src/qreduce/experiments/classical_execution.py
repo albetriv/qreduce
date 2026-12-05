@@ -5,8 +5,9 @@ from dataclasses import replace
 from qreduce.domains import (
     DomainEvaluationMetric,
     FinalSolutionValidationResult,
-    ReducibleProblemAdapter,
+    LogicalVariableCounts,
 )
+from qreduce.experiments.contracts import ExperimentAdapter
 from qreduce.solving.residual import ClassicalSolveRequest, ClassicalSolveResult
 
 
@@ -29,7 +30,7 @@ def execute_classical_solver(
 
 def evaluate_domain_metrics(
     problem: object,
-    adapter: ReducibleProblemAdapter,
+    adapter: ExperimentAdapter,
     classical_result: ClassicalSolveResult | None,
     postcheck_result: FinalSolutionValidationResult,
 ) -> tuple[DomainEvaluationMetric, ...]:
@@ -45,3 +46,9 @@ def evaluate_domain_metrics(
     if len({metric.metric_id for metric in metrics}) != len(metrics):
         raise ValueError("Domain metric IDs must be unique within a run.")
     return tuple(metrics)
+
+def validate_logical_counts(value: object) -> LogicalVariableCounts:
+    """Require the adapter's logical-variable-count contract."""
+    if not isinstance(value, LogicalVariableCounts):
+        raise TypeError("describe_logical_variables must return LogicalVariableCounts.")
+    return value
