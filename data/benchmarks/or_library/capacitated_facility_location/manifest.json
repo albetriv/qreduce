@@ -1,14 +1,28 @@
 {
   "family": "capacitated-facility-location",
   "acquired": "2026-11-15",
-  "acquisition": "user-provided; original source not independently verified",
+  "expanded": "2026-12-06",
+  "acquisition": "Initial user-provided files verified byte-for-byte against OR-Library. Additional files downloaded from OR-Library; A-C have only capacity placeholders replaced.",
+  "source": "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/capinfo.html",
   "parser_version": "1",
   "reference_source": "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/capopt.txt",
   "reference_decimals": 3,
   "instances": [
-    {"id":"cap41","file":"cap41.txt","sha256":"31fa9f6ad3c684c66392f0ad5dfa3dcd0262a404ea02a79238f9a1200071358e","facilities":16,"customers":50,"reference":1040444.375},
-    {"id":"cap42","file":"cap42.txt","sha256":"fa065519070061e3eb897b5b91e22e053cc6a15e76297906294a56d90cfba27e","facilities":16,"customers":50,"reference":1098000.450},
-    {"id":"cap43","file":"cap43.txt","sha256":"a19afbd39576615f9ecc69f1a4667c80ddb77878c09a656db9500e39763a8e46","facilities":16,"customers":50,"reference":1153000.450},
-    {"id":"cap44","file":"cap44.txt","sha256":"d0ee030dbdc08e3d5f57cfc3337c546d85635b4ea9e14507bab91590696c3279","facilities":16,"customers":50,"reference":1235500.450}
+    {"id":"cap41","file":"cap41.txt","problem_set":"IV","sha256":"31fa9f6ad3c684c66392f0ad5dfa3dcd0262a404ea02a79238f9a1200071358e","facilities":16,"customers":50,"reference":1040444.375},
+    {"id":"cap42","file":"cap42.txt","problem_set":"IV","sha256":"fa065519070061e3eb897b5b91e22e053cc6a15e76297906294a56d90cfba27e","facilities":16,"customers":50,"reference":1098000.450},
+    {"id":"cap43","file":"cap43.txt","problem_set":"IV","sha256":"a19afbd39576615f9ecc69f1a4667c80ddb77878c09a656db9500e39763a8e46","facilities":16,"customers":50,"reference":1153000.450},
+    {"id":"cap44","file":"cap44.txt","problem_set":"IV","sha256":"d0ee030dbdc08e3d5f57cfc3337c546d85635b4ea9e14507bab91590696c3279","facilities":16,"customers":50,"reference":1235500.450},
+    {"id":"cap51","file":"cap51.txt","problem_set":"V","sha256":"519deaa93fa8000e73a5d0f06149ef157b5b6a96d2711690178693f2547735ea","facilities":16,"customers":50,"reference":1025208.225},
+    {"id":"cap61","file":"cap61.txt","problem_set":"VI","sha256":"25242994e36e377b16fb9f943bb201641ee03682e84842764db6ab66d931214c","facilities":16,"customers":50,"reference":932615.750},
+    {"id":"cap71","file":"cap71.txt","problem_set":"VII","sha256":"dda7a533a674bd5c82766f58aa3ccb995f9cf7f776210f9aa1a7a49406ded8dc","facilities":16,"customers":50,"reference":932615.750},
+    {"id":"cap81","file":"cap81.txt","problem_set":"VIII","sha256":"ebee3fd87144278f5559e80a87f1ab057147059f6b7f6b13e3691a2e73d03c70","facilities":25,"customers":50,"reference":838499.288},
+    {"id":"cap91","file":"cap91.txt","problem_set":"IX","sha256":"720045eef844a6515670deebd5e6ab0462294a204ea90c51bc536572989f51f6","facilities":25,"customers":50,"reference":796648.438},
+    {"id":"cap101","file":"cap101.txt","problem_set":"X","sha256":"7f1d0e32808b8c1bd9e3f49ee42dd758abb5a157da63ed52182f22bd14919ebe","facilities":25,"customers":50,"reference":796648.437},
+    {"id":"cap111","file":"cap111.txt","problem_set":"XI","sha256":"16b09017bb73164a5490fe9cd71a36da9269c702e8559b542e23a84d4e25774a","facilities":50,"customers":50,"reference":826124.713},
+    {"id":"cap121","file":"cap121.txt","problem_set":"XII","sha256":"9fae6b8dc3ec29b75632615fda44ae97454f5bc2fb764b1a32cad86c80e78ff9","facilities":50,"customers":50,"reference":793439.563},
+    {"id":"cap131","file":"cap131.txt","problem_set":"XIII","sha256":"3ea70c64d029f21a2065b588c4ffa7b0d60cab6ee82fd7775360e0f7e007b36a","facilities":50,"customers":50,"reference":793439.562},
+    {"id":"capa_8000","file":"capa_8000.txt","problem_set":"A","sha256":"847111ac2d177ec63d992c107070c00136a92b43ca0e6c42bde92edc29bee542","facilities":100,"customers":1000,"reference":19240822.449,"source_file":"capa.txt","uniform_capacity":8000},
+    {"id":"capb_5000","file":"capb_5000.txt","problem_set":"B","sha256":"8b5a21c69774590d4fe7f32c225da78282a024e1b857ef60ab8ab35ead52758e","facilities":100,"customers":1000,"reference":13656379.578,"source_file":"capb.txt","uniform_capacity":5000},
+    {"id":"capc_5000","file":"capc_5000.txt","problem_set":"C","sha256":"d6809ad951343b135849a4802e1bb5731d15dd1155b8697a5cf16b0756f84b85","facilities":100,"customers":1000,"reference":11646596.974,"source_file":"capc.txt","uniform_capacity":5000}
   ]
 }

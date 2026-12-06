@@ -67,6 +67,9 @@ function main() {
 
     const { window } = dom;
     const { document } = window;
+    if (configurator === "facility_location") {
+      window.QReduceFacilityLocationInstances = [{label: "cap41.txt", path: "data/cap41.txt", facilities: 16}];
+    }
 
     // Initialize select elements
     document.querySelectorAll("select").forEach((select) => {

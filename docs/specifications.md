@@ -2,7 +2,8 @@
 
 ## 1. Scopo
 
-L'esperimento repository facility location e descritto in
+L'esperimento repository Facility Location (baseline classica predefinita,
+riduzione solo tramite D-Wave Local Simulated Annealing) è descritto in
 `experiments/facility-location.md`; non estende il contratto del
 kernel e non promuove le altre famiglie pianificate.
 

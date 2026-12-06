@@ -64,6 +64,12 @@ function main() {
 
     const { window } = dom;
     const { document } = window;
+    if (configurator === "facility_location" && fieldValues._instanceCatalog !== "missing") {
+      window.QReduceFacilityLocationInstances = fieldValues._instanceCatalog ?? [
+        {label: "cap41.txt", path: "data/benchmarks/or_library/capacitated_facility_location/cap41.txt", facilities: 16},
+        {label: "instance.txt", path: "data/custom/instance.txt", facilities: 30},
+      ];
+    }
 
     // Initialize select elements to their first option (default browser behavior)
     document.querySelectorAll("select").forEach((select) => {

@@ -78,18 +78,25 @@ FACILITY_LOCATION_PARAMS = [
     "outputRoot",
     "logConfig",
     "rounds",
-    "cap",
+    "minItems",
+    "maxItems",
+    "targetBinary",
+    "numSourceMisCandidates",
     "maxEndToEndRuntime",
     "classicalTimeLimit",
     "seed",
     "minReductionRatio",
-    "recoveryAttempts",
+    "recoveryDomainTooSmall",
+    "recoveryInfeasible",
+    "maxRecovery",
     "protectAll",
     "solver",
     "misSolver",
     "numReads",
-    "ibmShots",
-    "ibmSeed",
+    "numSweeps",
+    "embeddingProfile",
+    "chainStrengthMode",
+    "misChainStrength",
     "modelExport",
     "alpha",
     "epsilon",
@@ -443,6 +450,14 @@ class TestTooltipJSExecution:
 
         assert not mismatches, f"Tooltip text mismatch for: {mismatches}"
 
+    def test_facility_location_instance_tooltip_shows_refresh_command(self) -> None:
+        result = self.run_tooltip_test("facility_location")
+        assert result["tooltipTexts"]["instancePath"].endswith(
+            "poetry run python -m qreduce.experiments.facility_location.catalog instances"
+        )
+        hover = self.run_tooltip_test("facility_location", "hover_focus_click")
+        assert hover["afterHoverActive"]
+
     def test_portfolio_tooltips_use_button_element(self) -> None:
         """Test that tooltips use native button elements."""
         result = self.run_tooltip_test("portfolio")
@@ -529,6 +544,7 @@ class TestTooltipJSExecution:
     def test_facility_location_all_form_controls_have_tooltips(self) -> None:
         """Test that all form controls in facility_location have tooltips (derived from DOM)."""
         result = self.run_tooltip_test("facility_location", "form_controls")
+        assert {"numReads", "numSweeps", "misChainStrength"} <= set(result["fieldsWithTooltips"])
         assert result.get("allControlsHaveTooltips", False), \
             f"Form controls without tooltips: {result.get('controlsWithoutTooltips', [])}"
 

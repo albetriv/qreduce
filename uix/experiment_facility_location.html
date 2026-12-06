@@ -34,6 +34,7 @@
           <button class="tab active" data-tab="experiment">01 · Esperimento</button>
           <button class="tab" data-tab="reduction">02 · Riduzione</button>
           <button class="tab" data-tab="solvers">03 · Solver</button>
+          <button class="tab" data-tab="comparisonPanel">04 · Confronto</button>
         </nav>
 
         <form id="configForm" novalidate>
@@ -48,11 +49,11 @@
             </div>
 
             <div class="form-grid">
-              <!-- PARAM_DESC: Percorso del file istanza OR-Library in formato capacitated facility location. Argomento posizionale obbligatorio. Il percorso è relativo alla directory di esecuzione della shell, non al browser. Le istanze devono essere acquisite e posizionate localmente. -->
+              <!-- PARAM_DESC: Percorso del file istanza OR-Library, relativo alla root del repository. Per aggiornare la tendina, esegui il comando seguente dalla root del repository, poi ricarica la pagina: poetry run python -m qreduce.experiments.facility_location.catalog instances -->
               <div class="field full">
                 <label for="instancePath">Percorso istanza <span class="param">instance (posizionale)</span></label>
-                <input id="instancePath" value="data/benchmarks/or_library/capacitated_facility_location/cap41.txt" required>
-                <p class="help">Argomento posizionale. Percorso relativo alla directory di esecuzione.</p>
+                <select id="instancePath" required></select>
+                <p class="help">Argomento posizionale. Esegui il comando dalla root del repository.</p>
                 <p class="error"></p>
               </div>
               <!-- PARAM_DESC: Identificatore univoco del run. Usato come nome della sottodirectory nella directory di output. Deve essere unico per evitare sovrascritture. -->
@@ -90,12 +91,12 @@
                 <h2>Policy di riduzione</h2>
                 <p>Modalità di esecuzione e parametri del dominio candidato.</p>
               </div>
-              <span class="pill">--rounds, --cap, ...</span>
+              <span class="pill">--max-reduction-rounds, --candidate-domain-max-items, ...</span>
             </div>
 
             <div class="notice">
               <strong>Modalità di esecuzione:</strong>
-              <code>--rounds 0</code> = baseline (default, senza riduzione),
+              <code>--max-reduction-rounds 0</code> = baseline (default, senza riduzione),
               <code>1</code> = single-pass,
               <code>&gt;1</code> = multi-round.
             </div>
@@ -103,7 +104,7 @@
             <div class="form-grid three">
               <!-- PARAM_DESC: Numero di round di riduzione MWIS. 0 = baseline (solo solver classico, nessuna riduzione, default). 1 = single-pass (un round di riduzione). >1 = multi-round (iterazione fino al successo o esaurimento tentativi). -->
               <div class="field">
-                <label for="rounds">Round di riduzione <span class="param">--rounds</span></label>
+                <label for="rounds">Round di riduzione <span class="param">--max-reduction-rounds</span></label>
                 <input id="rounds" type="number" min="0" step="1" value="0">
                 <p class="help">0 = baseline, 1 = single-pass, &gt;1 = multi-round</p>
                 <p class="error"></p>
@@ -160,26 +161,67 @@
               </div>
             </div>
 
-            <div class="card" style="margin-top:20px">
+            <div class="card" id="domainCard" style="margin-top:20px">
               <h3>Dominio candidato e criteri di arresto</h3>
               <div class="form-grid three">
+                <!-- PARAM_DESC: Numero minimo di sedi nel dominio candidato. Default: 1. -->
+                <div class="field">
+                  <label for="minItems">Min sedi nel dominio <span class="param">--candidate-domain-min-items</span></label>
+                  <input id="minItems" type="number" min="0" step="1" placeholder="1">
+                  <p class="error"></p>
+                </div>
                 <!-- PARAM_DESC: Numero massimo di facility nel dominio candidato dopo la riduzione. Limita superiormente la dimensione del dominio ridotto. Default: numero totale di sedi nell'istanza. -->
                 <div class="field">
-                  <label for="cap">Max item dominio <span class="param">--cap</span></label>
-                  <input id="cap" type="number" min="1" step="1" placeholder="Default: #sedi">
-                  <p class="help">Numero massimo di facility nel dominio candidato.</p>
+                  <label for="maxItems">Max sedi nel dominio <span class="param">--candidate-domain-max-items</span></label>
+                  <input id="maxItems" type="number" min="0" step="1" placeholder="Totale sedi">
+                  <p class="error"></p>
+                </div>
+                <!-- PARAM_DESC: Numero target di variabili binarie nel problema residuo. Default: 1. -->
+                <div class="field">
+                  <label for="targetBinary">Variabili binarie target <span class="param">--target-binary-variables</span></label>
+                  <input id="targetBinary" type="number" min="0" step="1" placeholder="1">
+                  <p class="error"></p>
+                </div>
+                <!-- PARAM_DESC: Numero massimo di candidati MIS validi e distinti da aggregare. Default: 1. -->
+                <div class="field">
+                  <label for="numSourceMisCandidates">Candidati MIS da aggregare <span class="param">--num-source-mis-candidates</span></label>
+                  <input id="numSourceMisCandidates" type="number" min="1" step="1" placeholder="1">
+                  <p class="error"></p>
                 </div>
                 <!-- PARAM_DESC: Rapporto minimo di riduzione accettabile. Se la riduzione ottenuta è inferiore a questa soglia, il round può essere considerato non efficace. Range: 0-1. Default: 0.1 (10%). -->
                 <div class="field">
                   <label for="minReductionRatio">Riduzione minima <span class="param">--min-reduction-ratio</span></label>
                   <input id="minReductionRatio" type="number" min="0" max="1" step="0.01" value="0.1">
                   <p class="help">Default: 0.1</p>
+                  <p class="error"></p>
                 </div>
-                <!-- PARAM_DESC: Numero di tentativi di recovery con retry_with_larger_domain. Se > 0, attiva automaticamente le policy di recovery su domain_too_small e infeasible. 0 = nessun recovery (le policy restano su fail). Richiede rounds >= 1 per essere attivo. -->
+              </div>
+            </div>
+
+            <div class="card" id="recoveryCard" style="margin-top:20px">
+              <h3>Recovery</h3>
+              <div class="form-grid three">
+                <!-- PARAM_DESC: Se il dominio candidato è troppo piccolo, termina con errore (fail) oppure riprova ampliando il dominio. -->
                 <div class="field">
-                  <label for="recoveryAttempts">Tentativi recovery <span class="param">--recovery-attempts</span></label>
-                  <input id="recoveryAttempts" type="number" min="0" step="1" value="0">
-                  <p class="help">Attiva retry_with_larger_domain se &gt; 0</p>
+                  <label for="recoveryDomainTooSmall">Dominio troppo piccolo <span class="param">--recovery-policy-on-domain-too-small</span></label>
+                  <select id="recoveryDomainTooSmall">
+                    <option value="fail">fail (default)</option>
+                    <option value="retry_with_larger_domain">retry_with_larger_domain</option>
+                  </select>
+                </div>
+                <!-- PARAM_DESC: Se il residuo non è fattibile, termina con errore (fail) oppure riprova ampliando il dominio. -->
+                <div class="field">
+                  <label for="recoveryInfeasible">Residuo non fattibile <span class="param">--recovery-policy-on-infeasible</span></label>
+                  <select id="recoveryInfeasible">
+                    <option value="fail">fail (default)</option>
+                    <option value="retry_with_larger_domain">retry_with_larger_domain</option>
+                  </select>
+                </div>
+                <!-- PARAM_DESC: Numero massimo di tentativi. Con una policy di retry attiva serve almeno un tentativo. Default: 0. -->
+                <div class="field">
+                  <label for="maxRecovery">Max tentativi <span class="param">--max-recovery-attempts</span></label>
+                  <input id="maxRecovery" type="number" min="0" step="1" value="0">
+                  <p class="error"></p>
                 </div>
               </div>
             </div>
@@ -230,13 +272,13 @@
                 <h2>Solver</h2>
                 <p>Backend per MWIS e solve classico del residuo.</p>
               </div>
-              <span class="pill">--solver, --mis-solver</span>
+              <span class="pill">--classical-solver-id, --mis-solver-id</span>
             </div>
 
             <div class="form-grid">
               <!-- PARAM_DESC: Backend per risolvere il problema residuo dopo la riduzione (o l'intero problema in baseline). scip: solver open-source. cplex: solver commerciale IBM (richiede licenza). Usato sempre, sia in baseline che con riduzione. -->
               <div class="field">
-                <label for="solver">Backend classico <span class="param">--solver</span></label>
+                <label for="solver">Backend classico <span class="param">--classical-solver-id</span></label>
                 <select id="solver">
                   <option value="scip">scip (default)</option>
                   <option value="cplex">cplex</option>
@@ -244,7 +286,7 @@
               </div>
               <!-- PARAM_DESC: Backend MWIS. La scelta è obbligatoria solo con riduzione attiva. -->
               <div class="field">
-                <label for="misSolver">Backend MIS <span class="param">--mis-solver</span></label>
+                <label for="misSolver">Backend MIS <span class="param">--mis-solver-id</span></label>
                 <select id="misSolver" data-mis-family="facility_location"></select>
                 <p class="error" role="status"></p>
               </div>
@@ -254,29 +296,43 @@
             <div class="card" id="misParamsCard" style="margin-top:20px">
               <h3>Parametri backend MIS</h3>
 
-              <div id="dwaveParams" style="display: none;">
-                <p>Campionamento classico locale via Ocean SDK.</p>
+              <p>Campionamento classico locale via Ocean SDK.</p>
+              <div class="form-grid">
                 <!-- PARAM_DESC: Numero di letture D-Wave per round; intero positivo, default 1. Non è il numero di bitstring distinte. -->
                 <div class="field">
                   <label for="numReads">Letture <span class="param">--mis-num-reads</span></label>
                   <input id="numReads" data-favorite-default="" type="number" min="1" step="1" placeholder="1">
                   <p class="error" role="status"></p>
                 </div>
-              </div>
-
-              <div id="ibmParams" hidden>
-                <p>Parametri per il simulatore IBM Aer locale.</p>
-                <!-- PARAM_DESC: Numero di misure per il simulatore IBM Aer. Intero da 1 a 100000; default 100. Disponibile solo con riduzione attiva. -->
+                <!-- PARAM_DESC: Numero di sweep di simulazione per lettura. Intero positivo. -->
                 <div class="field">
-                  <label for="ibmShots">Shot <span class="param">--ibm-shots</span></label>
-                  <input id="ibmShots" data-favorite-default="" type="number" min="1" max="100000" step="1" placeholder="100">
-                  <div class="error" role="status"></div>
+                  <label for="numSweeps">Sweep <span class="param">--mis-num-sweeps</span></label>
+                  <input id="numSweeps" type="number" min="1" step="1" placeholder="Default D-Wave">
+                  <p class="error" role="status"></p>
                 </div>
-                <!-- PARAM_DESC: Seed del simulatore IBM Aer per riprodurre il campionamento. Intero da 0 a 4294967295. Se omesso, usa il seed dell'esperimento (default 7). -->
+                <!-- PARAM_DESC: Profilo di embedding usato dal simulatore D-Wave locale. -->
                 <div class="field">
-                  <label for="ibmSeed">Seed <span class="param">--ibm-seed</span></label>
-                  <input id="ibmSeed" data-favorite-default="" type="number" min="0" max="4294967295" step="1" placeholder="7">
-                  <div class="error" role="status"></div>
+                  <label for="embeddingProfile">Profilo di embedding <span class="param">--mis-embedding-profile</span></label>
+                  <select id="embeddingProfile">
+                    <option value="none">none (default)</option>
+                    <option value="pegasus_p16">pegasus_p16</option>
+                    <option value="zephyr_z12">zephyr_z12</option>
+                  </select>
+                </div>
+                <!-- PARAM_DESC: La modalità automatica usa la penalità effettiva del QUBO. Quella manuale fissa la forza delle catene. -->
+                <div class="field" id="chainStrengthControls" hidden>
+                  <label for="chainStrengthMode">Forza delle catene</label>
+                  <select id="chainStrengthMode" aria-describedby="chainStrengthHelp" data-favorite-default="auto" disabled>
+                    <option value="auto">Auto bilanciato</option>
+                    <option value="manual">Manuale</option>
+                  </select>
+                  <p id="chainStrengthHelp" class="help">In Auto la pipeline usa 0,375 volte la penalità effettiva per arco del QUBO MIS.</p>
+                </div>
+                <!-- PARAM_DESC: Forza delle catene in modalità manuale, finita e strettamente positiva. Richiede Pegasus o Zephyr. -->
+                <div class="field" id="chainStrengthManual" hidden>
+                  <label for="misChainStrength">Forza manuale <span class="param">--mis-chain-strength</span></label>
+                  <input id="misChainStrength" type="number" step="any" aria-describedby="chainStrengthError" data-favorite-default="" disabled>
+                  <p class="error" id="chainStrengthError" role="status"></p>
                 </div>
               </div>
             </div>
@@ -302,6 +358,7 @@
             </div>
           </section>
         </form>
+        <section class="tab-content" id="comparisonPanel" aria-label="Confronto tra run"></section>
       </section>
 
       <!-- Sidebar -->
@@ -324,7 +381,7 @@
         </div>
 
         <ul class="summary-list">
-          <li><span>Istanza</span><strong id="summaryInstance">cap41.txt</strong></li>
+          <li><span>Istanza</span><strong id="summaryInstance">—</strong></li>
           <li><span>Riduzione</span><strong id="summaryReduction">0 rounds</strong></li>
           <li><span>Backend classico</span><strong id="summarySolver">scip</strong></li>
           <li><span>Tempo massimo pipeline</span><strong id="summaryRuntime">60 s</strong></li>
@@ -353,6 +410,9 @@
 
   <script src="assets/common.js"></script>
   <script src="assets/solver_info.js"></script>
+  <script src="../outputs/facility_location/facility_location_instances.js"></script>
   <script src="assets/facility_location.js"></script>
+  <script src="../outputs/facility_location/facility_location_runs.js"></script>
+  <script src="assets/run_comparison_ui_facility.js"></script>
 </body>
 </html>

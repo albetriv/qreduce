@@ -9,6 +9,7 @@ import pytest
 from qreduce.experiments.ui_favorite import favorite_from_command
 
 ROOT = Path(__file__).resolve().parents[1]
+FACILITY_INSTANCE = "data/benchmarks/or_library/capacitated_facility_location/cap41.txt"
 BRAKET_COMMAND = (
     "poetry run python -m qreduce.experiments.portfolio_mv braket submit"
     " --run-id ptf_12_reduce_aws_sv1 --asset-count 12 --risk-aversion 0.1"
@@ -47,8 +48,13 @@ BRAKET_COMMAND = (
         ),
         (
             "facility_location",
-            "python3 -m qreduce.experiments.facility_location.run 'path with spaces.txt' --run-id f --protect-all --rounds 1 --mis-solver dwave_simulated_annealing --mis-num-reads 32",
-            {"instancePath": "path with spaces.txt", "protectAll": True, "numReads": "32"},
+            f"python3 -m qreduce.experiments.facility_location.run {FACILITY_INSTANCE} --run-id f "
+            "--protect-all --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing "
+            "--mis-num-reads 32 --mis-num-sweeps 100 --mis-embedding-profile zephyr_z12 "
+            "--mis-chain-strength 1.5 --candidate-domain-max-items 20 "
+            "--recovery-policy-on-infeasible retry_with_larger_domain --max-recovery-attempts 2",
+            {"instancePath": FACILITY_INSTANCE, "protectAll": True, "numReads": "32", "numSweeps": "100",
+             "maxItems": "20", "chainStrengthMode": "manual", "maxRecovery": "2"},
         ),
     ],
 )
@@ -68,6 +74,10 @@ const dom = new JSDOM(fs.readFileSync(root + 'experiment_' + family + '.html', '
 const w = dom.window;
 w.eval(fs.readFileSync(root + 'assets/common.js','utf8'));
 w.eval(fs.readFileSync(root + 'assets/solver_info.js','utf8'));
+if (family === 'facility_location') {
+  const path = archive.entries[0].fields.instancePath;
+  w.QReduceFacilityLocationInstances = [{path, label: path.split('/').pop(), facilities: 16}];
+}
 if (family === 'portfolio_sr') [...w.document.querySelectorAll('script:not([src])')].filter(s => s.textContent.includes('DOMContentLoaded')).forEach(s => w.eval(s.textContent));
 else w.eval(fs.readFileSync(root + 'assets/' + family + '.js','utf8'));
 w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
@@ -163,11 +173,17 @@ def test_facility_runtime_generates_current_favorite_field():
     assert "budget" not in fields
 
 
-def test_facility_rejects_removed_runtime_option():
-    with pytest.raises(ValueError, match="Option not supported by the UI: --budget"):
+@pytest.mark.parametrize("options, diagnostic", [
+    ("--ibm-shots 3", "Option not supported by the UI"),
+    ("--mis-num-sweeps 5", "requires active reduction"),
+    ("--max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing --mis-chain-strength 2",
+     "requires active reduction, mis_solver_id"),
+])
+def test_facility_favorite_rejects_invalid_mis_options(options, diagnostic):
+    with pytest.raises(ValueError, match=diagnostic):
         favorite_from_command(
             "python -m qreduce.experiments.facility_location.run instance.txt "
-            "--run-id example --budget 1"
+            f"--run-id example {options}"
         )
 
 

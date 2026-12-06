@@ -160,6 +160,8 @@ da filesystem senza server.
 | [experiment_portfolio_sr.html](../../uix/experiment_portfolio_sr.html) | portfolio_sr |
 | [experiment_facility_location.html](../../uix/experiment_facility_location.html) | facility_location |
 
+[Esempio locale e cataloghi Facility Location](#facility-location-esempio-locale-e-cataloghi).
+
 La home [`uix/index.html`](../../uix/index.html) presenta in tre slide i
 fondamenti di QReduce, il confronto grafico tra MIS e MWIS e lo schema operativo.
 La scheda [Configuratore](../../uix/index.html#configuratore) raccoglie
@@ -189,6 +191,39 @@ del QUBO. **Manuale** richiede un numero finito maggiore di zero prima di
 generare `--mis-chain-strength`. In **Confronto > Traccia per round** vengono
 mostrati politica e valore effettivo registrati, anche se il MIS fallisce dopo
 la compilazione. Gli artefatti storici non vengono ricalcolati.
+
+### Facility Location: esempio locale e cataloghi
+
+Dalla root del repository, con `cap41.txt` presente localmente:
+
+```bash
+instance=data/benchmarks/or_library/capacitated_facility_location/cap41.txt
+poetry run python -m qreduce.experiments.facility_location.run "$instance" --run-id cap41_baseline
+poetry run python -m qreduce.experiments.facility_location.run "$instance" --run-id cap41_reduced \
+  --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing --mis-num-reads 64 \
+  --profile-fraction 0.03 --overlap-threshold 0.48
+poetry run python -m qreduce.experiments.facility_location.catalog instances
+poetry run python -m qreduce.experiments.facility_location.catalog runs
+```
+
+Aprire `uix/experiment_facility_location.html` direttamente da filesystem; non
+serve un server. Il primo catalogo elenca i file locali accettati dal parser e
+il numero di sedi, mostrato come massimo implicito del dominio candidato.
+Rigenerarlo dopo ogni aggiunta o rimozione e ricaricare la pagina. L'icona **ⓘ**
+accanto a **Percorso istanza** ricorda il comando di aggiornamento. Senza
+istanze catalogate la generazione del comando è bloccata. Il secondo catalogo
+legge gli artifact verificati e alimenta la scheda **Confronto**, senza invocare
+solver. Rigenerarlo dopo nuovi run o rimozioni; per indicizzare una radice
+diversa usare `catalog runs --output-root <directory>`. Entrambi gli snapshot
+sono salvati in `outputs/facility_location`.
+
+Il giudizio richiede una baseline e un run effettivamente ridotto, stesso hash
+dell'istanza, stessa formulazione, post-check superato e metriche complete. Il
+costo e le altre metriche restano consultabili per i run senza una riduzione
+verificata delle variabili libere, etichettati **riduzione tentata**. Il
+costo verificato è da minimizzare; il riferimento OR-Library è riportato a
+parte. Per entrambi si usa il tempo end-to-end della pipeline, non il tempo del
+solo solve finale.
 
 ### Comandi preferiti
 

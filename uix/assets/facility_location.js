@@ -1,507 +1,193 @@
-/**
- * QReduce Facility Location Experiment Configurator
- *
- * Generates CLI commands for: poetry run python -m qreduce.experiments.facility_location.run
- */
-
+/** Configuratore CLI per qreduce.experiments.facility_location.run. */
 (function () {
   "use strict";
 
-  var C = QReduceCommon;
+  const C = QReduceCommon;
+  const $ = C.$;
+  const dwave = "dwave_simulated_annealing";
+  const instances = new Map();
+  const instanceHelp = "Catalogo istanze mancante o vuoto. Dalla root del repository esegui " +
+    "poetry run python -m qreduce.experiments.facility_location.catalog instances, poi ricarica la pagina.";
 
-  // Default values for reset
-  var defaults = {
-    instancePath: "data/benchmarks/or_library/capacitated_facility_location/cap41.txt",
-    runId: "cap41_001",
-    outputRoot: "outputs/facility_location",
-    logConfig: "",
-    rounds: "0",
-    cap: "",
-    maxEndToEndRuntime: "",
-    classicalTimeLimit: "",
-    seed: "7",
-    minReductionRatio: "0.1",
-    recoveryAttempts: "0",
-    protectAll: false,
-    solver: "scip",
-    misSolver: "",
-    numReads: "",
-    modelExport: false,
-    alpha: "0.5",
-    epsilon: "0.01",
-    profileFraction: "0.5",
-    overlapThreshold: "0.5",
-    capacityDifference: "0.25",
-  };
+  // [ID, CLI flag, min, max, integer, CLI default]. Empty optional fields use CLI defaults.
+  const commonNumbers = [
+    ["seed", "--seed", -Infinity, Infinity, true, 7],
+    ["maxEndToEndRuntime", "--max-end-to-end-runtime-seconds", 0, Infinity],
+    ["classicalTimeLimit", "--classical-time-limit-seconds", 0, Infinity],
+  ];
+  const reductionNumbers = [
+    ["minItems", "--candidate-domain-min-items", 0, Infinity, true],
+    ["maxItems", "--candidate-domain-max-items", 0, Infinity, true],
+    ["targetBinary", "--target-binary-variables", 0, Infinity, true],
+    ["numSourceMisCandidates", "--num-source-mis-candidates", 1, Infinity, true],
+    ["minReductionRatio", "--min-reduction-ratio", 0, 1, false, 0.1],
+    ["alpha", "--alpha", 0, 1, false, 0.5],
+    ["epsilon", "--epsilon", Number.MIN_VALUE, 1, false, 0.01],
+    ["profileFraction", "--profile-fraction", Number.MIN_VALUE, 1, false, 0.5],
+    ["overlapThreshold", "--overlap-threshold", 0, 1, false, 0.5],
+    ["capacityDifference", "--capacity-difference", 0, 1, false, 0.25],
+  ];
+  const dwaveNumbers = [
+    ["numReads", "--mis-num-reads", 1, Infinity, true],
+    ["numSweeps", "--mis-num-sweeps", 1, Infinity, true],
+  ];
+  const recoveryPolicies = [
+    ["recoveryDomainTooSmall", "--recovery-policy-on-domain-too-small"],
+    ["recoveryInfeasible", "--recovery-policy-on-infeasible"],
+  ];
 
-  /**
-   * Check if a value is a finite number.
-   * @param {number|null} val
-   * @returns {boolean}
-   */
-  function isFiniteNumber(val) {
-    return val !== null && Number.isFinite(val);
+  function populateInstances() {
+    const catalog = window.QReduceFacilityLocationInstances;
+    if (Array.isArray(catalog)) {
+      for (const entry of catalog) {
+        if (entry && typeof entry.label === "string" && entry.label.trim() &&
+            typeof entry.path === "string" && entry.path.trim() &&
+            Number.isSafeInteger(entry.facilities) && entry.facilities > 0) {
+          instances.set(entry.path, {label: entry.label, facilities: entry.facilities});
+        }
+      }
+    }
+    const select = $("instancePath");
+    for (const [path, {label}] of instances) {
+      const option = new Option(label, path);
+      option.defaultSelected = !select.options.length;
+      select.add(option);
+    }
+    select.disabled = !instances.size;
   }
 
-  /**
-   * Check if reduction is active (rounds > 0).
-   * @returns {boolean}
-   */
-  function isReductionActive() {
-    var rounds = C.number("rounds");
-    return rounds !== null && rounds > 0;
+  function setCardEnabled(id, enabled) {
+    $(id).querySelectorAll("input, select").forEach(field => { field.disabled = !enabled; });
   }
 
-  /**
-   * Extract filename from path for display.
-   * @param {string} path
-   * @returns {string}
-   */
-  function getFilename(path) {
-    if (!path) return "—";
-    var parts = path.replace(/\\/g, "/").split("/");
-    return parts[parts.length - 1] || "—";
-  }
-
-  /**
-   * Validate all fields and return whether the form is valid.
-   * @returns {boolean}
-   */
-  function validate() {
-    var valid = true;
-    var form = C.$("configForm");
-    C.clearErrors(form);
-
-    function require(id, condition, message) {
-      if (!condition) {
-        C.setError(id, message);
-        valid = false;
-      }
-    }
-
-    var reductionActive = isReductionActive();
-    if (!C.validateMisReduction(reductionActive, C.setError)) valid = false;
-    if (!C.validateIbmOptions(reductionActive, C.setError)) valid = false;
-    if (usesDwaveReads()) {
-      var numReads = C.number("numReads");
-      if (numReads !== null) {
-        require("numReads", Number.isInteger(numReads) && numReads >= 1, "Inserisci un intero >= 1.");
-      }
-    }
-
-    // Instance path is required (positional argument)
-    require("instancePath", C.value("instancePath") !== "", "Il percorso dell'istanza è obbligatorio.");
-
-    // Run ID is required
-    require("runId", C.value("runId") !== "", "L'ID del run è obbligatorio.");
-
-    // Rounds must be non-negative integer
-    var rounds = C.number("rounds");
-    require(
-      "rounds",
-      isFiniteNumber(rounds) && Number.isInteger(rounds) && rounds >= 0,
-      "Inserisci un intero >= 0."
-    );
-
-    // Seed must be integer
-    var seed = C.number("seed");
-    if (seed !== null) {
-      require(
-        "seed",
-        isFiniteNumber(seed) && Number.isInteger(seed),
-        "Inserisci un intero."
-      );
-    }
-
-    // Tempo massimo pipeline must be non-negative finite number (0 = unlimited)
-    var maxEndToEndRuntime = C.number("maxEndToEndRuntime");
-    if (maxEndToEndRuntime !== null) {
-      require(
-        "maxEndToEndRuntime",
-        isFiniteNumber(maxEndToEndRuntime) && maxEndToEndRuntime >= 0,
-        "Il tempo massimo pipeline deve essere un numero >= 0."
-      );
-    }
-
-    // Classical time limit must be non-negative finite number (0 = unlimited)
-    var classicalTimeLimit = C.number("classicalTimeLimit");
-    if (classicalTimeLimit !== null) {
-      require(
-        "classicalTimeLimit",
-        isFiniteNumber(classicalTimeLimit) && classicalTimeLimit >= 0,
-        "Il timeout deve essere un numero >= 0."
-      );
-    }
-
-    // Cap if provided must be positive integer
-    var cap = C.number("cap");
-    if (cap !== null) {
-      require(
-        "cap",
-        isFiniteNumber(cap) && Number.isInteger(cap) && cap >= 1,
-        "Inserisci un intero >= 1."
-      );
-    }
-
-    // Min reduction ratio must be in [0, 1]
-    var minRatio = C.number("minReductionRatio");
-    if (minRatio !== null) {
-      require(
-        "minReductionRatio",
-        isFiniteNumber(minRatio) && minRatio >= 0 && minRatio <= 1,
-        "Il valore deve essere un numero fra 0 e 1."
-      );
-    }
-
-    // Recovery attempts validation
-    var recoveryAttempts = C.number("recoveryAttempts");
-    if (recoveryAttempts !== null) {
-      require(
-        "recoveryAttempts",
-        isFiniteNumber(recoveryAttempts) && Number.isInteger(recoveryAttempts) && recoveryAttempts >= 0,
-        "Inserisci un intero >= 0."
-      );
-    }
-
-    // Recovery requires reduction (rounds > 0) - align with Python config.py
-    if (!reductionActive && recoveryAttempts !== null && recoveryAttempts > 0) {
-      require(
-        "recoveryAttempts",
-        false,
-        "Il recovery richiede rounds >= 1."
-      );
-    }
-
-    // Graph policy parameters validation - only when reduction is active
-    // Validation skipped in baseline mode since these params are not serialized
-    if (reductionActive) {
-      // All must be in [0, 1], and epsilon/profile_fraction must be > 0
-
-      // Alpha must be in [0, 1]
-      var alpha = C.number("alpha");
-      if (alpha !== null) {
-        require(
-          "alpha",
-          isFiniteNumber(alpha) && alpha >= 0 && alpha <= 1,
-          "Il valore deve essere un numero fra 0 e 1."
-        );
-      }
-
-      // Epsilon must be in (0, 1] - must be positive
-      var epsilon = C.number("epsilon");
-      if (epsilon !== null) {
-        require(
-          "epsilon",
-          isFiniteNumber(epsilon) && epsilon > 0 && epsilon <= 1,
-          "Il valore deve essere un numero fra 0 (escluso) e 1."
-        );
-      }
-
-      // Profile fraction must be in (0, 1] - must be positive
-      var profileFraction = C.number("profileFraction");
-      if (profileFraction !== null) {
-        require(
-          "profileFraction",
-          isFiniteNumber(profileFraction) && profileFraction > 0 && profileFraction <= 1,
-          "Il valore deve essere un numero fra 0 (escluso) e 1."
-        );
-      }
-
-      // Overlap threshold must be in [0, 1]
-      var overlapThreshold = C.number("overlapThreshold");
-      if (overlapThreshold !== null) {
-        require(
-          "overlapThreshold",
-          isFiniteNumber(overlapThreshold) && overlapThreshold >= 0 && overlapThreshold <= 1,
-          "Il valore deve essere un numero fra 0 e 1."
-        );
-      }
-
-      // Capacity difference must be in [0, 1]
-      var capacityDifference = C.number("capacityDifference");
-      if (capacityDifference !== null) {
-        require(
-          "capacityDifference",
-          isFiniteNumber(capacityDifference) && capacityDifference >= 0 && capacityDifference <= 1,
-          "Il valore deve essere un numero fra 0 e 1."
-        );
-      }
-    }
-
-    return valid;
-  }
-
-  /**
-   * Generate the CLI command.
-   * @returns {string}
-   */
-  function generateCommand() {
-    var base = "poetry run python -m qreduce.experiments.facility_location.run";
-    var format = C.getFormat();
-
-    var args = [];
-
-    // Positional argument: instance path (must come first)
-    args.push({ isPositional: true, value: C.value("instancePath") });
-
-    // Required --run-id
-    args.push({ flag: "--run-id", value: C.value("runId") });
-
-    // Output root if different from default
-    var outputRoot = C.value("outputRoot");
-    if (outputRoot && outputRoot !== "outputs/facility_location") {
-      args.push({ flag: "--output-root", value: outputRoot });
-    }
-
-    // Log config if specified
-    var logConfig = C.value("logConfig");
-    if (logConfig) {
-      args.push({ flag: "--log-config", value: logConfig });
-    }
-
-    // Rounds if different from default (0)
-    var rounds = C.number("rounds");
-    if (rounds !== null && rounds !== 0) {
-      args.push({ flag: "--rounds", value: rounds });
-    }
-
-    // Solver if different from default
-    var solver = C.value("solver");
-    if (solver !== "scip") {
-      args.push({ flag: "--solver", value: solver });
-    }
-
-    C.appendIbmOptions(args, isReductionActive());
-
-    if (isReductionActive()) {
-      args.push({ flag: "--mis-solver", value: C.value("misSolver") });
-    }
-    if (usesDwaveReads() && C.number("numReads") !== null) {
-      args.push({ flag: "--mis-num-reads", value: C.number("numReads") });
-    }
-
-    // Seed if different from default
-    var seed = C.number("seed");
-    if (seed !== null && seed !== 7) {
-      args.push({ flag: "--seed", value: seed });
-    }
-
-    // Tempo massimo pipeline if specified (include 0 explicitly to signal unlimited)
-    var maxEndToEndRuntime = C.number("maxEndToEndRuntime");
-    if (maxEndToEndRuntime !== null) {
-      args.push({ flag: "--max-end-to-end-runtime-seconds", value: maxEndToEndRuntime });
-    }
-
-    // Classical time limit if specified (include 0 explicitly to signal unlimited)
-    var classicalTimeLimit = C.number("classicalTimeLimit");
-    if (classicalTimeLimit !== null) {
-      args.push({ flag: "--classical-time-limit-seconds", value: classicalTimeLimit });
-    }
-
-    // Cap if specified
-    var cap = C.number("cap");
-    if (cap !== null) {
-      args.push({ flag: "--cap", value: cap });
-    }
-
-    // Protect all flag
-    if (C.bool("protectAll")) {
-      args.push({ flag: "--protect-all", value: true, isFlag: true });
-    }
-
-    // Recovery attempts if different from default (only serialize if rounds > 0)
-    var recoveryAttempts = C.number("recoveryAttempts");
-    if (recoveryAttempts !== null && recoveryAttempts !== 0 && isReductionActive()) {
-      args.push({ flag: "--recovery-attempts", value: recoveryAttempts });
-    }
-
-    // Min reduction ratio if different from default
-    var minRatio = C.number("minReductionRatio");
-    if (minRatio !== null && minRatio !== 0.1) {
-      args.push({ flag: "--min-reduction-ratio", value: minRatio });
-    }
-
-    // Model export flag
-    if (C.bool("modelExport")) {
-      args.push({ flag: "--model-export", value: true, isFlag: true });
-    }
-
-    // Graph policy parameters - only include when reduction is active
-    if (isReductionActive()) {
-      var alpha = C.number("alpha");
-      if (alpha !== null && alpha !== 0.5) {
-        args.push({ flag: "--alpha", value: alpha });
-      }
-
-      var epsilon = C.number("epsilon");
-      if (epsilon !== null && epsilon !== 0.01) {
-        args.push({ flag: "--epsilon", value: epsilon });
-      }
-
-      var profileFraction = C.number("profileFraction");
-      if (profileFraction !== null && profileFraction !== 0.5) {
-        args.push({ flag: "--profile-fraction", value: profileFraction });
-      }
-
-      var overlapThreshold = C.number("overlapThreshold");
-      if (overlapThreshold !== null && overlapThreshold !== 0.5) {
-        args.push({ flag: "--overlap-threshold", value: overlapThreshold });
-      }
-
-      var capacityDifference = C.number("capacityDifference");
-      if (capacityDifference !== null && capacityDifference !== 0.25) {
-        args.push({ flag: "--capacity-difference", value: capacityDifference });
-      }
-    }
-
-    return C.buildCommand(base, args, format);
-  }
-
-  function usesDwaveReads() {
-    return isReductionActive() && C.value("misSolver") === "dwave_simulated_annealing";
-  }
-
-  /** Update enabled/disabled state of fields based on current selections. */
-  function updateEnabled() {
-    var reductionActive = isReductionActive();
-    C.updateIbmControls(reductionActive);
-    var dwaveActive = usesDwaveReads();
-
-    // Graph policy controls: disabled in baseline mode
-    var graphPolicyCard = C.$("graphPolicyCard");
-    var graphBaselineNote = C.$("graphBaselineNote");
-    if (graphPolicyCard) {
-      // Show/hide baseline note
-      if (graphBaselineNote) {
-        graphBaselineNote.style.display = reductionActive ? "none" : "";
-      }
-      // Disable graph policy controls in baseline
-      graphPolicyCard.querySelectorAll("input, select").forEach(function (el) {
-        el.disabled = !reductionActive;
-      });
-      // Visual dimming
-      graphPolicyCard.style.opacity = reductionActive ? "1" : "0.6";
-    }
-
-    // MIS solver: disabled in baseline mode
-    var misSolverSelect = C.$("misSolver");
-    if (misSolverSelect) {
-      misSolverSelect.disabled = !reductionActive;
-    }
-
-    // MIS params card: show appropriate section based on solver and mode
-    var dwaveParamsSection = C.$("dwaveParams");
-    C.$("misParamsCard").hidden = !reductionActive;
-
-    if (dwaveParamsSection) dwaveParamsSection.style.display = dwaveActive ? "" : "none";
-    C.$("numReads").disabled = !dwaveActive;
-
-    // Update dynamic solver info panels
-    updateSolverInfoPanels(reductionActive);
-  }
-
-  /**
-   * Update the dynamic solver info panels based on current selections.
-   * @param {boolean} reductionActive - Whether reduction is active
-   */
-  function updateSolverInfoPanels(reductionActive) {
-    // Check if solver info module is available
-    if (typeof QReduceSolverInfo === "undefined") {
-      return;
-    }
-
-    var misSolverId = C.value("misSolver");
-    var classicalSolverId = C.value("solver");
-
-    // Render MIS solver info panel
-    // Note: facility_location has no embedding profile option
-    QReduceSolverInfo.renderMisPanel("misSolverInfoContainer", misSolverId, {
-      reductionActive: reductionActive,
-      embeddingProfile: null
-    });
-
-    // Render classical solver info panel (always visible)
-    QReduceSolverInfo.renderClassicalPanel("classicalSolverInfoContainer", classicalSolverId);
-  }
-
-  /**
-   * Update UI with current state.
-   */
   function update() {
-    updateEnabled();
-    var isValid = validate();
+    const rounds = C.number("rounds");
+    const reduced = rounds > 0;
+    const usesDwave = reduced && $("misSolver").value === dwave;
+    const recovering = reduced && recoveryPolicies.some(([id]) => $(id).value !== "fail");
+    const numbers = commonNumbers.concat(reduced ? reductionNumbers : [], usesDwave ? dwaveNumbers : []);
 
-    // Update preview
-    C.$("cliPreview").textContent = C.validateMisReduction(isReductionActive())
-      ? generateCommand() : "Configurazione MIS non valida: correggere i campi evidenziati.";
+    $("graphBaselineNote").style.display = reduced ? "none" : "";
+    $("graphPolicyCard").style.opacity = reduced ? "1" : "0.6";
+    setCardEnabled("graphPolicyCard", reduced);
+    setCardEnabled("domainCard", reduced);
+    setCardEnabled("recoveryCard", reduced);
+    $("maxRecovery").disabled = !recovering;
+    $("misSolver").disabled = !reduced;
+    $("misParamsCard").hidden = !usesDwave;
+    setCardEnabled("misParamsCard", usesDwave);
+    const chain = C.chainStrengthState(reduced, usesDwave);
+    C.updateChainStrengthControls(chain);
 
-    // Update summary
-    C.$("summaryRunId").textContent = C.value("runId") || "run ID mancante";
-    C.$("summaryInstance").textContent = getFilename(C.value("instancePath"));
-
-    var rounds = C.number("rounds");
-    var modeText = "baseline";
-    if (rounds === 1) modeText = "single-pass";
-    else if (rounds > 1) modeText = "multi-round";
-    C.$("summaryMode").textContent = modeText;
-    C.$("summaryReduction").textContent = rounds + " round" + (rounds !== 1 ? "s" : "");
-
-    C.$("summarySolver").textContent = C.value("solver");
-    var runtime = C.number("maxEndToEndRuntime") ?? 60;
-    C.$("summaryRuntime").textContent = runtime === 0 ? "Illimitato" : runtime + " s";
-
-    // Update validation display
-    C.updateValidationBadge(isValid);
-    C.updateValidationStatus(isValid);
-    C.setButtonsEnabled(isValid, ["copyCommand"]);
-
-  }
-
-  // Favorites control object (assigned during initialization)
-  var favoritesControl = null;
-
-  /**
-   * Reset form to defaults.
-   */
-  function resetDefaults() {
-    Object.keys(defaults).forEach(function (id) {
-      var el = C.$(id);
-      if (!el) return;
-      if (el.type === "checkbox") {
-        el.checked = defaults[id];
-      } else {
-        el.value = defaults[id];
-      }
-    });
-    // Reset name tracking to realign proposal with restored runId
-    if (favoritesControl) {
-      favoritesControl.resetNameTracking();
+    if (typeof QReduceSolverInfo !== "undefined") {
+      QReduceSolverInfo.renderMisPanel("misSolverInfoContainer", $("misSolver").value, {
+        reductionActive: reduced,
+        embeddingProfile: $("embeddingProfile").value,
+      });
+      QReduceSolverInfo.renderClassicalPanel("classicalSolverInfoContainer", $("solver").value);
     }
-    update();
-    C.toast("Ripristinati i default di facility location.");
+
+    C.clearErrors($("configForm"));
+    let valid = true;
+    function require(id, condition, message) {
+      if (condition) return;
+      C.setError(id, message);
+      valid = false;
+    }
+
+    const path = $("instancePath").value;
+    const instance = instances.get(path);
+    const runId = C.value("runId");
+    require("instancePath", Boolean(instance), instances.size ? "Seleziona un’istanza dal catalogo." : instanceHelp);
+    require("runId", /^\S+$/.test(runId), "Inserisci un ID del run senza spazi.");
+    require("rounds", Number.isSafeInteger(rounds) && rounds >= 0, "Inserisci un intero >= 0.");
+    require("misSolver", !reduced || usesDwave, "Seleziona un backend MIS (solo D-Wave locale).");
+    require("misChainStrength", chain.valid, "Inserisci un valore finito e strettamente positivo.");
+
+    for (const [id, , min, max, integer] of numbers) {
+      const value = C.number(id);
+      require(id, !$(id).validity.badInput && (value === null ||
+        (Number.isFinite(value) && (!integer || Number.isSafeInteger(value)) && value >= min && value <= max)),
+      "Inserisci un valore numerico valido per questo campo.");
+    }
+    const minItems = C.number("minItems") ?? 1;
+    const maxItems = C.number("maxItems");
+    $("maxItems").placeholder = instance ? String(instance.facilities) : "Totale sedi";
+    if (reduced && maxItems !== null) {
+      require("maxItems", maxItems >= minItems, "Il massimo deve essere almeno pari al minimo.");
+    } else if (reduced && instance) {
+      require("minItems", minItems <= instance.facilities,
+        `Il minimo non può superare il massimo implicito (${instance.facilities} sedi).`);
+    }
+    const attempts = C.number("maxRecovery");
+    require("maxRecovery", !recovering || (Number.isSafeInteger(attempts) && attempts >= 1),
+      "Il recovery richiede almeno un tentativo.");
+
+    if (valid) {
+      const args = [{isPositional: true, value: path}, {flag: "--run-id", value: runId}];
+      function add(flag, value) { args.push({flag, value}); }
+      const root = C.value("outputRoot");
+      const log = C.value("logConfig");
+      const solver = $("solver").value;
+      if (root && root !== "outputs/facility_location") add("--output-root", root);
+      if (log) add("--log-config", log);
+      if (solver !== "scip") add("--classical-solver-id", solver);
+      for (const [id, flag, , , , defaultValue] of numbers) {
+        const value = C.number(id);
+        if (value !== null && value !== defaultValue) add(flag, value);
+      }
+      if (reduced) {
+        add("--max-reduction-rounds", rounds);
+        add("--mis-solver-id", dwave);
+        for (const [id, flag] of recoveryPolicies) {
+          if ($(id).value !== "fail") add(flag, $(id).value);
+        }
+        if (recovering) add("--max-recovery-attempts", attempts);
+        const profile = $("embeddingProfile").value;
+        if (profile !== "none") add("--mis-embedding-profile", profile);
+        if (chain.manual) add("--mis-chain-strength", chain.strength);
+      }
+      for (const [id, flag] of [["protectAll", "--protect-all"], ["modelExport", "--model-export"]]) {
+        if (C.bool(id)) args.push({flag, isFlag: true, value: true});
+      }
+      $("cliPreview").textContent = C.buildCommand(
+        "poetry run python -m qreduce.experiments.facility_location.run", args, C.getFormat());
+    } else {
+      $("cliPreview").textContent = instances.size ? "Configurazione non valida: correggi i campi evidenziati." : instanceHelp;
+    }
+
+    $("summaryRunId").textContent = runId || "run ID mancante";
+    $("summaryInstance").textContent = instance?.label || "—";
+    $("summaryMode").textContent = rounds === 1 ? "single-pass" : rounds > 1 ? "multi-round" : "baseline";
+    $("summaryReduction").textContent = (rounds ?? "—") + (rounds === 1 ? " round" : " rounds");
+    $("summarySolver").textContent = $("solver").value;
+    const runtime = C.number("maxEndToEndRuntime") ?? 60;
+    $("summaryRuntime").textContent = runtime === 0 ? "Illimitato" : runtime + " s";
+    C.updateValidationBadge(valid);
+    C.updateValidationStatus(valid);
+    C.setButtonsEnabled(valid, ["copyCommand"]);
   }
 
-  // Initialize on DOM ready
   document.addEventListener("DOMContentLoaded", function () {
-    var form = C.$("configForm");
-
-    // Setup event listeners
+    const form = $("configForm");
+    populateInstances();
     form.addEventListener("input", update);
     form.addEventListener("change", update);
-
     C.setupTabs();
     C.setupFormatSelector(update);
     C.initTooltips();
-
-    C.$("copyCommand").addEventListener("click", function () {
-      C.copy(generateCommand(), "Comando CLI copiato negli appunti.");
-    });
-
-    C.$("resetDefaults").addEventListener("click", resetDefaults);
-
-    // Initial update
     update();
-    favoritesControl = C.setupFavorites("facility_location", update);
 
-  });
+    const favorites = C.setupFavorites("facility_location", update);
+    $("copyCommand").addEventListener("click", function () {
+      update();
+      if (!$("copyCommand").disabled) C.copy($("cliPreview").textContent, "Comando CLI copiato negli appunti.");
+    });
+    $("resetDefaults").addEventListener("click", function () {
+      form.reset();
+      if (favorites) favorites.resetNameTracking();
+      update();
+      C.toast("Ripristinati i default di facility location.");
+    });
+  }, {once: true});
 })();

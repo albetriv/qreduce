@@ -19,10 +19,10 @@ _COMMON = {
     "log-config": "logConfig",
     "classical-time-limit-seconds": "classicalTimeLimit",
     "model-export": "modelExport",
-    "ibm-shots": "ibmShots",
-    "ibm-seed": "ibmSeed",
 }
 _PORTFOLIO = {
+    "ibm-shots": "ibmShots",
+    "ibm-seed": "ibmSeed",
     "asset-count": "assetCount",
     "lower-bound": "lowerBound",
     "upper-bound": "upperBound",
@@ -98,15 +98,23 @@ _SR = {
     "classical-time-limit-seconds": "classicalTimeout",
 }
 _FACILITY = {
-    "rounds": "rounds",
-    "solver": "solver",
-    "mis-solver": "misSolver",
+    "max-reduction-rounds": "rounds",
+    "classical-solver-id": "solver",
+    "mis-solver-id": "misSolver",
     "mis-num-reads": "numReads",
+    "mis-num-sweeps": "numSweeps",
+    "mis-embedding-profile": "embeddingProfile",
+    "mis-chain-strength": "misChainStrength",
     "seed": "seed",
     "max-end-to-end-runtime-seconds": "maxEndToEndRuntime",
-    "cap": "cap",
+    "candidate-domain-min-items": "minItems",
+    "candidate-domain-max-items": "maxItems",
+    "num-source-mis-candidates": "numSourceMisCandidates",
+    "target-binary-variables": "targetBinary",
     "protect-all": "protectAll",
-    "recovery-attempts": "recoveryAttempts",
+    "recovery-policy-on-domain-too-small": "recoveryDomainTooSmall",
+    "recovery-policy-on-infeasible": "recoveryInfeasible",
+    "max-recovery-attempts": "maxRecovery",
     "min-reduction-ratio": "minReductionRatio",
     "alpha": "alpha",
     "epsilon": "epsilon",
@@ -221,7 +229,7 @@ _DEFAULTS = {
         "modelExportPath": "",
     },
     "facility_location": {
-        "instancePath": "data/benchmarks/or_library/capacitated_facility_location/cap41.txt",
+        "instancePath": "",
         "runId": "cap41_001",
         "outputRoot": "outputs/facility_location",
         "logConfig": "",
@@ -231,9 +239,14 @@ _DEFAULTS = {
         "profileFraction": "0.5",
         "overlapThreshold": "0.5",
         "capacityDifference": "0.25",
-        "cap": "",
+        "minItems": "",
+        "maxItems": "",
+        "targetBinary": "",
+        "numSourceMisCandidates": "",
         "minReductionRatio": "0.1",
-        "recoveryAttempts": "0",
+        "recoveryDomainTooSmall": "fail",
+        "recoveryInfeasible": "fail",
+        "maxRecovery": "0",
         "maxEndToEndRuntime": "",
         "classicalTimeLimit": "",
         "seed": "7",
@@ -241,8 +254,10 @@ _DEFAULTS = {
         "solver": "scip",
         "misSolver": "",
         "numReads": "",
-        "ibmShots": "",
-        "ibmSeed": "",
+        "numSweeps": "",
+        "embeddingProfile": "none",
+        "chainStrengthMode": "auto",
+        "misChainStrength": "",
         "modelExport": False,
     },
 }
@@ -278,7 +293,6 @@ _SOLVERS = {
     },
     "facility_location": {
         "dwave_simulated_annealing",
-        "ibm_local_simulator",
     },
 }
 
@@ -402,6 +416,10 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         fields["selectionMode"] = "explicit"
     if "mis-chain-strength" in seen:
         fields["chainStrengthMode"] = "manual"
+    if family == "facility_location":
+        from .facility_location.run import parse_args
+
+        parse_args([fields["instancePath"], *favorite_options])
     for field, choices in _SELECTS.items():
         if field in fields and fields[field] not in choices:
             raise ValueError(f"Unsupported {field}: {fields[field]}")
@@ -440,10 +458,6 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
     }
     if seen & dwave_options and solver != "dwave_simulated_annealing":
         raise ValueError("D-Wave options require the D-Wave solver")
-    if family == "facility_location" and "mis-num-reads" in seen:
-        from .facility_location.run import _validate_dwave_reads
-
-        _validate_dwave_reads(rounds, solver, int(fields["numReads"]))
     if "mis-chain-strength" in seen and fields["embeddingProfile"] not in {
         "pegasus_p16",
         "zephyr_z12",

@@ -7,11 +7,14 @@ const { JSDOM } = require("jsdom");
 const root = path.join(__dirname, "..", "uix");
 const family = process.argv[2];
 const previousKey = "qreduce.uix.favorites.v1." + family;
-const key = family === "portfolio_sr" ? "qreduce.uix.favorites.v2.portfolio_sr" : previousKey;
+const key = family === "portfolio_mv" ? previousKey : "qreduce.uix.favorites.v2." + family;
 const common = fs.readFileSync(path.join(root, "assets", "common.js"), "utf8");
 const html = fs.readFileSync(path.join(root, "experiment_" + family + ".html"), "utf8");
 
-function launch(store = new Map(), mode = "normal") {
+function launch(store = new Map(), mode = "normal", instanceCatalog = [
+  {label: "instance.txt", path: "instance.txt", facilities: 16},
+  {label: "example instance.txt", path: "data/example instance.txt", facilities: 16},
+]) {
   const dom = new JSDOM(html, { url: "file:///qreduce/uix/experiment_" + family + ".html", runScripts: "outside-only" });
   const w = dom.window;
   const errors = [];
@@ -27,6 +30,7 @@ function launch(store = new Map(), mode = "normal") {
     return storage;
   } });
   w.confirm = () => true;
+  if (family === "facility_location") w.QReduceFacilityLocationInstances = instanceCatalog;
   w.eval(common);
   w.eval(fs.readFileSync(path.join(root, "assets", "solver_info.js"), "utf8"));
   if (family === "portfolio_sr") {
@@ -89,14 +93,13 @@ async function verifyLegacyChainStrength() {
 }
 
 async function main() {
-  if (family !== "portfolio_sr") await verifyIbmLocal();
+  if (family === "portfolio_mv") await verifyIbmLocal();
   await verifyFavorites();
 }
 
 async function verifyIbmLocal() {
   const ibm = launch();
-  if (family === "facility_location") ibm.set("instancePath", "instance.txt");
-  ibm.set(family === "facility_location" ? "rounds" : "maxRounds", "1");
+  ibm.set("maxRounds", "1");
   ibm.set("misSolver", "ibm_local_simulator");
   assert.equal(ibm.$("ibmShots").disabled, false);
   ibm.set("ibmShots", "23");
@@ -131,7 +134,7 @@ async function verifyFavorites() {
   const expectedGroups = {
     portfolio_mv: [["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator", "ibm_cloud_qpu"]], ["Pasqal", ["pasqal_local", "pasqal_cloud_emulator"]], ["AWS", ["aws_braket_hybrid"]]],
     portfolio_sr: [],
-    facility_location: [["D-Wave", ["dwave_simulated_annealing"]], ["IBM", ["ibm_local_simulator"]]],
+    facility_location: [["D-Wave", ["dwave_simulated_annealing"]]],
   }[family];
   const solver = catalogApp.$("misSolver");
   assert.deepEqual(Array.from(solver.querySelectorAll("optgroup"), group => [group.label, Array.from(group.children, option => option.value)]), expectedGroups);
@@ -151,6 +154,17 @@ async function verifyFavorites() {
     catalogApp.set("misSolver", "dwave_simulated_annealing");
   } else {
     assert.equal(solver.options[0].value, "");
+  }
+  if (family === "facility_location") {
+    assert.deepEqual(Array.from(solver.options, o => o.value), ["", "dwave_simulated_annealing"]);
+    catalogApp.set("numReads", "15");
+    catalogApp.set("rounds", "1");
+    catalogApp.set("misSolver", "dwave_simulated_annealing");
+    assert.match(catalogApp.$("cliPreview").textContent, /--mis-num-reads\s+15/);
+    catalogApp.set("rounds", "0");
+    assert.equal(solver.disabled, true);
+    assert.equal(catalogApp.$("numReads").disabled, true);
+    assert.doesNotMatch(catalogApp.$("cliPreview").textContent, /--mis-/);
   }
   if (family === "facility_location") catalogApp.set("instancePath", "instance.txt");
   catalogApp.save("Archivio precedente");
@@ -392,6 +406,20 @@ async function verifyFavorites() {
   assert.deepEqual(Array.from($("favoritesList").options, option => option.value), ["Alfa", "Zeta"]);
   assert.equal(app.store.size, 1, "probe must be removed");
   const archive = JSON.parse(app.store.get(key));
+  if (family === "facility_location") {
+    const changedCatalog = launch(new Map(), "normal", [{label: "other.txt", path: "other.txt", facilities: 16}]);
+    await changedCatalog.importData(archive);
+    assert.match(changedCatalog.$("favoritesMessage").textContent, /Valore incompatibile: instancePath/);
+    assert.equal(changedCatalog.store.has(key), false);
+    assert.equal(changedCatalog.$("instancePath").value, "other.txt");
+    const noCatalog = launch(new Map(), "normal", []);
+    await noCatalog.importData(archive);
+    assert.match(noCatalog.$("favoritesMessage").textContent, /Valore incompatibile: instancePath/);
+    assert.equal(noCatalog.$("copyCommand").disabled, true);
+    assert.equal(noCatalog.$("saveFavorite").disabled, true);
+    changedCatalog.dom.window.close();
+    noCatalog.dom.window.close();
+  }
   const readable = launch(new Map(app.store), "readOnly");
   assert.equal(readable.$("favoritesList").options.length, 2);
   assert.equal(readable.$("exportFavorites").disabled, false);

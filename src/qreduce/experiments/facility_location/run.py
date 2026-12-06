@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
 
-from qreduce.config import validate_timeout_value
+from qreduce.config import validate_chain_strength, validate_timeout_value
 from qreduce.experiments._cli_logging import log_run_command
 from qreduce.experiments.configuration import (
     DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS,
@@ -14,8 +14,6 @@ from qreduce.experiments.configuration import (
     ExperimentConfig,
     ExperimentReductionPolicy,
 )
-from qreduce.experiments.ibm_options import validate_ibm_options
-from qreduce.experiments.mis_options import validate_mis_selection
 from qreduce.experiments.runner import run_experiment
 from qreduce.logging_config import (
     LoggingConfigError,
@@ -34,14 +32,71 @@ from .adapter import FacilityLocationAdapter
 from .datasets import identify_reference, parse_or_library
 from .graph_policy import FacilityLocationGraphPolicy
 
+_MIS_SOLVER_ID = "dwave_simulated_annealing"
+_CLASSICAL_SOLVER_IDS = ("scip", "cplex")
+_EMBEDDING_PROFILES = ("none", "pegasus_p16", "zephyr_z12")
+_RECOVERY_POLICIES = ("fail", "retry_with_larger_domain")
+_INTEGER_MINIMUMS = {
+    "max_reduction_rounds": 0,
+    "candidate_domain_min_items": 0,
+    "candidate_domain_max_items": 0,
+    "num_source_mis_candidates": 1,
+    "target_binary_variables": 0,
+    "max_recovery_attempts": 0,
+    "mis_num_reads": 1,
+    "mis_num_sweeps": 1,
+}
+_MIS_OPTIONS = ("mis_solver_id", "mis_num_reads", "mis_num_sweeps", "mis_embedding_profile", "mis_chain_strength")
+_RECOVERY_OPTIONS = ("recovery_policy_on_domain_too_small", "recovery_policy_on_infeasible")
 
-def _validate_dwave_reads(rounds, mis_solver, mis_num_reads):
-    if mis_num_reads is None:
-        return
-    if rounds <= 0 or mis_solver != "dwave_simulated_annealing":
-        raise ValueError("--mis-num-reads requires active reduction with --mis-solver dwave_simulated_annealing.")
-    if type(mis_num_reads) is not int or mis_num_reads < 1:
-        raise ValueError("--mis-num-reads must be a positive integer.")
+
+def _validate_options(options):
+    for name, minimum in _INTEGER_MINIMUMS.items():
+        value = options[name]
+        if value is None and name in ("candidate_domain_max_items", "mis_num_reads", "mis_num_sweeps"):
+            continue
+        if type(value) is not int or value < minimum:
+            raise ValueError(f"--{name.replace('_', '-')} must be an integer >= {minimum}.")
+    rounds = options["max_reduction_rounds"]
+    solver_id = options["mis_solver_id"]
+    if solver_id is not None and solver_id != _MIS_SOLVER_ID:
+        raise ValueError(f"Unsupported MIS solver: {solver_id!r}. Only {_MIS_SOLVER_ID} is supported.")
+    if rounds and solver_id is None:
+        raise ValueError("An explicit MIS solver (--mis-solver-id) is required when reduction is active.")
+    if not rounds:
+        for name in _MIS_OPTIONS:
+            if options[name] is not None:
+                raise ValueError(f"--{name.replace('_', '-')} requires active reduction (--max-reduction-rounds > 0).")
+    profile = options["mis_embedding_profile"]
+    if profile is not None and profile not in _EMBEDDING_PROFILES:
+        raise ValueError(f"--mis-embedding-profile must be one of {', '.join(_EMBEDDING_PROFILES)}.")
+    if options["mis_chain_strength"] is not None:
+        error = validate_chain_strength(options["mis_chain_strength"], embedding_profile=profile, solver_id=solver_id)
+        if error:
+            raise ValueError(f"--mis-chain-strength: {error}")
+    if options["classical_solver_id"] not in _CLASSICAL_SOLVER_IDS:
+        raise ValueError(f"--classical-solver-id must be one of {', '.join(_CLASSICAL_SOLVER_IDS)}.")
+    maximum = options["candidate_domain_max_items"]
+    if maximum is not None and options["candidate_domain_min_items"] > maximum:
+        raise ValueError("--candidate-domain-min-items cannot exceed --candidate-domain-max-items.")
+    ratio = options["min_reduction_ratio"]
+    if type(ratio) not in (int, float) or not 0 <= ratio <= 1:
+        raise ValueError("--min-reduction-ratio must be a number in [0, 1].")
+    for name in _RECOVERY_OPTIONS:
+        if options[name] not in _RECOVERY_POLICIES:
+            raise ValueError(f"--{name.replace('_', '-')} must be one of {', '.join(_RECOVERY_POLICIES)}.")
+    retry = any(options[name] != "fail" for name in _RECOVERY_OPTIONS)
+    if not rounds and (retry or options["max_recovery_attempts"]):
+        raise ValueError("Recovery requires active reduction (--max-reduction-rounds > 0).")
+    if options["max_recovery_attempts"] and not retry:
+        raise ValueError("--max-recovery-attempts > 0 requires at least one recovery policy other than fail.")
+    if retry and not options["max_recovery_attempts"]:
+        raise ValueError("A retry policy requires --max-recovery-attempts >= 1.")
+    for name in ("max_end_to_end_runtime_seconds", "classical_time_limit_seconds"):
+        if options[name] is not None:
+            error = validate_timeout_value(options[name], f"--{name.replace('_', '-')}")
+            if error:
+                raise ValueError(error)
 
 
 def run(
@@ -49,18 +104,24 @@ def run(
     run_id,
     *,
     output_root="outputs/facility_location",
-    rounds=0,
-    solver="scip",
-    mis_solver=None,
+    max_reduction_rounds=0,
+    classical_solver_id="scip",
+    mis_solver_id=None,
     mis_num_reads=None,
+    mis_num_sweeps=None,
+    mis_embedding_profile=None,
+    mis_chain_strength=None,
     seed=7,
-    ibm_shots=None,
-    ibm_seed=None,
     max_end_to_end_runtime_seconds=None,
-    classical_time_limit=None,
-    cap=None,
+    classical_time_limit_seconds=None,
+    candidate_domain_min_items=1,
+    candidate_domain_max_items=None,
+    num_source_mis_candidates=1,
+    target_binary_variables=1,
     protect_all=False,
-    recovery_attempts=0,
+    recovery_policy_on_domain_too_small="fail",
+    recovery_policy_on_infeasible="fail",
+    max_recovery_attempts=0,
     min_reduction_ratio=0.1,
     policy=None,
     model_export=False,
@@ -72,18 +133,26 @@ def run(
         instance: Path to the OR-Library instance file.
         run_id: Unique run identifier.
         output_root: Root directory for experiment artifacts.
-        rounds: Maximum reduction rounds (0=baseline).
-        solver: Classical solver ID ('scip' or 'cplex').
-        mis_solver: Explicit MIS solver ID when reduction is active.
+        max_reduction_rounds: Maximum reduction rounds (0=baseline).
+        classical_solver_id: Classical solver ID ('scip' or 'cplex').
+        mis_solver_id: Must be 'dwave_simulated_annealing' for active reduction, otherwise None.
         mis_num_reads: Optional positive D-Wave read count (default: 1).
+        mis_num_sweeps: Optional positive D-Wave sweep count.
+        mis_embedding_profile: Local embedding profile ('none', 'pegasus_p16', 'zephyr_z12').
+        mis_chain_strength: Optional positive finite chain strength for Pegasus/Zephyr embedding.
         seed: Random seed.
         max_end_to_end_runtime_seconds: Pipeline time limit in seconds. 0 means no global limit.
             If None, uses the default of 60 seconds.
-        classical_time_limit: Per-solve time limit in seconds. 0 means no limit.
+        classical_time_limit_seconds: Per-solve time limit in seconds. 0 means no limit.
             If None, uses the default of 60 seconds.
-        cap: Maximum items in candidate domain.
+        candidate_domain_min_items: Minimum items in candidate domain.
+        candidate_domain_max_items: Maximum items in candidate domain (defaults to facility count).
+        num_source_mis_candidates: Maximum number of source MIS candidates to consider.
+        target_binary_variables: Target number of residual binary variables.
         protect_all: Protect all facilities from exclusion.
-        recovery_attempts: Maximum recovery attempts.
+        recovery_policy_on_domain_too_small: Policy for an undersized candidate domain.
+        recovery_policy_on_infeasible: Policy for an infeasible residual problem.
+        max_recovery_attempts: Maximum recovery attempts.
         min_reduction_ratio: Minimum reduction ratio.
         policy: Graph policy.
         model_export: Whether to export the residual model.
@@ -92,16 +161,17 @@ def run(
     Returns:
         ExperimentRun with the run directory and result.
     """
-    validate_mis_selection(rounds, mis_solver)
-    _validate_dwave_reads(rounds, mis_solver, mis_num_reads)
-    validate_ibm_options(mis_solver, ibm_shots, ibm_seed)
-    if mis_solver == "ibm_local_simulator":
-        validate_ibm_options(mis_solver, None, ibm_seed if ibm_seed is not None else seed)
+    _validate_options(locals())
     provider_parameters = {}
-    if mis_solver == "ibm_local_simulator":
-        provider_parameters["shots"] = 100 if ibm_shots is None else ibm_shots
     if mis_num_reads is not None:
         provider_parameters["num_reads"] = mis_num_reads
+    if mis_num_sweeps is not None:
+        provider_parameters["num_sweeps"] = mis_num_sweeps
+    compilation_parameters = {}
+    if mis_embedding_profile not in (None, "none"):
+        compilation_parameters["embedding_profile"] = mis_embedding_profile
+    if mis_chain_strength is not None:
+        compilation_parameters["chain_strength"] = mis_chain_strength
     started = perf_counter()
     data = Path(instance).read_bytes()
     problem = parse_or_library(data.decode("ascii"))
@@ -109,37 +179,41 @@ def run(
 
     # Resolve defaults
     resolved_runtime = DEFAULT_END_TO_END_RUNTIME_SECONDS if max_end_to_end_runtime_seconds is None else max_end_to_end_runtime_seconds
-    resolved_time_limit = DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS if classical_time_limit is None else classical_time_limit
+    resolved_time_limit = DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS if classical_time_limit_seconds is None else classical_time_limit_seconds
+    domain_max = len(problem.capacities) if candidate_domain_max_items is None else candidate_domain_max_items
+    if candidate_domain_min_items > domain_max:
+        raise ValueError("--candidate-domain-min-items cannot exceed the resolved candidate-domain maximum.")
 
     policy = policy or FacilityLocationGraphPolicy()
     config = ExperimentConfig(
         schema_version="1.0",
         reduction=ExperimentReductionPolicy(
-            max_reduction_rounds=rounds,
-            candidate_domain_min_items=1,
-            candidate_domain_max_items=cap if cap is not None else len(problem.capacities),
-            num_source_mis_candidates=1,
+            max_reduction_rounds=max_reduction_rounds,
+            candidate_domain_min_items=candidate_domain_min_items,
+            candidate_domain_max_items=domain_max,
+            num_source_mis_candidates=num_source_mis_candidates,
             min_reduction_ratio=min_reduction_ratio,
-            target_binary_variables=1,
+            target_binary_variables=target_binary_variables,
             max_end_to_end_runtime_seconds=resolved_runtime,
-            recovery_policy_on_domain_too_small="retry_with_larger_domain" if recovery_attempts else "fail",
-            recovery_policy_on_infeasible="retry_with_larger_domain" if recovery_attempts else "fail",
-            max_recovery_attempts=recovery_attempts,
+            recovery_policy_on_domain_too_small=recovery_policy_on_domain_too_small,
+            recovery_policy_on_infeasible=recovery_policy_on_infeasible,
+            max_recovery_attempts=max_recovery_attempts,
         ),
         lambda_edge=2.0,
         lambda_edge_policy=LambdaEdgePolicy("standard", "1", 2.0),
         allow_noncertifying_penalty=False,
-        mis_solver_id=mis_solver if rounds else None,
+        mis_solver_id=mis_solver_id,
         mis_execution=MISExecutionOptions(
-            random_seed=ibm_seed if mis_solver == "ibm_local_simulator" and ibm_seed is not None else seed,
+            random_seed=seed,
             repair_enabled=False,
             repair_max_iterations=0,
             minimum_candidate_jaccard_distance=0.0,
             exact_solver_max_variables=20,
             provider_parameters=provider_parameters,
-        ) if rounds else None,
+            compilation_parameters=compilation_parameters,
+        ) if max_reduction_rounds else None,
         classical_solve=ClassicalSolveOptions(
-            classical_solver_id=solver,
+            classical_solver_id=classical_solver_id,
             time_limit_seconds=resolved_time_limit,
             mip_gap_tolerance=None,
             threads=1,
@@ -174,20 +248,26 @@ def run(
     )
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+class _FacilityArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(message)
+
+
+def _build_parser():
+    parser = _FacilityArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("instance")
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--output-root", default="outputs/facility_location")
     parser.add_argument("--log-config", metavar="PATH",
                         help="Path to YAML logging configuration file.")
-    parser.add_argument("--rounds", type=int, default=0)
-    parser.add_argument("--solver", default="scip")
-    parser.add_argument("--mis-solver", help="MIS solver ID (required when reduction is active).")
+    parser.add_argument("--max-reduction-rounds", type=int, default=0, help="0 runs the classical baseline (default).")
+    parser.add_argument("--classical-solver-id", choices=_CLASSICAL_SOLVER_IDS, default="scip")
+    parser.add_argument("--mis-solver-id", choices=(_MIS_SOLVER_ID,), help="Required with active reduction only.")
     parser.add_argument("--mis-num-reads", type=int, help="D-Wave reads with active reduction (default: 1).")
+    parser.add_argument("--mis-num-sweeps", type=int, help="D-Wave sweeps with active reduction.")
+    parser.add_argument("--mis-embedding-profile", choices=_EMBEDDING_PROFILES, help="Local D-Wave embedding profile.")
+    parser.add_argument("--mis-chain-strength", type=float, help="Positive finite chain strength for Pegasus/Zephyr embedding.")
     parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("--ibm-shots", type=int, help="IBM Aer shots (default: 100).")
-    parser.add_argument("--ibm-seed", type=int, help="IBM Aer simulator seed (default: --seed).")
     parser.add_argument(
         "--max-end-to-end-runtime-seconds",
         dest="max_end_to_end_runtime_seconds",
@@ -201,9 +281,14 @@ def main():
         default=None,
         help="Per-solve time limit in seconds. 0 means no limit. Default: 60.0.",
     )
-    parser.add_argument("--cap", type=int)
+    parser.add_argument("--candidate-domain-min-items", type=int, default=1)
+    parser.add_argument("--candidate-domain-max-items", type=int, help="Defaults to the number of facilities.")
+    parser.add_argument("--num-source-mis-candidates", type=int, default=1)
+    parser.add_argument("--target-binary-variables", type=int, default=1)
     parser.add_argument("--protect-all", action="store_true")
-    parser.add_argument("--recovery-attempts", type=int, default=0)
+    parser.add_argument("--recovery-policy-on-domain-too-small", choices=_RECOVERY_POLICIES, default="fail")
+    parser.add_argument("--recovery-policy-on-infeasible", choices=_RECOVERY_POLICIES, default="fail")
+    parser.add_argument("--max-recovery-attempts", type=int, default=0)
     parser.add_argument("--min-reduction-ratio", type=float, default=0.1)
     parser.add_argument("--model-export", action="store_true")
     parser.add_argument("--alpha", type=float, default=0.5)
@@ -211,36 +296,29 @@ def main():
     parser.add_argument("--profile-fraction", type=float, default=0.5)
     parser.add_argument("--overlap-threshold", type=float, default=0.5)
     parser.add_argument("--capacity-difference", type=float, default=0.25)
-    args = parser.parse_args()
-    try:
-        validate_mis_selection(args.rounds, args.mis_solver)
-        _validate_dwave_reads(args.rounds, args.mis_solver, args.mis_num_reads)
-        validate_ibm_options(args.mis_solver, args.ibm_shots, args.ibm_seed)
-        if args.mis_solver == "ibm_local_simulator":
-            validate_ibm_options(
-                args.mis_solver, None, args.ibm_seed if args.ibm_seed is not None else args.seed
-            )
-    except ValueError as exc:
-        parser.error(str(exc))
+    return parser
 
-    # Validate time parameters - reject booleans, NaN, infinity
-    if args.max_end_to_end_runtime_seconds is not None:
-        error = validate_timeout_value(args.max_end_to_end_runtime_seconds, "--max-end-to-end-runtime-seconds")
-        if error:
-            print(f"Error: {error}", file=sys.stderr)
-            raise SystemExit(1)
-    if args.classical_time_limit_seconds is not None:
-        error = validate_timeout_value(args.classical_time_limit_seconds, "--classical-time-limit-seconds")
-        if error:
-            print(f"Error: {error}", file=sys.stderr)
-            raise SystemExit(1)
+
+def parse_args(argv=None):
+    """Parse and validate Facility Location options without loading the instance."""
+    args = _build_parser().parse_args(argv)
+    _validate_options(vars(args))
+    return args
+
+
+def main():
+    try:
+        options = vars(parse_args())
+    except ValueError as exc:
+        argparse.ArgumentParser.error(_build_parser(), str(exc))
+    log_config = options.pop("log_config")
 
     # Configure logging
     # Precedence: 1) --log-config, 2) QREDUCE_LOG_CONFIG env var, 3) repository default
     try:
-        if args.log_config:
+        if log_config:
             # Explicit CLI argument takes precedence
-            configure_logging(args.log_config)
+            configure_logging(log_config)
         else:
             # Let configure_logging handle env var and default
             config_path = configure_logging()
@@ -253,36 +331,16 @@ def main():
         print(f"Error: {e}", file=sys.stderr)
         raise SystemExit(1) from None
 
-    command_line = log_run_command(args.run_id) if __name__ == "__main__" else None
+    command_line = log_run_command(options["run_id"]) if __name__ == "__main__" else None
 
     policy = FacilityLocationGraphPolicy(
-        args.alpha,
-        args.epsilon,
-        args.profile_fraction,
-        args.overlap_threshold,
-        args.capacity_difference,
+        options.pop("alpha"),
+        options.pop("epsilon"),
+        options.pop("profile_fraction"),
+        options.pop("overlap_threshold"),
+        options.pop("capacity_difference"),
     )
-    result = run(
-        args.instance,
-        args.run_id,
-        output_root=args.output_root,
-        rounds=args.rounds,
-        solver=args.solver,
-        mis_solver=args.mis_solver,
-        mis_num_reads=args.mis_num_reads,
-        seed=args.seed,
-        ibm_shots=args.ibm_shots,
-        ibm_seed=args.ibm_seed,
-        max_end_to_end_runtime_seconds=args.max_end_to_end_runtime_seconds,
-        classical_time_limit=args.classical_time_limit_seconds,
-        cap=args.cap,
-        protect_all=args.protect_all,
-        recovery_attempts=args.recovery_attempts,
-        min_reduction_ratio=args.min_reduction_ratio,
-        model_export=args.model_export,
-        command_line=command_line,
-        policy=policy,
-    )
+    result = run(**options, command_line=command_line, policy=policy)
     print(result.run_directory)
     print(result.result.run_result.run_status.value)
     if result.result.run_result.run_status.value not in {"success", "partial_success"}:

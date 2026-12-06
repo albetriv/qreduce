@@ -7,7 +7,6 @@ and verify that:
 3. Solver switching and baseline/recovery states work correctly
 """
 
-import argparse
 import json
 import shlex
 import subprocess
@@ -81,15 +80,15 @@ def portfolio_parser():
 @pytest.mark.parametrize("page,rounds,solver_flag", [
     ("portfolio", "maxRounds", "--mis-solver-id"),
     ("portfolio_sr", "maxRounds", "--mis-solver-id"),
-    ("facility_location", "rounds", "--mis-solver"),
+    ("facility_location", "rounds", "--mis-solver-id"),
 ])
 def test_mis_selection_is_required_only_for_reduction(page, rounds, solver_flag, monkeypatch):
-    fields = {rounds: "1", "instancePath": "instance.txt", "runId": "uix_mis", "misSolver": ""}
+    fields = {rounds: "1", "runId": "uix_mis", "misSolver": ""}
     missing = run_js_generator(page, fields)
     message = "solo D-Wave" if page == "portfolio_sr" else "Seleziona un backend MIS"
     assert missing["copyDisabled"] and message in missing["errors"]["misSolver"]
 
-    fields["misSolver"] = "dwave_simulated_annealing" if page == "portfolio_sr" else "ibm_local_simulator"
+    fields["misSolver"] = "ibm_local_simulator" if page == "portfolio" else "dwave_simulated_annealing"
     active = run_js_generator(page, fields)
     assert active["isValid"], active
     assert solver_flag in shlex.split(active["command"])
@@ -117,7 +116,7 @@ def test_mis_selection_is_required_only_for_reduction(page, rounds, solver_flag,
             monkeypatch.setattr(cli, "configure_logging", lambda *_: True)
             monkeypatch.setattr("sys.argv", tokens[4:])
             cli.main()
-            assert kwargs_seen[0]["mis_solver"] == expected
+            assert kwargs_seen[0]["mis_solver_id"] == expected
         else:
             cli = import_module(module + ".__main__")
             parser = cli._build_parser()
@@ -170,65 +169,10 @@ class TestPortfolioMisCandidates:
 
 @pytest.fixture
 def facility_parser():
-    """Return the facility location CLI parser by extracting from run.py.
+    """Use the production parser and cross-option validation."""
+    from qreduce.experiments.facility_location.run import parse_args
 
-    We create a parser matching the actual CLI arguments defined in
-    qreduce.experiments.facility_location.run.main().
-    """
-    import argparse
-
-    parser = argparse.ArgumentParser()
-    parser.add_argument("instance")
-    parser.add_argument("--run-id", required=True)
-    parser.add_argument("--output-root", default="outputs/facility_location")
-    parser.add_argument("--rounds", type=int, default=0)
-    parser.add_argument("--solver", default="scip")
-    parser.add_argument("--mis-solver")
-    parser.add_argument("--mis-num-reads", type=int)
-    parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("--max-end-to-end-runtime-seconds", type=float, default=60)
-    parser.add_argument("--cap", type=int)
-    parser.add_argument("--protect-all", action="store_true")
-    parser.add_argument("--recovery-attempts", type=int, default=0)
-    parser.add_argument("--min-reduction-ratio", type=float, default=0.1)
-    parser.add_argument("--model-export", action="store_true")
-    parser.add_argument("--alpha", type=float, default=0.5)
-    parser.add_argument("--epsilon", type=float, default=0.01)
-    parser.add_argument("--profile-fraction", type=float, default=0.5)
-    parser.add_argument("--overlap-threshold", type=float, default=0.5)
-    parser.add_argument("--capacity-difference", type=float, default=0.25)
-    return parser
-
-
-def get_facility_location_parser() -> argparse.ArgumentParser:
-    """Get the facility location parser for validation.
-
-    This mirrors the parser defined in
-    qreduce.experiments.facility_location.run.main().
-    If that parser changes, this needs to be updated.
-    """
-    import argparse
-
-    parser = argparse.ArgumentParser()
-    parser.add_argument("instance")
-    parser.add_argument("--run-id", required=True)
-    parser.add_argument("--output-root", default="outputs/facility_location")
-    parser.add_argument("--rounds", type=int, default=0)
-    parser.add_argument("--solver", default="scip")
-    parser.add_argument("--mis-solver")
-    parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("--max-end-to-end-runtime-seconds", type=float, default=60)
-    parser.add_argument("--cap", type=int)
-    parser.add_argument("--protect-all", action="store_true")
-    parser.add_argument("--recovery-attempts", type=int, default=0)
-    parser.add_argument("--min-reduction-ratio", type=float, default=0.1)
-    parser.add_argument("--model-export", action="store_true")
-    parser.add_argument("--alpha", type=float, default=0.5)
-    parser.add_argument("--epsilon", type=float, default=0.01)
-    parser.add_argument("--profile-fraction", type=float, default=0.5)
-    parser.add_argument("--overlap-threshold", type=float, default=0.5)
-    parser.add_argument("--capacity-difference", type=float, default=0.25)
-    return parser
+    return parse_args
 
 
 def extract_cli_args(command: str) -> list[str]:
@@ -487,6 +431,43 @@ class TestPortfolioJSCommandGeneration:
 class TestFacilityLocationJSValidation:
     """Test facility_location.js validation."""
 
+    @pytest.mark.parametrize("catalog", ["missing", []])
+    def test_unavailable_catalog_blocks_preview(self, catalog):
+        result = run_js_generator("facility_location", {"_instanceCatalog": catalog})
+        assert result["copyDisabled"]
+        assert "Catalogo istanze mancante o vuoto" in result["errors"]["instancePath"]
+        assert "facility_location.catalog instances" in result["command"]
+        assert "facility_location.run" not in result["command"]
+
+    def test_unlisted_instance_is_not_replaced_by_first_option(self):
+        result = run_js_generator("facility_location", {"instancePath": "unlisted.txt"})
+        assert result["copyDisabled"]
+        assert "instancePath" in result["errors"]
+
+    def test_domain_minimum_uses_selected_instance_implicit_maximum(self):
+        fields = {"rounds": "1", "misSolver": "dwave_simulated_annealing", "minItems": "17"}
+        rejected = run_js_generator("facility_location", fields)
+        assert rejected["copyDisabled"]
+        assert "16 sedi" in rejected["errors"]["minItems"]
+
+        for overrides in ({"minItems": "16"}, {"instancePath": "data/custom/instance.txt"}):
+            accepted = run_js_generator("facility_location", fields | overrides)
+            assert accepted["isValid"], accepted
+            assert "--candidate-domain-max-items" not in accepted["command"]
+
+    @pytest.mark.parametrize("fields, error_field", [
+        ({"minItems": "5", "maxItems": "3"}, "maxItems"),
+        ({"recoveryInfeasible": "retry_with_larger_domain", "maxRecovery": "0"}, "maxRecovery"),
+        ({"numSweeps": "0"}, "numSweeps"),
+        ({"embeddingProfile": "pegasus_p16", "chainStrengthMode": "manual", "misChainStrength": "-1"},
+         "misChainStrength"),
+    ])
+    def test_invalid_reduction_options_block_preview(self, fields, error_field):
+        result = run_js_generator("facility_location", {"rounds": "1", **fields})
+        assert result["copyDisabled"]
+        assert error_field in result["errors"]
+        assert "poetry run" not in result["command"]
+
     def test_valid_minimal_config(self):
         """Test that minimal valid config passes validation."""
         result = run_js_generator("facility_location", {"runId": "test001"})
@@ -503,9 +484,9 @@ class TestFacilityLocationJSValidation:
         result = run_js_generator("facility_location", {"runId": "test001", "maxEndToEndRuntime": "-1"})
         assert result["isValid"] is False
 
-    def test_invalid_cap_negative(self):
-        """Test that negative cap is rejected."""
-        result = run_js_generator("facility_location", {"runId": "test001", "cap": "-2"})
+    def test_invalid_domain_max_negative(self):
+        """Test that a negative candidate-domain maximum is rejected."""
+        result = run_js_generator("facility_location", {"rounds": "1", "maxItems": "-2"})
         assert result["isValid"] is False
 
     def test_invalid_alpha_out_of_range(self):
@@ -529,11 +510,39 @@ class TestFacilityLocationJSValidation:
 
 class TestFacilityLocationJSCommandGeneration:
 
+    def test_full_reduced_command_against_production_cli(self, facility_parser):
+        result = run_js_generator("facility_location", {
+            "instancePath": "data/instance with spaces.txt",
+            "_instanceCatalog": [{"label": "instance with spaces.txt", "path": "data/instance with spaces.txt",
+                                   "facilities": 16}],
+            "rounds": "2", "solver": "cplex", "minItems": "2", "maxItems": "10",
+            "targetBinary": "0", "numSourceMisCandidates": "3", "maxRecovery": "4",
+            "recoveryDomainTooSmall": "retry_with_larger_domain", "recoveryInfeasible": "retry_with_larger_domain",
+            "numReads": "5", "numSweeps": "200", "embeddingProfile": "zephyr_z12",
+            "chainStrengthMode": "manual", "misChainStrength": "1.5",
+            "maxEndToEndRuntime": "0", "classicalTimeLimit": "12.5", "modelExport": True,
+        })
+        assert result["isValid"], result
+        parsed = facility_parser(extract_cli_args(result["command"]))
+        assert parsed.instance == "data/instance with spaces.txt"
+        assert parsed.max_reduction_rounds == 2
+        assert parsed.classical_solver_id == "cplex"
+        assert parsed.mis_solver_id == "dwave_simulated_annealing"
+        assert (parsed.candidate_domain_min_items, parsed.candidate_domain_max_items) == (2, 10)
+        assert (parsed.target_binary_variables, parsed.num_source_mis_candidates) == (0, 3)
+        assert parsed.recovery_policy_on_domain_too_small == "retry_with_larger_domain"
+        assert parsed.recovery_policy_on_infeasible == "retry_with_larger_domain"
+        assert parsed.max_recovery_attempts == 4
+        assert (parsed.mis_num_reads, parsed.mis_num_sweeps) == (5, 200)
+        assert (parsed.mis_embedding_profile, parsed.mis_chain_strength) == ("zephyr_z12", 1.5)
+        assert (parsed.max_end_to_end_runtime_seconds, parsed.classical_time_limit_seconds) == (0, 12.5)
+        assert parsed.model_export
+
     @pytest.mark.parametrize("rounds, solver, reads, valid, emitted", [
         ("1", "dwave_simulated_annealing", "32", True, True),
         ("1", "dwave_simulated_annealing", "0", False, False),
         ("0", "dwave_simulated_annealing", "32", True, False),
-        ("1", "ibm_local_simulator", "32", True, False),
+        ("1", "ibm_local_simulator", "32", False, False),
     ])
     def test_dwave_reads(self, rounds, solver, reads, valid, emitted):
         result = run_js_generator("facility_location", {
@@ -550,7 +559,7 @@ class TestFacilityLocationJSCommandGeneration:
         assert result["isValid"] is True
 
         args = extract_cli_args(result["command"])
-        parsed = facility_parser.parse_args(args)
+        parsed = facility_parser(args)
         assert parsed.run_id == "test001"
 
     def test_positional_instance_path(self, facility_parser):
@@ -565,7 +574,7 @@ class TestFacilityLocationJSCommandGeneration:
         assert result["isValid"] is True
 
         args = extract_cli_args(result["command"])
-        parsed = facility_parser.parse_args(args)
+        parsed = facility_parser(args)
         assert parsed.instance == "data/custom/instance.txt"
 
     def test_all_graph_policy_params(self, facility_parser):
@@ -584,6 +593,7 @@ class TestFacilityLocationJSCommandGeneration:
             },
         )
         assert result["isValid"] is True
+        facility_parser(extract_cli_args(result["command"]))
         assert "--alpha 0.7" in result["command"]
         assert "--epsilon 0.02" in result["command"]
         assert "--profile-fraction 0.6" in result["command"]
@@ -644,13 +654,14 @@ class TestFacilityLocationGraphPolicyLimits:
         result = run_js_generator("facility_location", {"runId": "test001", "rounds": "1", "capacityDifference": "2"})
         assert result["isValid"] is False
 
-    def test_baseline_with_recovery_attempts_rejected(self):
-        """Test that recovery attempts with rounds=0 is rejected."""
+    def test_baseline_omits_inactive_recovery(self):
+        """Recovery settings are ignored when the UI switches to baseline."""
         result = run_js_generator(
             "facility_location",
-            {"runId": "test001", "rounds": "0", "recoveryAttempts": "2"},
+            {"rounds": "0", "recoveryInfeasible": "retry_with_larger_domain", "maxRecovery": "2"},
         )
-        assert result["isValid"] is False
+        assert result["isValid"] is True
+        assert "recovery" not in result["command"]
 
     def test_valid_boundary_values(self):
         """Test that valid boundary values are accepted when reduction is active."""
@@ -1469,9 +1480,8 @@ class TestSolverInfoPanelDOMTransitions:
         assert result["success"], f"Transition test failed: {result}"
 
     def test_facility_location_mis_params_toggle(self):
-        """Test that facility_location shows correct MIS params (no Pasqal option)."""
+        """Only the local D-Wave backend enables sampling and embedding controls."""
         steps = [
-            # Step 1: Reduction with IBM
             {
                 "set": {
                     "runId": "fl_panel_test",
@@ -1479,25 +1489,29 @@ class TestSolverInfoPanelDOMTransitions:
                     "misSolver": "ibm_local_simulator",
                 },
                 "verify": {
-                    "dwaveParams": {"display": "none"},
-                    "ibmShots": {"disabled": False},
+                    "misParamsCard": {"visible": False},
+                    "ibmShots": {"exists": False},
                     "misBaselineNotice": {"exists": False},
                 },
             },
-            # Step 2: Switch to D-Wave
             {
-                "set": {"misSolver": "dwave_simulated_annealing"},
+                "set": {"misSolver": "dwave_simulated_annealing", "embeddingProfile": "pegasus_p16",
+                        "chainStrengthMode": "manual", "misChainStrength": "2"},
                 "verify": {
-                    "dwaveParams": {"display": ""},
-                    "ibmShots": {"disabled": True},
+                    "misParamsCard": {"visible": True},
+                    "numReads": {"disabled": False},
+                    "misChainStrength": {"disabled": False},
                 },
             },
-            # Step 3: Switch to baseline
+            {
+                "set": {"embeddingProfile": "none"},
+                "verify": {"misChainStrength": {"disabled": True, "visible": False}},
+            },
             {
                 "set": {"rounds": "0"},
                 "verify": {
-                    "dwaveParams": {"display": "none"},
-                    "ibmShots": {"disabled": True},
+                    "misParamsCard": {"visible": False},
+                    "numReads": {"disabled": True},
                     "misBaselineNotice": {"display": ""},
                 },
             },
@@ -1505,3 +1519,7 @@ class TestSolverInfoPanelDOMTransitions:
 
         result = self.run_transition_test("facility_location", steps)
         assert result["success"], f"Transition test failed: {result}"
+        assert result["steps"][0]["copyDisabled"]
+        assert "--mis-chain-strength 2" in result["steps"][1]["command"]
+        assert "--mis-chain-strength" not in result["steps"][2]["command"]
+        assert "--mis-" not in result["steps"][3]["command"]

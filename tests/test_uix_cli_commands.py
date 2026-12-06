@@ -563,178 +563,6 @@ class TestPortfolioSRCLICommands:
         assert args.mis_solver_id is None
 
 
-class TestFacilityLocationCLICommands:
-    """Test that generated facility location CLI commands are valid."""
-
-    @pytest.fixture
-    def parser(self) -> argparse.ArgumentParser:
-        """Return a facility location CLI parser."""
-        parser = argparse.ArgumentParser()
-        parser.add_argument("instance")
-        parser.add_argument("--run-id", required=True)
-        parser.add_argument("--output-root", default="outputs/facility_location")
-        parser.add_argument("--rounds", type=int, default=0)
-        parser.add_argument("--solver", default="scip")
-        parser.add_argument("--mis-solver")
-        parser.add_argument("--seed", type=int, default=7)
-        parser.add_argument("--max-end-to-end-runtime-seconds", type=float, default=60)
-        parser.add_argument("--cap", type=int)
-        parser.add_argument("--protect-all", action="store_true")
-        parser.add_argument("--recovery-attempts", type=int, default=0)
-        parser.add_argument("--min-reduction-ratio", type=float, default=0.1)
-        parser.add_argument("--model-export", action="store_true")
-        parser.add_argument("--alpha", type=float, default=0.5)
-        parser.add_argument("--epsilon", type=float, default=0.01)
-        parser.add_argument("--profile-fraction", type=float, default=0.5)
-        parser.add_argument("--overlap-threshold", type=float, default=0.5)
-        parser.add_argument("--capacity-difference", type=float, default=0.25)
-        return parser
-
-    def test_minimal_command(self, parser: argparse.ArgumentParser) -> None:
-        """Test minimal command with positional instance and required run-id."""
-        cmd = "data/cap41.txt --run-id test001"
-        args = parser.parse_args(shlex.split(cmd))
-        assert args.instance == "data/cap41.txt"
-        assert args.run_id == "test001"
-
-    def test_default_values(self, parser: argparse.ArgumentParser) -> None:
-        """Test that parser defaults match UI defaults."""
-        cmd = "data/cap41.txt --run-id test001"
-        args = parser.parse_args(shlex.split(cmd))
-
-        assert args.output_root == "outputs/facility_location"
-        assert args.rounds == 0
-        assert args.solver == "scip"
-        assert args.mis_solver is None
-        assert args.seed == 7
-        assert args.max_end_to_end_runtime_seconds == 60
-        assert args.cap is None
-        assert args.protect_all is False
-        assert args.recovery_attempts == 0
-        assert args.min_reduction_ratio == 0.1
-        assert args.model_export is False
-        assert args.alpha == 0.5
-        assert args.epsilon == 0.01
-        assert args.profile_fraction == 0.5
-        assert args.overlap_threshold == 0.5
-        assert args.capacity_difference == 0.25
-
-    def test_baseline_command(self, parser: argparse.ArgumentParser) -> None:
-        """Test baseline command (rounds=0, default)."""
-        cmd = "data/cap41.txt --run-id cap41-baseline"
-        args = parser.parse_args(shlex.split(cmd))
-        assert args.rounds == 0
-
-    def test_single_pass_command(self, parser: argparse.ArgumentParser) -> None:
-        """Test single-pass command (rounds=1)."""
-        cmd = "data/cap41.txt --run-id cap41-single --rounds 1"
-        args = parser.parse_args(shlex.split(cmd))
-        assert args.rounds == 1
-
-    def test_multi_round_with_recovery(self, parser: argparse.ArgumentParser) -> None:
-        """Test multi-round command with recovery attempts."""
-        cmd = (
-            "data/cap41.txt "
-            "--run-id cap41-multi "
-            "--rounds 3 "
-            "--recovery-attempts 15"
-        )
-        args = parser.parse_args(shlex.split(cmd))
-        assert args.rounds == 3
-        assert args.recovery_attempts == 15
-
-    def test_solver_options(self, parser: argparse.ArgumentParser) -> None:
-        """Test solver selection options."""
-        cmd = "data/cap41.txt --run-id test001 --solver cplex --mis-solver dwave_simulated_annealing"
-        args = parser.parse_args(shlex.split(cmd))
-        assert args.solver == "cplex"
-        assert args.mis_solver == "dwave_simulated_annealing"
-
-    def test_protect_all_flag(self, parser: argparse.ArgumentParser) -> None:
-        """Test protect-all flag."""
-        cmd = "data/cap41.txt --run-id test001 --protect-all"
-        args = parser.parse_args(shlex.split(cmd))
-        assert args.protect_all is True
-
-    def test_graph_policy_params(self, parser: argparse.ArgumentParser) -> None:
-        """Test graph policy parameters."""
-        cmd = (
-            "data/cap41.txt "
-            "--run-id test001 "
-            "--alpha 0.7 "
-            "--epsilon 0.02 "
-            "--profile-fraction 0.6 "
-            "--overlap-threshold 0.4 "
-            "--capacity-difference 0.3"
-        )
-        args = parser.parse_args(shlex.split(cmd))
-        assert args.alpha == 0.7
-        assert args.epsilon == 0.02
-        assert args.profile_fraction == 0.6
-        assert args.overlap_threshold == 0.4
-        assert args.capacity_difference == 0.3
-
-    def test_runtime_and_cap(self, parser: argparse.ArgumentParser) -> None:
-        """Test runtime and cap parameters."""
-        cmd = "data/cap41.txt --run-id test001 --max-end-to-end-runtime-seconds 120 --cap 25"
-        args = parser.parse_args(shlex.split(cmd))
-        assert args.max_end_to_end_runtime_seconds == 120
-        assert args.cap == 25
-
-    def test_model_export(self, parser: argparse.ArgumentParser) -> None:
-        """Test model export flag."""
-        cmd = "data/cap41.txt --run-id test001 --model-export"
-        args = parser.parse_args(shlex.split(cmd))
-        assert args.model_export is True
-
-    def test_full_command(self, parser: argparse.ArgumentParser) -> None:
-        """Test a full command with all non-default options."""
-        cmd = (
-            "data/benchmarks/or_library/capacitated_facility_location/cap42.txt "
-            "--run-id cap42_full_001 "
-            "--output-root /custom/outputs "
-            "--rounds 2 "
-            "--solver cplex "
-            "--mis-solver dwave_simulated_annealing "
-            "--seed 42 "
-            "--max-end-to-end-runtime-seconds 180 "
-            "--cap 30 "
-            "--recovery-attempts 10 "
-            "--min-reduction-ratio 0.2 "
-            "--model-export "
-            "--alpha 0.6 "
-            "--epsilon 0.005 "
-            "--profile-fraction 0.7 "
-            "--overlap-threshold 0.6 "
-            "--capacity-difference 0.2"
-        )
-        args = parser.parse_args(shlex.split(cmd))
-        assert args.instance == "data/benchmarks/or_library/capacitated_facility_location/cap42.txt"
-        assert args.run_id == "cap42_full_001"
-        assert args.output_root == "/custom/outputs"
-        assert args.rounds == 2
-        assert args.solver == "cplex"
-        assert args.mis_solver == "dwave_simulated_annealing"
-        assert args.seed == 42
-        assert args.max_end_to_end_runtime_seconds == 180
-        assert args.cap == 30
-        assert args.recovery_attempts == 10
-        assert args.min_reduction_ratio == 0.2
-        assert args.model_export is True
-        assert args.alpha == 0.6
-        assert args.epsilon == 0.005
-        assert args.profile_fraction == 0.7
-        assert args.overlap_threshold == 0.6
-        assert args.capacity_difference == 0.2
-
-    def test_path_with_spaces_quoted(self, parser: argparse.ArgumentParser) -> None:
-        """Test instance path with spaces (must be quoted in shell)."""
-        # shlex.split handles quoted strings correctly
-        cmd = "'data/path with spaces/cap41.txt' --run-id test001"
-        args = parser.parse_args(shlex.split(cmd))
-        assert args.instance == "data/path with spaces/cap41.txt"
-
-
 class TestUIXFileStructure:
     """Test that required UIX files exist."""
 
@@ -936,3 +764,15 @@ class TestUIXHtmlContent:
         assert "assets/common.css" in content, "should include common.css"
         assert "assets/common.js" in content, "should include common.js"
         assert "assets/facility_location.js" in content, "should include facility_location.js"
+
+    def test_facility_location_catalog_scripts_and_comparison_mount(self) -> None:
+        """The offline page always hooks up both catalogs and the comparison mount."""
+        page = Path(__file__).parent.parent / "uix" / "experiment_facility_location.html"
+        html = page.read_text()
+        assert html.index('src="../outputs/facility_location/facility_location_instances.js"') < html.index(
+            'src="assets/facility_location.js"'
+        )
+        assert html.index('src="../outputs/facility_location/facility_location_runs.js"') < html.index(
+            'src="assets/run_comparison_ui_facility.js"'
+        )
+        assert 'id="comparisonPanel"' in html and 'data-tab="comparisonPanel"' in html

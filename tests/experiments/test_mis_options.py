@@ -12,7 +12,7 @@ from qreduce.experiments.ui_favorite import favorite_from_command
 @pytest.mark.parametrize(("module", "flags"), [
     ("portfolio_mv", []),
     ("portfolio_sr", []),
-    ("facility_location.run", ["not-read.txt", "--rounds", "1"]),
+    ("facility_location.run", ["not-read.txt", "--max-reduction-rounds", "1"]),
 ])
 def test_active_cli_requires_explicit_solver(module, flags):
     result = subprocess.run(

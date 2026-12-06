@@ -1,10 +1,16 @@
+import json
 import subprocess
 import sys
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
-from qreduce.experiments.facility_location.datasets import parse_or_library
+from qreduce.experiments.facility_location.datasets import (
+    identify_reference,
+    load_or_library,
+    parse_or_library,
+)
 from qreduce.experiments.facility_location.formulation import (
     FacilityLocationResidualProblem,
 )
@@ -12,14 +18,15 @@ from qreduce.experiments.facility_location.postcheck import validate_solution
 
 
 @pytest.mark.parametrize("options, diagnostic", [
-    (["--rounds", "1", "--mis-solver", "dwave_simulated_annealing", "--mis-num-reads", "0"],
-     "--mis-num-reads must be a positive integer"),
-    (["--mis-solver", "dwave_simulated_annealing", "--mis-num-reads", "32"],
+    (["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing", "--mis-num-reads", "0"],
+     "--mis-num-reads must be an integer >= 1"),
+    (["--mis-num-reads", "32"],
      "--mis-num-reads requires active reduction"),
-    (["--rounds", "1", "--mis-solver", "ibm_local_simulator", "--mis-num-reads", "32"],
-     "--mis-num-reads requires active reduction"),
+    (["--max-reduction-rounds", "1", "--mis-solver-id", "ibm_local_simulator"], "invalid choice"),
+    (["--mis-embedding-profile", "none"], "--mis-embedding-profile requires active reduction"),
+    (["--ibm-seed", "32"], "unrecognized arguments"),
 ])
-def test_cli_rejects_invalid_dwave_reads(tmp_path, options, diagnostic):
+def test_cli_rejects_invalid_mis_options(tmp_path, options, diagnostic):
     output = tmp_path / "runs"
     result = subprocess.run(
         [sys.executable, "-m", "qreduce.experiments.facility_location.run",
@@ -52,14 +59,33 @@ def test_fixing_covers_linked_variables():
     assert {c.name for c in model.linear_constraints if c.name.startswith("fix_")} == {"fix_delta_0", "fix_x_0_0"}
 
 
-def test_reference_requires_exact_bytes():
-    from qreduce.experiments.facility_location.datasets import identify_reference
-    path = Path(__file__).resolve().parents[3] / "data/benchmarks/or_library/capacitated_facility_location/cap41.txt"
-    if not path.exists():
-        pytest.skip("cap41 dataset not available locally")
+OR_LIBRARY_DIR = (
+    Path(__file__).resolve().parents[3]
+    / "data/benchmarks/or_library/capacitated_facility_location"
+)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    json.loads((OR_LIBRARY_DIR / "manifest.json").read_text(encoding="utf-8"))["instances"],
+    ids=lambda entry: entry["id"],
+)
+def test_local_or_library_instance_matches_manifest(entry):
+    path = OR_LIBRARY_DIR / entry["file"]
+    if not path.is_file():
+        pytest.skip(f"{entry['id']} dataset not available locally")
     data = path.read_bytes()
-    assert identify_reference(data)["instance_id"] == "cap41"
+    assert sha256(data).hexdigest() == entry["sha256"]
+    reference = identify_reference(data)
+    assert reference is not None
+    assert reference["instance_id"] == entry["id"]
+    assert reference["objective"] == entry["reference"]
     assert identify_reference(data + b" ") is None
+    problem = load_or_library(path)
+    assert len(problem.capacities) == entry["facilities"]
+    assert len(problem.demands) == entry["customers"]
+    if "uniform_capacity" in entry:
+        assert set(problem.capacities) == {entry["uniform_capacity"]}
 
 
 def test_postcheck_fractional_solution_and_violations():
@@ -76,11 +102,10 @@ def test_postcheck_fractional_solution_and_violations():
 @pytest.mark.integration
 def test_cap41_scip_baseline():
     pytest.importorskip("pyscipopt")
-    from qreduce.experiments.facility_location.datasets import load_or_library
     from qreduce.solving.residual.contracts import ClassicalSolveRequest
     from qreduce.solving.residual.scip_backend import ScipClassicalBackend
 
-    path = Path(__file__).resolve().parents[3] / "data/benchmarks/or_library/capacitated_facility_location/cap41.txt"
+    path = OR_LIBRARY_DIR / "cap41.txt"
     if not path.exists():
         pytest.skip("cap41 dataset not available locally")
     problem = load_or_library(path)

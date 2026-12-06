@@ -25,7 +25,7 @@ def run_steps(page, steps):
 def test_actual_solver_notices_and_baseline(page):
     rounds = "rounds" if page == "facility_location" else "maxRounds"
     classical = "solver" if page == "facility_location" else "classicalSolver"
-    steps = [] if page == "portfolio_sr" else [
+    steps = [] if page != "portfolio" else [
         {"set": {rounds: "1", "misSolver": "ibm_local_simulator", classical: "scip"},
          "verify": {
              "misSolverInfoPanel": {"exists": False},
@@ -64,13 +64,14 @@ def test_actual_solver_notices_and_baseline(page):
             "misSolverInfoContainer": {"excludes": ["Ocean", "Pulser", "Aer", "minorminer"]},
             "classicalSolverInfoPanel": {"visible": True, "includes": "CPLEX"},
         }},
-        {"set": {rounds: "1", "misSolver": ("dwave_simulated_annealing" if page == "portfolio_sr"
+        {"set": {rounds: "1", "misSolver": ("dwave_simulated_annealing" if page != "portfolio"
                                              else "ibm_local_simulator"), classical: "scip"}, "verify": {
             "misParamsCard": {"visible": True},
             "misBaselineNotice": {"count": 0},
-            "misSolverInfoPanel": ({"visible": True, "includes": "Ocean"} if page == "portfolio_sr"
+            "misSolverInfoPanel": ({"visible": True, "includes": "Ocean"} if page != "portfolio"
                                    else {"exists": False}),
-            "ibmShots": {"visible": page != "portfolio_sr", "disabled": page == "portfolio_sr"},
+            "ibmShots": ({"exists": False} if page == "facility_location" else
+                         {"visible": page == "portfolio", "disabled": page == "portfolio_sr"}),
             "classicalSolverInfoPanel": {"includes": "SCIP", "excludes": "CPLEX"},
         }},
     ])
@@ -121,7 +122,7 @@ def test_solver_panels_follow_reset_and_favorite_restore(page):
          }},
     ]
     result = run_steps(page, steps)
-    assert f"--mis-solver{'-id' if page != 'facility_location' else ''} {backend}" in result["steps"][-1]["command"]
+    assert f"--mis-solver-id {backend}" in result["steps"][-1]["command"]
 
 
 

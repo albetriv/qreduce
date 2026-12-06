@@ -32,7 +32,7 @@ def test_experiment_cli_logs_python_invocation(tmp_path, monkeypatch, experiment
     if experiment == "facility_location.run":
         instance = tmp_path / "instance with spaces.txt"
         instance.write_text("3 1 5 0 5 0 5 0 8 0 0 0", encoding="ascii")
-        experiment_args = [str(instance), "--rounds", "0"]
+        experiment_args = [str(instance), "--max-reduction-rounds", "0"]
     elif experiment == "portfolio_sr":
         experiment_args = [
             "--csv-path", str(repo_root / "data/yahoo/SP500.csv"),

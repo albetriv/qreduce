@@ -255,6 +255,20 @@ L'orchestratore sperimentale gestisce round e recovery; la baseline non
 chiama il core né richiede un backend MWIS. I dettagli sul residuo sono nella
 [guida agli esperimenti](docs/experiments/README.md).
 
+Per [Facility Location](docs/experiments/facility-location.md), la baseline è
+predefinita e la riduzione usa esclusivamente D-Wave Local Simulated Annealing.
+Per usare il configuratore HTML da filesystem, eseguire dalla root del
+repository:
+
+```bash
+poetry run python -m qreduce.experiments.facility_location.catalog instances
+poetry run python -m qreduce.experiments.facility_location.catalog runs
+```
+
+Il primo comando abilita la selezione delle istanze numeriche locali ed è
+riportato nell'icona **ⓘ** accanto a **Percorso istanza**. Il secondo aggiorna
+la scheda **Confronto** dagli artifact, senza avviare solver.
+
 Gli esperimenti sono organizzati per famiglia di problemi:
 
 ```text

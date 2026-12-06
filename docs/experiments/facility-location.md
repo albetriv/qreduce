@@ -71,27 +71,30 @@ poetry run python -m qreduce.experiments.facility_location.run --help
 
 | Parametro | Significato e condizioni |
 | --- | --- |
-| `--rounds` | Intero non negativo, massimo numero di round di riduzione; predefinito `0`, ossia baseline senza riduzione. |
-| `--solver` | Identificativo del solver classico: `scip` (predefinito) o `cplex`. |
-| `--mis-solver` | Obbligatorio con `--rounds` positivo, senza default; omettere per la baseline. Tra gli ID disponibili: `dwave_simulated_annealing` e `ibm_local_simulator`. Vedere sotto per i limiti di Pasqal. |
+| `--max-reduction-rounds` | Intero non negativo, massimo numero di round di riduzione; predefinito `0`, ossia baseline senza riduzione. |
+| `--classical-solver-id` | Identificativo del solver classico: `scip` (predefinito) o `cplex`. |
+| `--mis-solver-id` | Obbligatorio con riduzione attiva e vietato in baseline. L'unico valore ammesso è `dwave_simulated_annealing` (D-Wave Local Simulated Annealing). |
 | `--mis-num-reads` | Intero positivo, default `1`. Numero di letture per round, solo con riduzione attiva e `dwave_simulated_annealing`. Più letture possono produrre la stessa bitstring. |
 | `--seed` | Intero, predefinito `7`; seed passato alle opzioni MIS e al solver classico. |
-| `--ibm-shots` | Numero intero di shot IBM Aer da `1` a `100000` inclusi; default `100`. Ammesso solo con `ibm_local_simulator`. |
-| `--ibm-seed` | Seed IBM Aer, intero tra `0` e `4294967295`; default il valore di `--seed`. Ammesso solo con `ibm_local_simulator`. |
+| `--mis-num-sweeps` | Intero positivo; se omesso si usa il default del sampler. Solo con riduzione attiva. |
+| `--mis-embedding-profile` | `none` (predefinito), `pegasus_p16` o `zephyr_z12`. Solo con riduzione attiva; i profili sono topologie locali, non dispositivi remoti. |
+| `--mis-chain-strength` | Numero finito positivo, ammesso solo con riduzione attiva e profilo Pegasus o Zephyr. |
 | `--max-end-to-end-runtime-seconds` | Secondi, numero finito non negativo; predefinito effettivo `60.0`. Limite temporale complessivo condiviso tra round e recovery; `0` elimina il limite globale. |
 | `--classical-time-limit-seconds` | Secondi, numero finito non negativo; predefinito effettivo `60.0`. Limite per ciascuna invocazione del solver classico; `0` elimina il limite per solve, ma resta applicabile il limite temporale globale. |
-| `--cap` | Intero, massimo numero di sedi nel dominio candidato; se omesso è il numero di sedi dell'istanza. Deve essere almeno `1`; un valore inferiore al numero di sedi protette può impedire la riduzione. |
+| `--candidate-domain-min-items` | Minimo numero di sedi nel dominio candidato; intero positivo, default `1`. |
+| `--candidate-domain-max-items` | Massimo numero di sedi nel dominio candidato; intero non inferiore al minimo. Se omesso è il numero di sedi dell'istanza. |
+| `--num-source-mis-candidates` | Numero di candidati MIS da aggregare; intero positivo, default `1`. |
+| `--target-binary-variables` | Obiettivo per il numero di binarie residue; intero positivo, default `1`. |
 | `--protect-all` | Flag, disattivato per default: protegge tutte le sedi dall'esclusione, senza imporne l'apertura. |
-| `--recovery-attempts` | Intero non negativo, predefinito `0`: massimo numero di tentativi con dominio più ampio quando il dominio è troppo piccolo o il residuo è inammissibile. Un valore positivo richiede `--rounds` almeno `1`. |
+| `--recovery-policy-on-domain-too-small` | Recovery per dominio troppo piccolo: `fail` (predefinito) o `retry_with_larger_domain`. |
+| `--recovery-policy-on-infeasible` | Recovery per residuo non fattibile: `fail` (predefinito) o `retry_with_larger_domain`. |
+| `--max-recovery-attempts` | Intero non negativo, default `0`. Per ritentare servono riduzione attiva, almeno una policy di retry e un limite positivo. |
 | `--min-reduction-ratio` | Numero finito in `[0, 1]`, predefinito `0.1`: soglia minima della frazione di riduzione. |
 | `--model-export` | Flag, disattivato per default: richiede l'esportazione del modello classico residuo. |
 
-CLI, API Python e report del benchmark usano esclusivamente
-`max_end_to_end_runtime_seconds` (con prefisso `--` e trattini nella CLI).
-I nomi precedenti non sono supportati; i dati storici non vengono modificati.
-Il benchmark Python confronta una baseline e un run ridotto: nella chiamata
-si indica il backend del run ridotto con `mis_solver="dwave_simulated_annealing"`
-o con un altro ID compatibile. La baseline interna non usa MIS.
+L'API Python usa i corrispondenti nomi con underscore, ad esempio
+`max_end_to_end_runtime_seconds`. Il benchmark Python confronta una baseline e
+un run ridotto configurato con `mis_solver_id="dwave_simulated_annealing"`.
 
 ### 4.3 Policy del grafo
 
@@ -106,27 +109,14 @@ nei round di riduzione; i profili sono costruiti sull'istanza originale.
 | `--overlap-threshold` | Sovrapposizione minima dei profili, pesata per domanda, per creare un arco; in `[0, 1]`, predefinita `0.5`. |
 | `--capacity-difference` | Differenza relativa massima tra capacità per creare un arco, in `[0, 1]`; predefinita `0.25`. Anche la soglia di sovrapposizione deve essere soddisfatta. |
 
-**IBM Aer:** per installazione, `--ibm-shots`, `--ibm-seed` e limiti del
-simulatore locale, vedere [IBM Aer e IBM Runtime](../../README.md#ibm-aer-e-ibm-runtime-su-qpu).
-
-**Stato Pasqal:** `pasqal_local` e `pasqal_cloud_emulator` implementano la compilazione pesata DMM e la verifica di fedeltà alla QUBO canonica prima del campionamento; il cloud usa solo `EMU_FREE`, senza fallback non pesato. La verifica è limitata alle istanze enumerabili e non garantisce campioni ottimi. Il percorso hardware è stato rimosso.
-
-Con `--rounds` maggiore di zero, i backend Pasqal indicati non sono utilizzabili
-tramite questa CLI: il runner passa sempre un seed MIS intero, non supportato
-per il loro campionamento. Impostare `--seed 0` non lo rimuove.
-Inoltre `pasqal_local` non supporta un limite temporale globale positivo; `--max-end-to-end-runtime-seconds 0`
-risolve solo questa limitazione, non quella del seed.
-Con `--rounds 0` il solver MIS non viene usato.
-
 ## 5. Directory degli artifact
 
 La directory radice predefinita è `outputs/facility_location`; `--output-root`
-la sostituisce. Il manifest usa lo schema `1.1`; i run in formato dismesso
-vanno rigenerati.
+la sostituisce. Il manifest usa lo schema `1.1`.
 
 ## 6. Note specifiche
 
-[Esempi locali con riduzione e baseline](README.md#prove-cli-locali).
+[Esempio locale e istruzioni per i cataloghi](README.md#facility-location-esempio-locale-e-cataloghi).
 
 Facility Location possiede formulazione, adapter e post-check. La baseline
 risolve il modello completo senza MWIS. Nel percorso ridotto il workflow
@@ -140,9 +130,12 @@ Con collegamenti completi e domanda frazionabile, una capacità complessiva
 sufficiente permette di soddisfare la domanda. L'ottimalità del residuo non
 certifica quella del modello originale.
 
-Le istanze OR-Library sono dati esterni acquisiti separatamente dall'utente;
-non è previsto il download automatico. Il manifest descrive i byte locali,
-ma non ne certifica provenienza o diritti di redistribuzione.
+Le istanze OR-Library sono dati esterni e i file `.txt` restano locali, fuori
+da Git; la CLI non li scarica automaticamente. Il manifest elenca almeno un
+rappresentante di ciascun gruppo ufficiale (IV–XIII e A–C) e registra le
+impronte dei file. Per A, B e C, il nome del file indica la capacità uniforme
+che sostituisce il segnaposto `capacity` nel file originale. Gli ottimi di
+riferimento sono associati ai byte esatti delle istanze numeriche.
 
 Il recovery espande il dominio nel round corrente, senza aumentare il cap né
 campionare di nuovo il MWIS. Configurare più round non garantisce che vengano

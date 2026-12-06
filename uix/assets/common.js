@@ -18,7 +18,7 @@ var QReduceCommon = (function () {
       { value: "dwave_simulated_annealing", label: "Simulated annealing locale", families: ["portfolio_mv", "portfolio_sr", "facility_location"] }
     ] },
     { label: "IBM", options: [
-      { value: "ibm_local_simulator", label: "Simulatore locale Aer", families: ["portfolio_mv", "facility_location"] },
+      { value: "ibm_local_simulator", label: "Simulatore locale Aer", families: ["portfolio_mv"] },
       { value: "ibm_cloud_qpu", label: "QPU IBM Runtime", families: ["portfolio_mv"] }
     ] },
     { label: "Pasqal", options: [
@@ -832,7 +832,7 @@ var QReduceCommon = (function () {
     var host = document.querySelector("aside.summary");
     if (!form || !host || $("favoritesPanel")) return;
     // The D-Wave-only configurator starts with a separate local archive.
-    var key = family === "portfolio_sr" ? "qreduce.uix.favorites.v2.portfolio_sr"
+    var key = ["portfolio_sr", "facility_location"].includes(family) ? "qreduce.uix.favorites.v2." + family
       : "qreduce.uix.favorites.v1." + family;
     var storage = null;
     var blocked = false;
