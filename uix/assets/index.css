@@ -34,12 +34,21 @@
   scroll-margin-block-start: 10rem;
 }
 
+.home-project-link,
 .home-controls,
 .home-intro,
 .home-slide,
 .workflow-figure {
   max-width: 1280px;
   margin: 0 auto;
+}
+
+.home-project-link {
+  font-size: 0.875rem;
+}
+
+.home-project-link a {
+  color: var(--blue);
 }
 
 .home-controls:not([hidden]) {

@@ -1,12 +1,14 @@
 """Artifact-backed portfolio notebook regression tests without solver execution."""
 
 import json
+from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from qreduce.mwis import ReductionGraph
+from qreduce.notebooks import portfolio_mv_classic as classic
 from qreduce.notebooks.portfolio_mv import (
     PortfolioRunView,
     allocation_rows,
@@ -213,11 +215,12 @@ def test_all_plots_without_display_or_backend():
         plt.close("all")
 
 
-def test_notebook_code_is_presentation_only():
+@pytest.mark.parametrize("filename", ["ptf_12_classic.ipynb", "ptf_12_reduce_pasqual_pulser.ipynb"])
+def test_notebook_code_is_presentation_only(filename):
     import ast
 
     root = Path(__file__).resolve().parents[1]
-    notebook = root / "notebooks/experiments/portfolio_mv/ptf_12_reduce_pasqual_pulser.ipynb"
+    notebook = root / "notebooks/experiments/portfolio_mv" / filename
     data = json.loads(notebook.read_text())
     for cell in data["cells"]:
         if cell["cell_type"] == "code":
@@ -225,6 +228,78 @@ def test_notebook_code_is_presentation_only():
             assert not any(isinstance(node, (ast.FunctionDef, ast.ClassDef)) for node in ast.walk(tree))
             # Saved tables and plots are presentation, not business logic.
             assert not any(output["output_type"] == "error" for output in cell["outputs"])
+
+
+def test_classic_disclosure_rejects_reduced_baseline(monkeypatch, tmp_path):
+    view = make_view()
+    view.analysis.is_classical_only = False
+    monkeypatch.setattr(classic, "load_run_view", lambda *_: view)
+    with pytest.raises(ValueError, match="classical-only"):
+        classic.load_classic_view(tmp_path, "reduced")
+    view.analysis.is_classical_only = True
+    assert classic.load_classic_view(tmp_path, "classic") is view
+
+
+def test_classic_input_rows_follow_saved_asset_order():
+    view = make_view()
+    view.analysis.asset_ids = ("b", "a")
+    view.analysis.artifacts.problem.update(
+        covariance=[[0.04, 0.01], [0.01, 0.09]],
+        expected_returns={"a": 0.05, "b": 0.07},
+        lower_bounds={"a": 0.1, "b": 0.2},
+        upper_bounds={"a": 0.8, "b": 0.9},
+        retention_scores={"a": 0.4, "b": 1.0},
+    )
+    rows = classic.input_asset_rows(view)
+    assert [row["asset"] for row in rows] == ["b", "a"]
+    assert rows[0] == {
+        "asset": "b",
+        "rendimento atteso": 0.07,
+        "varianza": 0.04,
+        "volatilità": 0.2,
+        "peso min. se selezionato": 0.2,
+        "peso max. se selezionato": 0.9,
+        "score di retention": 1.0,
+    }
+
+
+@pytest.fixture
+def synthetic_classic_view():
+    pytest.importorskip("numpy")
+    from qreduce.experiments.portfolio_mv.generator import (
+        default_generation_policy,
+        generate_portfolio_data,
+    )
+
+    policy = default_generation_policy(12, random_seed=17)
+    generated = generate_portfolio_data(policy)
+    view = make_view()
+    view.analysis.asset_ids = generated.asset_ids
+    view.analysis.artifacts.experiment_metadata = {"generation_policy": asdict(policy)}
+    view.analysis.artifacts.problem = {
+        "expected_returns": generated.expected_returns,
+        "covariance": generated.covariance,
+    }
+    return view
+
+
+def test_classic_reconstructs_observations_from_saved_policy(synthetic_classic_view):
+    returns = classic.reconstruct_synthetic_returns(synthetic_classic_view)
+    assert returns.shape == (120, 12)
+    assert returns[:, 0].mean() == pytest.approx(
+        synthetic_classic_view.analysis.artifacts.problem["expected_returns"]["asset-000"]
+    )
+
+
+@pytest.mark.parametrize("field, message", [("expected_returns", "medie"), ("covariance", "covarianza")])
+def test_classic_rejects_mismatching_reconstruction(synthetic_classic_view, field, message):
+    problem = synthetic_classic_view.analysis.artifacts.problem
+    if field == "expected_returns":
+        problem[field]["asset-000"] += 0.01
+    else:
+        problem[field] = [[0.0] * 12 for _ in range(12)]
+    with pytest.raises(ValueError, match=message):
+        classic.reconstruct_synthetic_returns(synthetic_classic_view)
 
 
 def test_loader_rejects_traversal(tmp_path):

@@ -1,37 +1,110 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="660" viewBox="0 0 960 660" role="img" aria-labelledby="title desc">
-  <title id="title">Confine tra il core di riduzione e l’applicazione</title>
-  <desc id="desc">L’applicazione configura un round MWIS. QReduce restituisce una proposta con il manifest dei fissaggi. L’applicazione costruisce il residuo, lo risolve, verifica e decide se adottare la soluzione.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1160" viewBox="0 0 1600 1160" role="img" aria-labelledby="title desc">
+  <title id="title">Schema operativo della riduzione del dominio</title>
+  <desc id="desc">L’applicazione fornisce problema, adapter e configurazione. Il core QReduce esegue un round MWIS e restituisce dominio candidato, manifest dei fissaggi e diagnostica. L’applicazione può orchestrare più round; applica i fissaggi, risolve il residuo, verifica i vincoli originali e i fissaggi e decide se adottare la soluzione. Per il residuo l’applicazione può scegliere anche una QPU se il modello è compatibile. Negli esperimenti il residuo è risolto con CPLEX o SCIP e le QPU sono usate solo per il MWIS.</desc>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0 0L10 5L0 10Z" fill="#92ebe0"/>
-    </marker>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0c1428"/><stop offset="1" stop-color="#152b43"/></linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#42e1ca"/><stop offset="1" stop-color="#42a5f5"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-30%" width="140%" height="160%"><feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#020917" flood-opacity=".32"/></filter>
+    <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="15" markerHeight="15" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1L11 6L1 11" fill="none" stroke="#65d8d1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker>
   </defs>
-  <rect x="0" y="0" width="960" height="660" rx="24" fill="#0e1929"/>
-  <g stroke="#344c64" stroke-width="2" fill="#17283d">
-    <rect x="55" y="30" width="850" height="108" rx="18"/>
-    <rect x="55" y="451" width="850" height="178" rx="18"/>
-  </g>
-  <rect x="55" y="175" width="850" height="240" rx="18" fill="#153541" stroke="#65d8d1" stroke-width="2"/>
-  <g stroke="#92ebe0" stroke-width="3" marker-end="url(#arrow)">
-    <path d="M480 141V169"/>
-    <path d="M480 418V445"/>
-  </g>
-  <g font-family="system-ui, sans-serif">
-    <text x="88" y="76" fill="#f5f8ff" font-size="27" font-weight="700">Applicazione · Input</text>
-    <text x="88" y="111" fill="#c4d5e5" font-size="22">Problema originale, adapter di riduzione, configurazione MWIS</text>
-    <text x="88" y="220" fill="#f5f8ff" font-size="27" font-weight="700">QReduce · Un round di riduzione</text>
-    <g fill="#c4d5e5" font-size="22">
-      <text x="88" y="254">Grafo → MWIS → campioni → validazione e repair</text>
-      <text x="88" y="287">Backend MWIS: solver classico, simulatore o QPU</text>
+  <rect width="1600" height="1160" fill="url(#bg)"/>
+  <circle cx="1450" cy="80" r="330" fill="#43c9cf" opacity=".04"/><circle cx="80" cy="1060" r="260" fill="#5b9df5" opacity=".05"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
+    <text x="100" y="88" fill="#65d8d1" font-size="19" font-weight="700" letter-spacing="4">QREDUCE / WORKFLOW</text>
+    <text x="100" y="150" fill="#f5f8ff" font-size="50" font-weight="700">Schema operativo</text>
+    <path d="M100 198H1500" stroke="#ffffff" stroke-opacity=".12"/>
+
+    <g id="responsabilita" font-size="18" font-weight="700" letter-spacing="1.5" text-anchor="middle">
+      <g fill="#a9bbce">
+        <rect x="100" y="250" width="6" height="239" rx="3"/>
+        <text transform="translate(132 369.5) rotate(-90)">APPLICAZIONE</text>
+        <rect x="100" y="757" width="6" height="355" rx="3"/>
+        <text transform="translate(132 934.5) rotate(-90)">APPLICAZIONE</text>
+      </g>
+      <g fill="#92ebe0">
+        <rect x="100" y="523" width="6" height="188" rx="3"/>
+        <text transform="translate(132 617) rotate(-90)">CORE QREDUCE</text>
+      </g>
     </g>
-    <path d="M88 310H872" stroke="#65d8d1" stroke-opacity=".55"/>
-    <text x="88" y="348" fill="#92ebe0" font-size="22" font-weight="700">Output del core: proposta di riduzione</text>
-    <text x="88" y="381" fill="#c4d5e5" font-size="22">Dominio candidato, manifest dei fissaggi e diagnostica</text>
-    <text x="88" y="497" fill="#f5f8ff" font-size="27" font-weight="700">Applicazione · Solve e verifica</text>
-    <g fill="#c4d5e5" font-size="22">
-      <text x="88" y="533">Applica i fissaggi e costruisce il residuo → sceglie il solver</text>
-      <text x="88" y="567">Risolve → verifica vincoli originali e fissaggi → decide se adottare</text>
-      <text x="88" y="601">Negli esperimenti: CPLEX o SCIP per il residuo</text>
+
+    <g fill="none" stroke="#65d8d1" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)">
+      <path d="M590 489V538"/><path d="M590 711V757"/><path d="M590 868V932"/><path d="M1010 607H885"/>
+    </g>
+    <path d="M288 654C247 654 247 573 288 573" fill="none" stroke="#a9bbce" stroke-width="2.5" stroke-dasharray="5 5" marker-end="url(#arrow)"/>
+    <path d="M835 809H1010" fill="none" stroke="#e9bb75" stroke-width="2.5" stroke-dasharray="6 7"/>
+    <circle cx="835" cy="809" r="4" fill="#e9bb75"/>
+    <text x="154" y="595" fill="#a9bbce" font-size="16" font-weight="600">ROUND</text>
+    <text x="154" y="615" fill="#a9bbce" font-size="16" font-weight="600">GESTITI</text>
+    <text x="154" y="635" fill="#a9bbce" font-size="16" font-weight="600">DALL’APP</text>
+
+    <g filter="url(#shadow)">
+      <rect id="originale" x="190" y="250" width="800" height="239" rx="22" fill="#1d3048" stroke="#66809a" stroke-opacity=".55"/>
+      <rect id="riduzione" x="295" y="538" width="590" height="173" rx="22" fill="#213e50" stroke="#61ded0" stroke-width="2"/>
+      <rect id="ridotto" x="345" y="757" width="490" height="111" rx="20" fill="#1d3048" stroke="#66809a" stroke-opacity=".55"/>
+      <rect id="risoluzione" x="238" y="932" width="704" height="180" rx="22" fill="#1d3048" stroke="#66809a" stroke-opacity=".55"/>
+      <rect x="1010" y="523" width="474" height="188" rx="22" fill="#1d3048" stroke="#66809a" stroke-opacity=".55"/>
+      <rect x="1010" y="750" width="474" height="214" rx="22" fill="#272f42" stroke="#cc9f63" stroke-opacity=".66"/>
+    </g>
+
+    <g font-size="18" font-weight="700" text-anchor="middle">
+      <rect x="220" y="274" width="44" height="44" rx="13" fill="#344c64"/><text x="242" y="303" fill="#c4d5e5">01</text>
+      <rect x="325" y="566" width="44" height="44" rx="13" fill="url(#accent)"/><text x="347" y="595" fill="#102a39">02</text>
+      <rect x="398" y="790" width="44" height="44" rx="13" fill="#344c64"/><text x="420" y="819" fill="#c4d5e5">03</text>
+      <rect x="268" y="955" width="44" height="44" rx="13" fill="#344c64"/><text x="290" y="984" fill="#c4d5e5">04</text>
+    </g>
+    <g fill="#f5f8ff" font-size="29" font-weight="700">
+      <text x="284" y="306">Problema originale</text>
+      <text x="390" y="597">Riduzione del dominio</text>
+      <text x="462" y="808">Problema ridotto</text>
+      <text x="332" y="986">Risoluzione del residuo</text>
+    </g>
+    <text x="220" y="347" fill="#a9bbce" font-size="19">L’applicazione fornisce il problema, l’adapter di dominio e la configurazione MWIS.</text>
+    <g fill="#14263a" stroke="#4b637d" stroke-opacity=".65">
+      <rect x="220" y="366" width="174" height="94" rx="14"/>
+      <rect x="406" y="366" width="180" height="94" rx="14"/>
+      <rect x="598" y="366" width="192" height="94" rx="14"/>
+    </g>
+    <rect x="802" y="366" width="158" height="94" rx="14" fill="#162c40" stroke="#65d8d1" stroke-opacity=".75" stroke-dasharray="5 5"/>
+    <g fill="#f5f8ff" font-size="20" font-weight="700">
+      <text x="234" y="396">Portafoglio MV</text><text x="420" y="396">Portafoglio SR</text><text x="612" y="396">Facility Location</text>
+      <text x="816" y="396" fill="#92ebe0">Altre famiglie</text>
+    </g>
+    <g fill="#a9bbce" font-size="17">
+      <text x="234" y="422">Correlazione<tspan x="234" dy="22">assoluta tra asset</tspan></text>
+      <text x="420" y="422">Correlazione<tspan x="420" dy="22">con segno tra asset</tspan></text>
+      <text x="612" y="422">Domanda sovrapposta<tspan x="612" dy="22">e capacità simili</tspan></text>
+      <text x="816" y="422">Estendibile con<tspan x="816" dy="22">adapter dedicato</tspan></text>
+    </g>
+
+    <text x="390" y="630" fill="#b2d1d4" font-size="19">Un round: costruzione del grafo, MWIS e validazione.</text>
+    <text x="390" y="659" fill="#92ebe0" font-size="19" font-weight="700">Output del core: proposta di riduzione</text>
+    <text x="390" y="685" fill="#b2d1d4" font-size="18">Dominio candidato, manifest dei fissaggi e diagnostica.</text>
+    <text x="462" y="839" fill="#a9bbce" font-size="18">Applica i fissaggi e costruisce il residuo.</text>
+
+    <rect x="900" y="560" width="95" height="30" rx="15" fill="#284957"/><text x="947.5" y="581" text-anchor="middle" fill="#92ebe0" font-size="16" font-weight="700">MWIS</text>
+    <rect x="900" y="624" width="95" height="30" rx="15" fill="#284957"/><text x="947.5" y="645" text-anchor="middle" fill="#92ebe0" font-size="16" font-weight="700">QUBO</text>
+    <g id="backend-mwis">
+      <text x="1040" y="565" fill="#92ebe0" font-size="17" font-weight="700" letter-spacing="1.5">BACKEND PER IL MWIS</text>
+      <path d="M1040 584H1454" stroke="#ffffff" stroke-opacity=".12"/>
+      <text x="1040" y="619" fill="#f5f8ff" font-size="21" font-weight="600">QPU o simulatore locale/remoto</text>
+      <text x="1040" y="655" fill="#a9bbce" font-size="18">Es. IBM · D-Wave · Pasqal · AWS Braket</text>
+    </g>
+
+    <text x="1040" y="791" fill="#f3cd95" font-size="17" font-weight="700" letter-spacing="2">BUDGET DEL RESIDUO</text>
+    <text x="1040" y="828" fill="#f5f8ff" font-size="22" font-weight="700">Target dimensionale disponibile</text>
+    <text x="1040" y="855" fill="#c2ccd9" font-size="18">Soglia di arresto sulle variabili binarie libere</text>
+    <path d="M1040 878H1454" stroke="#ffffff" stroke-opacity=".12"/>
+    <text x="1040" y="912" fill="#f3cd95" font-size="21" font-weight="700">Budget multidimensionale previsto</text>
+    <text x="1040" y="941" fill="#c2ccd9" font-size="18">Dimensioni, memoria, hardware, tempo e costo</text>
+
+    <path d="M268 1010H912M542 1027V1092" stroke="#ffffff" stroke-opacity=".12"/>
+    <g fill="#c4d5e5" font-size="17" font-weight="700" letter-spacing="1.3">
+      <text x="268" y="1039">SCELTA DEL SOLVER</text><text x="567" y="1039">VERIFICA E ADOZIONE</text>
+    </g>
+    <g font-size="18">
+      <text x="268" y="1066" fill="#f5f8ff">Negli esperimenti: CPLEX o SCIP</text>
+      <text x="268" y="1092" fill="#f5f8ff">QPU: se il modello è compatibile</text>
+      <text x="567" y="1066" fill="#f5f8ff">Verifica vincoli originali e fissaggi,<tspan x="567" dy="26">poi decide se adottare la soluzione.</tspan></text>
     </g>
   </g>
 </svg>

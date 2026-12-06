@@ -20,24 +20,55 @@ test('home displays a local SVG without a link and has configurator navigation',
   const diagram = home.querySelector('img');
   assert.ok(diagram.alt);
   assert.match(readFileSync(new URL(diagram.src), 'utf8'), /^<svg\b/);
-  assert.equal(home.querySelector('a'), null);
+  assert.equal(diagram.closest('a'), null);
+});
+
+test('the project README is linked only from home, below the slides', () => {
+  const index = readPage(indexUrl);
+  const links = index.querySelectorAll('a[href="../README.md"]');
+  assert.equal(links.length, 1);
+  const [link] = links;
+  assert.equal(link.closest('#home, #configuratore')?.id, 'home');
+  assert.equal(link.closest('[data-home-slide]'), null);
+  const following = index.defaultView.Node.DOCUMENT_POSITION_FOLLOWING;
+  for (const slide of index.querySelectorAll('#home [data-home-slide]')) {
+    assert.ok(slide.compareDocumentPosition(link) & following);
+  }
 });
 
 test('workflow separates the MWIS proposal from the application solve', () => {
   const index = readPage(indexUrl);
   const diagram = index.querySelector('.workflow-figure img');
   const { window } = new JSDOM(readFileSync(new URL(diagram.src), 'utf8'), { contentType: 'image/svg+xml' });
-  const labels = [...window.document.querySelectorAll('text')].map(element => element.textContent);
+  const svg = window.document.documentElement;
+  const labels = [...svg.querySelectorAll('text')].map(element => element.textContent);
 
+  assert.equal(diagram.getAttribute('width'), svg.getAttribute('width'));
+  assert.equal(diagram.getAttribute('height'), svg.getAttribute('height'));
+  assert.match(diagram.alt, /core QReduce \(fase 2\) dall’applicazione \(fasi 1, 3 e 4\)/);
   assert.match(diagram.alt, /manifest dei fissaggi/);
   assert.match(diagram.alt, /L’applicazione applica i fissaggi, risolve il residuo/);
-  assert.deepEqual(labels.filter(label => label.includes('QPU')), [
-    'Backend MWIS: solver classico, simulatore o QPU',
+  assert.match(diagram.alt, /Per il residuo l’applicazione può scegliere anche una QPU/);
+  assert.match(diagram.alt, /Negli esperimenti il solver del residuo è classico/);
+  assert.ok(!labels.some(label => label.startsWith('Famiglie diverse, regole')));
+  assert.deepEqual([...svg.querySelectorAll('#responsabilita text')]
+    .map(element => element.textContent), ['APPLICAZIONE', 'APPLICAZIONE', 'CORE QREDUCE']);
+  assert.deepEqual(labels.filter(label => [
+    'Problema originale', 'Riduzione del dominio', 'Problema ridotto', 'Risoluzione del residuo',
+  ].includes(label)), [
+    'Problema originale', 'Riduzione del dominio', 'Problema ridotto', 'Risoluzione del residuo',
   ]);
-  const proposal = labels.indexOf('Output del core: proposta di riduzione');
-  const solve = labels.indexOf('Applicazione · Solve e verifica');
-  assert.ok(proposal >= 0 && proposal < solve);
-  assert.ok(labels.includes('Negli esperimenti: CPLEX o SCIP per il residuo'));
+  assert.deepEqual([...svg.querySelectorAll('#backend-mwis text')]
+    .map(element => element.textContent), [
+    'BACKEND PER IL MWIS',
+    'QPU o simulatore locale/remoto',
+    'Es. IBM · D-Wave · Pasqal · AWS Braket',
+  ]);
+  assert.ok(labels.includes('QPU: se il modello è compatibile'));
+  assert.ok(labels.includes('Output del core: proposta di riduzione'));
+  assert.ok(labels.includes('Applica i fissaggi e costruisce il residuo.'));
+  assert.ok(labels.includes('Negli esperimenti: CPLEX o SCIP'));
+  assert.ok(labels.includes('VERIFICA E ADOZIONE'));
 });
 
 test('all experiment configurators link back to the catalog section', () => {

@@ -1,15 +1,37 @@
 # QReduce
 
 QReduce propone come ridurre il dominio combinatorio di grandi problemi di
-ottimizzazione mista. Risolvere il problema residuo è compito dell'applicazione.
+ottimizzazione mista.
 
-Usa **Maximum Weight Independent Set (MWIS)** per proporre quali decisioni
-binarie lasciare disponibili al solver del residuo. Lasciare disponibile una
-decisione non significa attivarla: il solver ne sceglie il valore nel rispetto
-dei vincoli e in funzione dell'obiettivo del modello originale.
+**QReduce usa la QUBO per scegliere dove cercare, non per ridefinire cosa
+rende buona una soluzione.** Il problema ausiliario di **Maximum Weight
+Independent Set (MWIS)** propone quali decisioni binarie lasciare disponibili.
+Le penalità della sua QUBO restano nel MWIS: non vengono sommate all'obiettivo
+di dominio e non sostituiscono i vincoli del modello originale.
 
-La QUBO del MWIS è un problema ausiliario di riduzione: i suoi termini quadratici
-non vengono sommati all'obiettivo di dominio.
+L'applicazione può applicare i fissaggi proposti e risolvere il residuo con lo
+stesso obiettivo e nel rispetto dei vincoli originali. Cambia lo spazio di
+ricerca, non il criterio con cui si valuta una soluzione. Un fissaggio
+euristico può però escludere tutte le soluzioni ottime del problema originale:
+un ottimo sul residuo non certifica l'ottimo globale.
+
+## Punti di forza
+
+- **Le euristiche non diventano obiettivi o vincoli.** Per esempio, la
+  correlazione tra titoli può guidare la scelta degli asset candidati senza
+  introdurre una nuova penalità nella funzione obiettivo del portafoglio.
+- **Il MWIS propone, il solver decide.** Lasciare disponibile un asset non
+  obbliga a includerlo: il solver può ancora decidere se selezionarlo e quanto
+  investirvi, nel rispetto del modello originale.
+- **La riduzione è tracciabile e confrontabile.** Il manifest elenca i
+  fissaggi proposti e l'applicazione decide se adottarli. Negli esperimenti,
+  il post-check verifica la soluzione rispetto ai fissaggi e ai vincoli
+  originali; una baseline senza riduzione permette di confrontare la qualità
+  della soluzione e le dimensioni del problema. Un residuo più piccolo non
+  implica da solo un risparmio di tempo.
+- **Il backend MWIS è sostituibile.** Si può usare un backend classico, un
+  simulatore o una QPU, secondo le capacità disponibili, senza cambiare il
+  modello di dominio né il solver del residuo.
 
 ## Core di riduzione
 
@@ -61,7 +83,6 @@ se una quantità intera non negativa può essere positiva solo quando la binaria
 «produrre» vale 1, fissare quella binaria a zero impone di non produrre.
 Lasciarla disponibile consente al solver di decidere se produrre e quanto.
 
-e le dimensioni. Un ottimo sul residuo non certifica l'ottimo globale del
 L'entry point `qreduce.reduction.run_reduction` esegue un round con un
 `ReductionAdapter` e una `ReductionConfig`. Non richiede un solver del
 residuo. L'esempio assume che le funzioni applicative e la configurazione
@@ -298,6 +319,11 @@ esperimenti utilizzando la logica dei moduli Python del progetto.
 ```bash
 poetry install --with notebooks
 ```
+
+Il [notebook Portfolio MV PTF12 classico](./notebooks/experiments/portfolio_mv/ptf_12_classic.ipynb)
+legge il run locale `outputs/portfolio_mv/ptf_12_classic`: descrive gli input
+sintetici, visualizza le serie e le distribuzioni dei rendimenti ricostruiti
+dalla politica salvata e mostra la soluzione classica senza rieseguire solver.
 
 Per il [notebook MV da 250 asset](./notebooks/experiments/portfolio_mv/ptf_250_stability.ipynb), la guida allo
 [sweep di stabilità](./docs/experiments/portfolio-stability.md#notebook-mv-da-250-asset)

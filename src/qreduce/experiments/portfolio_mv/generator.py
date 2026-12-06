@@ -150,55 +150,7 @@ def generate_portfolio_data(
             f"min_selected_assets ({min_selected_assets}) cannot exceed max_selected_assets ({max_selected_assets})."
         )
 
-    n_obs = policy.observation_count
-    n_clusters = policy.cluster_count
-
-    # Initialize deterministic RNG
-    rng = Generator(PCG64(policy.random_seed))
-
-    # Generate common factors
-    market_factor = rng.normal(0, policy.market_factor_volatility, n_obs)
-    cluster_factors = rng.normal(0, policy.cluster_factor_volatility, (n_clusters, n_obs))
-
-    # Compute asset parameters
-    alphas = np.zeros(n_assets)
-    beta_markets = np.zeros(n_assets)
-    beta_clusters = np.zeros(n_assets)
-    cluster_assignments = np.zeros(n_assets, dtype=int)
-
-    for i in range(n_assets):
-        # Alpha varies linearly across assets
-        if n_assets > 1:
-            alphas[i] = policy.alpha_base + policy.alpha_spread * (i / (n_assets - 1))
-        else:
-            alphas[i] = policy.alpha_base + policy.alpha_spread * 0.5
-
-        # Beta market varies linearly across assets
-        if n_assets > 1:
-            beta_markets[i] = policy.beta_market_base + policy.beta_market_spread * (i / (n_assets - 1))
-        else:
-            beta_markets[i] = policy.beta_market_base + policy.beta_market_spread * 0.5
-
-        # Cluster assignment and beta cluster
-        cluster_assignments[i] = i % n_clusters
-        if n_clusters > 1:
-            cluster_pos = cluster_assignments[i] / (n_clusters - 1)
-        else:
-            cluster_pos = 0.5
-        beta_clusters[i] = policy.beta_cluster_base + policy.beta_cluster_spread * cluster_pos
-
-    # Generate idiosyncratic returns
-    idiosyncratic = rng.normal(0, policy.idiosyncratic_volatility, (n_obs, n_assets))
-
-    # Build returns matrix: R[t, i]
-    returns = np.zeros((n_obs, n_assets))
-    for i in range(n_assets):
-        returns[:, i] = (
-            alphas[i]
-            + beta_markets[i] * market_factor
-            + beta_clusters[i] * cluster_factors[cluster_assignments[i]]
-            + idiosyncratic[:, i]
-        )
+    returns = generate_synthetic_returns(policy)
 
     # Derive expected returns (mean over time)
     expected_returns_array = np.mean(returns, axis=0)
@@ -250,6 +202,62 @@ def generate_portfolio_data(
         generation_policy_version=policy.policy_version,
         _generated_covariance=covariance,
     )
+
+
+def generate_synthetic_returns(policy: "SyntheticPortfolioGenerationPolicy") -> np.ndarray:
+    """Generate the observation-by-asset matrix used by Portfolio MV in asset index order."""
+    n_assets = policy.asset_count
+    n_obs = policy.observation_count
+    n_clusters = policy.cluster_count
+
+    # Initialize deterministic RNG
+    rng = Generator(PCG64(policy.random_seed))
+
+    # Generate common factors
+    market_factor = rng.normal(0, policy.market_factor_volatility, n_obs)
+    cluster_factors = rng.normal(0, policy.cluster_factor_volatility, (n_clusters, n_obs))
+
+    # Compute asset parameters
+    alphas = np.zeros(n_assets)
+    beta_markets = np.zeros(n_assets)
+    beta_clusters = np.zeros(n_assets)
+    cluster_assignments = np.zeros(n_assets, dtype=int)
+
+    for i in range(n_assets):
+        # Alpha varies linearly across assets
+        if n_assets > 1:
+            alphas[i] = policy.alpha_base + policy.alpha_spread * (i / (n_assets - 1))
+        else:
+            alphas[i] = policy.alpha_base + policy.alpha_spread * 0.5
+
+        # Beta market varies linearly across assets
+        if n_assets > 1:
+            beta_markets[i] = policy.beta_market_base + policy.beta_market_spread * (i / (n_assets - 1))
+        else:
+            beta_markets[i] = policy.beta_market_base + policy.beta_market_spread * 0.5
+
+        # Cluster assignment and beta cluster
+        cluster_assignments[i] = i % n_clusters
+        if n_clusters > 1:
+            cluster_pos = cluster_assignments[i] / (n_clusters - 1)
+        else:
+            cluster_pos = 0.5
+        beta_clusters[i] = policy.beta_cluster_base + policy.beta_cluster_spread * cluster_pos
+
+    # Generate idiosyncratic returns
+    idiosyncratic = rng.normal(0, policy.idiosyncratic_volatility, (n_obs, n_assets))
+
+    # Build returns matrix: R[t, i]
+    returns = np.zeros((n_obs, n_assets))
+    for i in range(n_assets):
+        returns[:, i] = (
+            alphas[i]
+            + beta_markets[i] * market_factor
+            + beta_clusters[i] * cluster_factors[cluster_assignments[i]]
+            + idiosyncratic[:, i]
+        )
+
+    return returns
 
 
 def _validate_covariance(cov: np.ndarray, n_assets: int) -> None:

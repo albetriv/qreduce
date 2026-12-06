@@ -860,7 +860,6 @@ class TestUIXHtmlContent:
         ]
         assert parser.resources == [
             ["../docs/experiments/README.md", "Guida esperimenti"],
-            ["../README.md", "README progetto"],
         ]
         assert parser.links[:2] == [
             ["#home", "Home"],

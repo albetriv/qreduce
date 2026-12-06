@@ -129,12 +129,13 @@
       </section>
       <section class="home-slide" data-home-slide aria-labelledby="workflow-title">
         <p class="eyebrow">Dalla riduzione alla soluzione</p>
-        <h2 id="workflow-title">Dove termina la riduzione di QReduce</h2>
+        <h2 id="workflow-title">Workflow di QReduce</h2>
         <figure class="workflow-figure">
-          <img src="assets/workflow.svg" width="960" height="660"
-               alt="L’applicazione fornisce problema, adapter e configurazione. Il core esegue un round MWIS e restituisce dominio candidato, manifest dei fissaggi e diagnostica. L’applicazione applica i fissaggi, risolve il residuo, verifica e decide se adottare la soluzione. Negli esperimenti il solver residuo è classico; le QPU sono usate solo per il MWIS.">
+          <img src="assets/workflow.svg" width="1600" height="1160"
+               alt="Quattro fasi: problema originale, riduzione del dominio, problema ridotto e risoluzione del residuo. La colonna laterale distingue il core QReduce (fase 2) dall’applicazione (fasi 1, 3 e 4). Il core restituisce dominio candidato, manifest dei fissaggi e diagnostica. L’applicazione applica i fissaggi, risolve il residuo, verifica e decide se adottare la soluzione. Per il residuo l’applicazione può scegliere anche una QPU se il modello è compatibile. Negli esperimenti il solver del residuo è classico; le QPU sono usate solo per il MWIS.">
         </figure>
       </section>
+      <p class="home-project-link"><a href="../README.md">README progetto</a></p>
     </section>
 
     <section id="configuratore" aria-labelledby="configuratore-title" tabindex="-1">
@@ -240,7 +241,6 @@
       <h2 style="color: var(--muted); font-size: 0.85rem; margin-bottom: 12px;">Risorse comuni</h2>
       <ul style="list-style: none; padding: 0; margin: 0; display: flex; gap: 24px; flex-wrap: wrap;">
         <li><a href="../docs/experiments/README.md" style="color: var(--blue); text-decoration: none; font-size: 0.85rem;">Guida esperimenti</a></li>
-        <li><a href="../README.md" style="color: var(--blue); text-decoration: none; font-size: 0.85rem;">README progetto</a></li>
       </ul>
     </section>
     </section>
