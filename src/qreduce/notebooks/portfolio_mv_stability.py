@@ -101,7 +101,8 @@ def display_axis(name: str, rows: list[dict], *, axes_config=AXES) -> None:
     from IPython.display import display
 
     frame = pd.DataFrame(rows).set_index("value")
-    fields = ["run_id", "run_status", "solver_status", "gap", "postcheck", "objective", "diagnostic"]
+    fields = ["run_id", "run_status", "solver_status", "gap", "postcheck", "original_optimality",
+              "objective", "diagnostic"]
     distinct_refs = frame.drop_duplicates("baseline_run_id")
     reference = distinct_refs[[f"baseline_{field}" for field in fields]].rename(
         columns={f"baseline_{field}": field for field in fields}

@@ -50,10 +50,9 @@ def _arrange(monkeypatch, tmp_path, name, *, wrong_factor=False, wrong_problem=F
     return load
 
 
-@pytest.mark.parametrize("name", ["mv500", "sr250"])
-def test_sweep_keeps_infeasible_timed_out_and_missing_points(tmp_path, monkeypatch, name):
-    _arrange(monkeypatch, tmp_path, name)
-    baseline, rows = load_correlation_sweep(tmp_path, name)
+def test_sweep_keeps_infeasible_timed_out_and_missing_points(tmp_path, monkeypatch):
+    _arrange(monkeypatch, tmp_path, "sr250")
+    baseline, rows = load_correlation_sweep(tmp_path, "sr250")
 
     assert baseline["solver_certified"]
     assert [row["run_status"] for row in rows] == ["success", "timeout", "success", "missing", "missing"]
@@ -73,16 +72,16 @@ def test_sweep_rejects_changes_beyond_threshold(tmp_path, monkeypatch):
 
 
 def test_sweep_rejects_a_different_original_problem(tmp_path, monkeypatch):
-    _arrange(monkeypatch, tmp_path, "mv500", wrong_problem=True)
+    _arrange(monkeypatch, tmp_path, "sr250", wrong_problem=True)
 
     with pytest.raises(ValueError, match="original problem"):
-        load_correlation_sweep(tmp_path, "mv500")
+        load_correlation_sweep(tmp_path, "sr250")
 
 
 def test_baseline_with_gap_is_an_empirical_reference(tmp_path, monkeypatch):
-    _arrange(monkeypatch, tmp_path, "mv500", certified=False)
+    _arrange(monkeypatch, tmp_path, "sr250", certified=False)
 
-    baseline, rows = load_correlation_sweep(tmp_path, "mv500")
+    baseline, rows = load_correlation_sweep(tmp_path, "sr250")
 
     assert not baseline["solver_certified"]
     assert baseline["gap"] == 0.02
@@ -91,7 +90,7 @@ def test_baseline_with_gap_is_an_empirical_reference(tmp_path, monkeypatch):
 
 def test_command_modifies_only_sweep_factor_and_artifact_location(tmp_path):
     (tmp_path / "command_line.txt").write_text(
-        "'/old path/bin/python' -m qreduce.experiments.portfolio_sr --run-id ptf_250_reduce "
+        "'/old path/bin/python' -m qreduce.experiments.portfolio_sr --run-id input_run "
         "--output-root '' --sector-min 'Health Care=0.02' --correlation-threshold 0.53"
     )
     output = Path("outputs/other root")
@@ -103,8 +102,8 @@ def test_command_modifies_only_sweep_factor_and_artifact_location(tmp_path):
                            "--correlation-threshold", "0.54"]
 
 
-@pytest.mark.parametrize("name", ["mv500", "sr250"])
-def test_replay_checks_current_config_against_anchor_before_launch(tmp_path, monkeypatch, capsys, name):
+def test_replay_checks_current_config_against_anchor_before_launch(tmp_path, monkeypatch, capsys):
+    name = "sr250"
     load = _arrange(monkeypatch, tmp_path, name)
     case = SWEEPS[name]
     root = tmp_path / case.family

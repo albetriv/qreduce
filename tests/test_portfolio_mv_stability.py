@@ -12,7 +12,7 @@ from qreduce.notebooks.portfolio_mv_stability import plot_axis, plot_stability
 def _publish(root, run_id, threshold, *, objective=-1.0, residual=4, status="success",
              feasible=True, risk=2.5, cap=125, continuous=True, seed=42, data=1, retained=None,
              config=None):
-    baseline = run_id.endswith("_classic")
+    baseline = run_id == stability.BASELINE_ID or run_id.startswith("ptf_250_stability_classic_seed_")
     counts = {"binary_free": 10, "integer_free": 0, "continuous_free": 10}
     residual_counts = {"binary_free": residual, "integer_free": 0, "continuous_free": residual}
     if not continuous:
@@ -64,6 +64,9 @@ def test_runner_rejects_incompatible_anchor_without_writing(tmp_path, monkeypatc
     kwargs.pop("model_export_enabled")
     kwargs.pop("model_export_path")
     config = build_synthetic_portfolio_inputs(stability.CENTER_ID, **kwargs).config.to_dict()
+    assert config["mis_solver_id"] == "dwave_simulated_annealing"
+    assert config["mis_execution"]["random_seed"] == 17
+    assert args.mis_embedding_profile == "none"
     _publish(tmp_path, stability.CENTER_ID, 0.88, config=config)
     stability._check_configs_before_write(tmp_path, {
         stability.CENTER_ID: (0.88, None), stability.BASELINE_ID: (None, None),
@@ -159,36 +162,67 @@ def test_runner_reuses_published_runs_and_changes_only_threshold(tmp_path, monke
     assert second[-2:] == ["--correlation-threshold", "0.86"]
 
 
-def test_cap_axis_reuses_endpoint_and_original_baseline(tmp_path):
+def test_study_ids_and_shared_points():
+    assert stability.TUNING_AXES == ("corr", "cap", "return", "variance")
+    assert tuple(stability.AXES) == (*stability.TUNING_AXES, "seed")
+    pairs = {name: [stability._point_ids(name, value) for value in axis.values]
+             for name, axis in stability.AXES.items()}
+    assert all(len(points) == 5 for points in pairs.values())
+    assert stability.AXES["cap"].values == (75, 90, 100, 110, 125)
+    assert all(stability.AXES[name].anchor_id == "ptf_250_reduce" for name in stability.TUNING_AXES)
+    assert {baseline for points in pairs.values() for baseline, _ in points} == {
+        "ptf_250_classic", *(f"ptf_250_stability_classic_seed_{s}" for s in (40, 41, 43, 44)),
+    }
+    assert {run for points in pairs.values() for _, run in points} == {"ptf_250_reduce"} | {
+        f"ptf_250_stability_reduce{suffix}"
+        for suffix in (*(f"_corr_{v}" for v in ("084", "086", "090", "092")),
+                       *(f"_cap_{v}" for v in (75, 90, 100, 110)),
+                       *(f"_{axis}_0p{v}" for axis in ("return", "variance") for v in (1, 2, 4, 5)),
+                       *(f"_seed_{v}" for v in (40, 41, 43, 44)))
+    }
+    for axis in ("return", "variance", "seed"):
+        assert pairs[axis][2] == pairs["corr"][2]
+    assert pairs["cap"][-1] == pairs["corr"][2]
+
+
+def test_runner_rejects_risk_axis_before_solving(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["stability", "--output-root", str(tmp_path), "--axis", "risk"])
+    monkeypatch.setattr(stability.subprocess, "run", lambda *a, **kw: pytest.fail("must not launch a run"))
+    with pytest.raises(SystemExit) as exc:
+        stability.main()
+    assert exc.value.code == 2
+    assert "invalid choice: 'risk'" in capsys.readouterr().err
+    assert not list(tmp_path.iterdir())
+
+
+def test_cap_axis_uses_common_center_and_rejects_old_threshold(tmp_path):
     _publish(tmp_path, stability.BASELINE_ID, 0.9, residual=10)
-    _publish(tmp_path, stability.CENTER_ID, 0.88)
-    anchor = stability.SWEEP_POINTS[3][1]
-    _publish(tmp_path, anchor, 0.90, retained=["a", "b"])
+    _publish(tmp_path, stability.CENTER_ID, 0.88, retained=["a", "b"])
     _, point = stability._point_ids("cap", 75)
-    _publish(tmp_path, point, 0.90, cap=75, retained=["a"])
+    _publish(tmp_path, point, 0.88, cap=75, retained=["a"])
     rows = stability.load_stability_axes(tmp_path, ["cap"])["cap"]
     assert rows[0]["baseline_run_id"] == stability.BASELINE_ID
-    assert rows[2]["run_id"] == anchor
+    assert rows[-1]["run_id"] == stability.CENTER_ID
     assert rows[0]["domain_overlap_pct"] == 50
     assert rows[0]["meets_criteria"]
-    _publish(tmp_path, point, 0.88, cap=75)
+    _publish(tmp_path, point, 0.90, cap=75)
     with pytest.raises(ValueError, match="differs from anchor"):
         stability.load_stability_axes(tmp_path, ["cap"])
 
 
-def test_risk_axis_uses_matched_reference_and_preserves_failed_baseline(tmp_path):
+def test_seed_axis_uses_matched_reference_and_preserves_failed_baseline(tmp_path):
     _publish(tmp_path, stability.BASELINE_ID, 0.9, residual=10)
     _publish(tmp_path, stability.CENTER_ID, 0.88)
-    baseline, reduced = stability._point_ids("risk", 1.5)
-    _publish(tmp_path, reduced, 0.88, risk=1.5, objective=-1.99)
-    row = stability.load_stability_axes(tmp_path, ["risk"])["risk"][0]
+    baseline, reduced = stability._point_ids("seed", 40)
+    _publish(tmp_path, reduced, 0.88, seed=40, objective=-1.99)
+    row = stability.load_stability_axes(tmp_path, ["seed"])["seed"][0]
     assert row["baseline_run_status"] == "missing"
     assert row["reduction_pct"] == 60 and row["objective_delta"] is None
-    _publish(tmp_path, baseline, 0.9, risk=1.5, residual=10, objective=-2, feasible=False)
-    row = stability.load_stability_axes(tmp_path, ["risk"])["risk"][0]
+    _publish(tmp_path, baseline, 0.9, seed=40, residual=10, objective=-2, feasible=False)
+    row = stability.load_stability_axes(tmp_path, ["seed"])["seed"][0]
     assert row["baseline_postcheck"] is False and row["objective_delta"] is None
-    _publish(tmp_path, baseline, 0.9, risk=1.5, residual=10, objective=-2)
-    row = stability.load_stability_axes(tmp_path, ["risk"])["risk"][0]
+    _publish(tmp_path, baseline, 0.9, seed=40, residual=10, objective=-2)
+    row = stability.load_stability_axes(tmp_path, ["seed"])["seed"][0]
     assert row["objective_delta_pct"] == pytest.approx(0.5)
     assert row["meets_criteria"]
 
@@ -212,15 +246,15 @@ def test_plot_axis_uses_separate_panels_for_absolute_and_relative_values(tmp_pat
 
     _publish(tmp_path, stability.BASELINE_ID, 0.9, residual=10)
     _publish(tmp_path, stability.CENTER_ID, 0.88, objective=-0.99)
-    baseline, reduced = stability._point_ids("risk", 1.5)
-    _publish(tmp_path, baseline, 0.9, risk=1.5, residual=10, objective=0)
-    _publish(tmp_path, reduced, 0.88, risk=1.5, objective=5e-9)
-    rows = stability.load_stability_axes(tmp_path, ["risk"])["risk"]
-    figure, (_, _, relative_ax, absolute_ax) = plot_axis("risk", rows)
+    baseline, reduced = stability._point_ids("seed", 40)
+    _publish(tmp_path, baseline, 0.9, seed=40, residual=10, objective=0)
+    _publish(tmp_path, reduced, 0.88, seed=40, objective=5e-9)
+    rows = stability.load_stability_axes(tmp_path, ["seed"])["seed"]
+    figure, (_, _, relative_ax, absolute_ax) = plot_axis("seed", rows)
     try:
         assert relative_ax.get_ylabel().endswith("(%)")
-        assert relative_ax.collections[0].get_offsets().tolist()[0] == pytest.approx([2.5, 1])
-        assert absolute_ax.collections[0].get_offsets().tolist() == [[1.5, 5e-9]]
+        assert relative_ax.collections[0].get_offsets().tolist()[0] == pytest.approx([42, 1])
+        assert absolute_ax.collections[0].get_offsets().tolist() == [[40, 5e-9]]
     finally:
         plt.close(figure)
 

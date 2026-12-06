@@ -38,12 +38,6 @@ def _points(size, values, center, prefix):
 
 
 SWEEPS = {
-    "mv500": CorrelationSweep("portfolio_mv", "synthetic-portfolio", 500, 0.90,
-                              "Soglia di correlazione assoluta", "portfolio_graph_policy", "correlation_absolute_threshold",
-                              _points(500, (0.88, 0.89, 0.90, 0.91, 0.92), 0.90, "005_ptf_500_corr_"), "stability_500"),
-    "mv250": CorrelationSweep("portfolio_mv", "synthetic-portfolio", 250, 0.88,
-                              "Soglia di correlazione assoluta", "portfolio_graph_policy", "correlation_absolute_threshold",
-                              mv.SWEEP_POINTS),
     "sr250": CorrelationSweep("portfolio_sr", "sharpe_portfolio", 250, 0.53,
                               "Soglia di correlazione con segno", "graph_policy", "correlation_threshold",
                               _points(250, (0.51, 0.52, 0.53, 0.54, 0.55), 0.53, "005_ptf_250_sr_corr_"), "stability_250"),

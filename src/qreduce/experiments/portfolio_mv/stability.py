@@ -10,15 +10,14 @@ from pathlib import Path
 
 from qreduce.experiments.artifacts import ExperimentRunArtifacts, load_experiment_run
 
+STUDY_ID = "ptf_250_stability"
 BASELINE_ID = "ptf_250_classic"
 CENTER_ID = "ptf_250_reduce"
+_REDUCED_PREFIX = f"{STUDY_ID}_reduce"
 CENTER_THRESHOLD = 0.88
-SWEEP_POINTS = (
-    (0.84, "004_ptf_250_corr_084"),
-    (0.86, "004_ptf_250_corr_086"),
-    (CENTER_THRESHOLD, CENTER_ID),
-    (0.90, "004_ptf_250_corr_090"),
-    (0.92, "004_ptf_250_corr_092"),
+SWEEP_POINTS = tuple(
+    (value, CENTER_ID if value == CENTER_THRESHOLD else f"{_REDUCED_PREFIX}_corr_{value:.2f}".replace(".", ""))
+    for value in (0.84, 0.86, CENTER_THRESHOLD, 0.90, 0.92)
 )
 ABS_TOL = 1e-8
 MAX_RELATIVE_WORSENING = 0.01
@@ -45,23 +44,22 @@ class SweepAxis:
     @property
     def changes_problem(self) -> bool:
         """Return whether each changed value needs a separate baseline."""
-        return self.section in {"problem", _GENERATION}
+        return self.section == _GENERATION
 
 
 AXES = {
     "corr": SweepAxis("Soglia di correlazione assoluta", "--correlation-threshold", _GRAPH,
                       _THRESHOLD_KEY, CENTER_THRESHOLD, tuple(value for value, _ in SWEEP_POINTS)),
     "cap": SweepAxis("Tetto del dominio residuo (asset)", "--candidate-domain-max-items", "reduction",
-                     "candidate_domain_max_items", 125, (75, 100, 125, 150, 175), SWEEP_POINTS[3][1]),
+                     "candidate_domain_max_items", 125, (75, 90, 100, 110, 125)),
     "return": SweepAxis("Tolleranza relativa sui rendimenti", "--near-duplicate-max-relative-return-difference",
                         _GRAPH, "near_duplicate_max_relative_return_difference", 0.30, (0.10, 0.20, 0.30, 0.40, 0.50)),
     "variance": SweepAxis("Tolleranza relativa sulle varianze", "--near-duplicate-max-relative-variance-difference",
                           _GRAPH, "near_duplicate_max_relative_variance_difference", 0.30, (0.10, 0.20, 0.30, 0.40, 0.50)),
-    "risk": SweepAxis("Avversione al rischio", "--risk-aversion", "problem", "risk_aversion",
-                      2.5, (1.5, 2.0, 2.5, 3.0, 3.5)),
     "seed": SweepAxis("Seed di generazione", "--generation-seed", _GENERATION, "random_seed",
                        42, (40, 41, 42, 43, 44)),
 }
+TUNING_AXES = tuple(name for name in AXES if name != "seed")
 _COMMON_ARGS = (
     "--asset-count", "250", "--observation-count", "2500", "--generation-seed", "42",
     "--risk-aversion", "2.5", "--lower-bound", "0.02", "--upper-bound", "0.2",
@@ -73,6 +71,7 @@ _CLASSIC_ARGS = ("--max-reduction-rounds", "0", "--classical-time-limit-seconds"
 _REDUCED_ARGS = (
     "--mis-solver-id", "dwave_simulated_annealing",
     "--mis-num-reads", "1000", "--mis-num-sweeps", "1000",
+    "--mis-embedding-profile", "none",
     "--max-reduction-rounds", "1", "--classical-time-limit-seconds", "60",
     "--near-duplicate-max-relative-return-difference", "0.3",
     "--near-duplicate-max-relative-variance-difference", "0.3",
@@ -219,16 +218,33 @@ def _missing(template, run_id):
 
 def load_stability_results(output_root: str | Path) -> tuple[dict, list[dict]]:
     """Load the comparison, retaining missing points and failed postchecks in the table."""
-    root = Path(output_root)
-    baseline = _load(root, BASELINE_ID)
-    center = _load(root, CENTER_ID)
+    return _load_correlation(_artifact_reader(Path(output_root)))
+
+
+def _artifact_reader(root: Path, *, cache_points=True):
+    by_id = {}
+
+    def artifact(run_id, *, required=False):
+        if run_id not in by_id:
+            run = _load(root, run_id) if required or (root / run_id).exists() else None
+            if required or cache_points:
+                by_id[run_id] = run
+            return run
+        return by_id[run_id]
+
+    return artifact
+
+
+def _load_correlation(artifact):
+    baseline = artifact(BASELINE_ID, required=True)
+    center = artifact(CENTER_ID, required=True)
     summary = _summary(baseline)
     if not baseline.is_classical_only or not _valid_reference(summary):
         raise ValueError(f"{baseline.run_directory}: no valid full-problem classical reference.")
     rows = []
     for threshold, run_id in SWEEP_POINTS:
-        if run_id == CENTER_ID or (root / run_id).exists():
-            run = center if run_id == CENTER_ID else _load(root, run_id)
+        run = artifact(run_id)
+        if run is not None:
             _check_point(baseline, center, run, threshold)
             row = _summary(run)
         else:
@@ -238,13 +254,17 @@ def load_stability_results(output_root: str | Path) -> tuple[dict, list[dict]]:
 
 
 def _point_ids(name, value):
-    axis = AXES[name]
-    if name == "corr":
-        return BASELINE_ID, dict(SWEEP_POINTS)[value]
+    return _study_point_ids(AXES, STUDY_ID, BASELINE_ID, name, value)
+
+
+def _study_point_ids(axes, study_id, baseline_id, name, value):
+    axis = axes[name]
     if value == axis.center:
-        return BASELINE_ID, axis.anchor_id
-    prefix = f"004_ptf_250_{name}_{str(value).replace('.', 'p')}"
-    return (f"{prefix}_classic" if axis.changes_problem else BASELINE_ID), prefix
+        return baseline_id, axis.anchor_id
+    token = f"{value:.2f}".replace(".", "") if name == "corr" else str(value).replace(".", "p")
+    suffix = f"{name}_{token}"
+    baseline = f"{study_id}_classic_{suffix}" if axis.changes_problem else baseline_id
+    return baseline, f"{study_id}_reduce_{suffix}"
 
 
 def _check_variant(anchor, run, axis, value):
@@ -261,7 +281,7 @@ def _check_variant(anchor, run, axis, value):
         model = {k: v for k, v in model.items() if k not in _SEED_DATA}
         anchor_model = {k: v for k, v in anchor_model.items() if k not in _SEED_DATA}
     if (run.is_classical_only != anchor.is_classical_only or _fixed_config(run) != config
-            or model != expected(anchor_model, "problem") or run.result.get("objective_sense") != "minimize"
+            or model != anchor_model or run.result.get("objective_sense") != "minimize"
             or _graph_policy(run) != expected(_graph_policy(anchor), _GRAPH)
             or run.experiment_metadata.get(_GENERATION) != expected(anchor.experiment_metadata.get(_GENERATION), _GENERATION)):
         raise ValueError(f"{run.run_directory}: differs from anchor beyond {axis.flag}={value}.")
@@ -269,54 +289,53 @@ def _check_variant(anchor, run, axis, value):
 
 def load_stability_axes(output_root: str | Path, axes=None) -> dict[str, list[dict]]:
     """Load named sweeps with a matched reference and diagnostics for each point."""
-    root = Path(output_root)
-    classic = _load(root, BASELINE_ID)
-    center = _load(root, CENTER_ID)
-    classic_row, correlation_rows = load_stability_results(root)
-    by_id = {BASELINE_ID: classic, CENTER_ID: center}
+    return _load_study(output_root, axes, AXES, BASELINE_ID, CENTER_ID, _point_ids, check_correlation=True)
 
-    def artifact(run_id):
-        if run_id not in by_id:
-            by_id[run_id] = _load(root, run_id) if (root / run_id).exists() else None
-        return by_id[run_id]
+
+def _load_study(output_root, names, axes, baseline_id, center_id, point_ids, *, check_correlation=False):
+    artifact = _artifact_reader(Path(output_root), cache_points=check_correlation)
+    classic = artifact(baseline_id, required=True)
+    center = artifact(center_id, required=True)
+    classic_row = _summary(classic)
+    if not classic.is_classical_only or not _valid_reference(classic_row):
+        raise ValueError(f"{classic.run_directory}: no valid full-problem classical reference.")
+    _same_problem(classic, center)
+    if center.is_classical_only:
+        raise ValueError(f"{center.run_directory}: the reduced reference cannot be classical-only.")
+    correlation_rows = _load_correlation(artifact)[1] if check_correlation else None
 
     def with_reference(row, reference, value, overlap):
         return {**row, "value": value, "domain_overlap_pct": overlap,
                 **{f"baseline_{key}": val for key, val in reference.items()}}
 
     result = {}
-    for name in AXES if axes is None else axes:
-        axis = AXES[name]
-        if name == "corr":
+    for name in axes if names is None else names:
+        axis = axes[name]
+        if name == "corr" and correlation_rows is not None:
             result[name] = [with_reference(row, classic_row, row["threshold"],
                                            _domain_overlap(center, artifact(row["run_id"]))) for row in correlation_rows]
             continue
-        anchor = center if axis.anchor_id == CENTER_ID else artifact(axis.anchor_id)
         rows = []
         for value in axis.values:
-            baseline_id, reduced_id = _point_ids(name, value)
-            baseline = classic if baseline_id == BASELINE_ID else artifact(baseline_id)
+            reference_id, reduced_id = point_ids(name, value)
+            baseline = artifact(reference_id)
             reduced = artifact(reduced_id)
-            if baseline is not None and baseline_id != BASELINE_ID:
+            if baseline is not None and reference_id != baseline_id:
                 _check_variant(classic, baseline, axis, value)
-            if reduced is not None and anchor is not None:
-                _check_variant(anchor, reduced, axis, value)
+            if reduced is not None:
+                _check_variant(center, reduced, axis, value)
             if reduced is not None and baseline is not None:
                 _same_problem(baseline, reduced)
-            reference = _summary(baseline) if baseline is not None else _missing(classic_row, baseline_id)
+            reference = _summary(baseline) if baseline is not None else _missing(classic_row, reference_id)
             row = _summary(reduced) if reduced is not None else _missing(classic_row, reduced_id)
-            # Without the cap anchor, its other settings cannot be verified.
-            comparison_reference = reference if anchor is not None else _missing(classic_row, baseline_id)
-            overlap = None if name == "seed" else _domain_overlap(anchor, reduced)
-            rows.append(with_reference(_compare(comparison_reference, row), reference, value, overlap))
+            overlap = None if name == "seed" else _domain_overlap(center, reduced)
+            rows.append(with_reference(_compare(reference, row), reference, value, overlap))
         result[name] = rows
     return result
 
 
-def _check_configs_before_write(root, planned):
-    """Compare existing points against the actual CLI presets before writing."""
-    if all((root / run_id).exists() for run_id in planned):
-        return
+def _check_configs_before_write(root, planned, *, point_args=None, sweep_points=SWEEP_POINTS, check_inputs=False):
+    """Check existing points against the current preset even on a complete replay."""
     from qreduce.experiments.portfolio_mv.__main__ import (
         _build_parser,
         _portfolio_run_kwargs,
@@ -324,18 +343,21 @@ def _check_configs_before_write(root, planned):
     from qreduce.experiments.portfolio_mv.inputs import build_synthetic_portfolio_inputs
 
     # The loader validates existing correlation points even for other axes.
-    checked = {run_id: (threshold, None) for threshold, run_id in SWEEP_POINTS} | planned
+    checked = {run_id: (threshold, None) for threshold, run_id in sweep_points} | planned
+    point_args = point_args or _point_args
     parser = _build_parser()
     for run_id, (threshold, override) in checked.items():
         if not (root / run_id).exists():
             continue
-        args = parser.parse_args(["--run-id", run_id, *_point_args(threshold, override)])
+        args = parser.parse_args(["--run-id", run_id, *point_args(threshold, override)])
         kwargs = _portfolio_run_kwargs(args)
         kwargs.pop("model_export_enabled")
         kwargs.pop("model_export_path")
-        expected = build_synthetic_portfolio_inputs(run_id, **kwargs).config.to_dict()
+        inputs = build_synthetic_portfolio_inputs(run_id, **kwargs)
+        expected = inputs.config.to_dict()
         del expected["run_identity"]
-        actual = _fixed_config(_load(root, run_id))
+        run = _load(root, run_id)
+        actual = _fixed_config(run)
         if actual != expected:
             differences = sorted(key for key in actual.keys() | expected.keys()
                                  if key not in actual or key not in expected or actual[key] != expected[key])
@@ -344,6 +366,11 @@ def _check_configs_before_write(root, planned):
                 f"({', '.join(differences)}). "
                 "Use a separate --output-root for a new sweep; existing artifacts were not modified."
             )
+        if check_inputs and (run.problem != inputs.problem.to_dict()
+                             or _graph_policy(run) != inputs.graph_policy.to_dict()
+                             or run.experiment_metadata.get(_GENERATION) != inputs.generation_policy.to_dict()):
+            raise ValueError(f"{root / run_id}: input differs from the current sweep preset. "
+                             "Use a separate --output-root; existing artifacts were not modified.")
 
 
 def _point_args(threshold, override):
@@ -358,12 +385,13 @@ def _point_args(threshold, override):
     return [part for item in options.items() for part in item]
 
 
-def _run_missing(root, run_id, threshold=None, *, override=None):
+def _run_missing(root, run_id, threshold=None, *, override=None, point_args=None):
     if (root / run_id).exists():
         return
+    point_args = point_args or _point_args
     subprocess.run(
         [sys.executable, "-m", "qreduce.experiments.portfolio_mv", "--run-id", run_id,
-         "--output-root", str(root), *_point_args(threshold, override)],
+         "--output-root", str(root), *point_args(threshold, override)],
         check=True,
     )
 
@@ -377,20 +405,18 @@ def main() -> None:
     root = args.output_root.resolve()
     names = tuple(dict.fromkeys(args.axis)) if args.axis else tuple(AXES)
     planned = {BASELINE_ID: (None, None), CENTER_ID: (CENTER_THRESHOLD, None)}
-    if "cap" in names:
-        planned[AXES["cap"].anchor_id] = (0.90, None)
     for name in names:
         axis = AXES[name]
         for value in axis.values:
             baseline_id, reduced_id = _point_ids(name, value)
             override = (axis.flag, value)
             planned.setdefault(baseline_id, (None, override))
-            planned.setdefault(reduced_id, (0.90 if name == "cap" else CENTER_THRESHOLD, override))
+            planned.setdefault(reduced_id, (CENTER_THRESHOLD, override))
     try:
         _check_configs_before_write(root, planned)
     except ValueError as exc:
         parser.error(str(exc))
-    anchor_ids = (BASELINE_ID, CENTER_ID, AXES["cap"].anchor_id) if "cap" in names else (BASELINE_ID, CENTER_ID)
+    anchor_ids = (BASELINE_ID, CENTER_ID)
     for run_id in anchor_ids:
         _run_missing(root, run_id, planned[run_id][0])
     load_stability_axes(root, names)  # Reject incompatible existing artifacts before launching more runs.
