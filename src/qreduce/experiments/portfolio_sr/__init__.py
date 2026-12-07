@@ -17,8 +17,6 @@ The experiment follows the transformation approach:
 Transformed to a convex QP:
     minimize x_scaled^T * Sigma * x_scaled
     subject to mu^T * x_scaled = 1
-
-See README.md for methodological comparison with Mattesi et al. (2024).
 """
 
 from qreduce.experiments.portfolio_sr.adapter import SharpePortfolioAdapter

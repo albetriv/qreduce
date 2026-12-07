@@ -270,19 +270,6 @@ Le opzioni specifiche sono:
 | `pasqal_cloud_emulator` | Shot e `--pasqal-emulator-service emu_free` esplicito. I riferimenti persistono in `.pasqal-cloud-jobs/`. |
 | `aws_braket_hybrid` | Richiede target, regione e budget espliciti. Il preflight non invia job. |
 
-Le opzioni IBM e Pasqal usano in Python gli stessi nomi della CLI, con underscore
-al posto dei trattini. Per Braket, eseguire prima un preflight: vedere
-l'[esempio nel README tecnico](../../src/qreduce/experiments/portfolio_sr/README.md#braket-preflight).
-
-Dopo aver esaminato la stima delle risorse e i costi, usare le stesse impostazioni
-con `--braket-action submit --confirm-budget`. In Python passare
-`braket=SharpeBraketOptions(...)` e `mis_solver_id="aws_braket_hybrid"`:
-l'azione predefinita è `preflight` e restituisce il report come dizionario.
-Il preflight usa la stessa costruzione canonica MWIS della riduzione.
-`action="submit", confirm_budget=True` esegue il workflow sperimentale e
-restituisce un `ExperimentRun`. Ogni round verifica il target prima di inviare;
-i journal Braket sono salvati in `.braket-jobs-sr/` sotto la radice degli artifact.
-
 ## 6. Directory degli artifact
 
 La radice predefinita è `outputs/portfolio_sr`; `--output-root` la sostituisce.
@@ -303,12 +290,7 @@ equivalenti, senza cambiare pesi o Sharpe. `problem.json` descrive il problema:
 byte identici non dimostrano che run di versioni diverse abbiano risolto lo
 stesso modello; export, mapping e fixing possono differire.
 
-Per gli esempi CLI e Python, inclusi i minimi per ticker, consultare il
-[README tecnico dell'esperimento](../../src/qreduce/experiments/portfolio_sr/README.md).
-
 ## 7. Note specifiche
-
-[Esempi locali con riduzione e baseline](README.md#prove-cli-locali).
 
 Portfolio SR possiede la formulazione, l'adapter e il post-check. La baseline
 non chiama MWIS. Nei run ridotti il workflow applica il manifest, sceglie il

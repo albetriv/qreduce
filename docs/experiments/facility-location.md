@@ -1,4 +1,4 @@
-# Facility location con capacità
+# Esperimento facility location con capacità
 
 ## 1. Descrizione del problema
 
