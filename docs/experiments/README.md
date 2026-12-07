@@ -209,7 +209,7 @@ restano consultabili ed esportabili.
 
 ## 9. QPU, simulatori e backend MWIS
 
-- [IBM Quantum](../../QPU_IBM.md)
-- [AWS / Amazon Braket](../../QPU_AWS.md)
-- [D-Wave](../../QPU_DWAVE.md)
-- [Pasqal](../../QPU_PASQAL.md)
+- [IBM Quantum](../QPU_IBM.md)
+- [AWS / Amazon Braket](../QPU_AWS.md)
+- [D-Wave](../QPU_DWAVE.md)
+- [Pasqal](../QPU_PASQAL.md)

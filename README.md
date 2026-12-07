@@ -262,8 +262,6 @@ Le fonti autorevoli sono:
 
 - [`docs/specifications.md`](./docs/specifications.md): feature previste,
   requisiti e garanzie;
-- [`docs/implementation/00-implementation-overview.md`](./docs/implementation/00-implementation-overview.md):
-  sintesi dello stato di implementazione;
 - [`docs/experiments/`](./docs/experiments/): guide operative degli esperimenti
   per famiglia;
 - docstring nei moduli `src/qreduce/`: contratti operativi delle API.

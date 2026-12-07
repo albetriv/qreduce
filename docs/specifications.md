@@ -49,11 +49,6 @@ feature previste per il progetto, i relativi requisiti, le garanzie, i
 non-obiettivi e i criteri di accettazione. La presenza di un requisito in queste
 specifiche non implica che esso sia gia` implementato nel repository.
 
-Lo stato di implementazione e una sintesi delle milestone sono mantenuti in
-`docs/implementation/00-implementation-overview.md`. Le verifiche storiche
-sono consultabili nella cronologia Git. Questo documento rimane la fonte
-normativa per i requisiti e le garanzie.
-
 ## 2. Obiettivi
 
 QReduce deve:
