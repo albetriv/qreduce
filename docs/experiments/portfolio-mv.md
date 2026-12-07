@@ -112,7 +112,7 @@ poetry run python -m qreduce.experiments.portfolio_mv --help
 |---|---|
 | `-h`, `--help` | Mostra la guida ed esce. |
 | `--run-id` | Identificatore non vuoto del run; obbligatorio. |
-| `--log-config` | Percorso YAML; prevale sulla variabile `QREDUCE_LOG_CONFIG`, altrimenti si usa la configurazione predefinita del repository se disponibile. |
+| `--log-config` | Percorso della configurazione YAML dei log; se omesso si usa `QREDUCE_LOG_CONFIG` oppure, se non impostata, `data/config/logging.yaml` se presente. |
 | `--output-root` | Radice degli artifact; default `outputs/portfolio_mv`. |
 | `--model-export` | Abilita l'export del modello; default disabilitato. |
 | `--model-export-path` | Percorso esterno opzionale con estensione `.lp` o `.mps`; richiede `--model-export`, directory padre esistente e file non preesistente. |

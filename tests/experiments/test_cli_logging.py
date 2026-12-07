@@ -24,7 +24,9 @@ def test_experiment_cli_logs_python_invocation(tmp_path, monkeypatch, experiment
     repo_root = Path(__file__).resolve().parents[2]
     monkeypatch.setenv("PYTHONPATH", str(repo_root / "src"), prepend=os.pathsep)
 
-    config = yaml.safe_load((repo_root / "config/logging.yaml").read_text(encoding="utf-8"))
+    config = yaml.safe_load((repo_root / "data/config/logging.yaml").read_text(encoding="utf-8"))
+    config_dir = repo_root / "data/config"
+    assert (config_dir / config["handlers"]["file"]["filename"]).resolve() == repo_root / "logs/qreduce.log"
     config["handlers"]["file"]["filename"] = "run.log"
     log_config = tmp_path / "logging config.yaml"
     log_config.write_text(yaml.safe_dump(config), encoding="utf-8")

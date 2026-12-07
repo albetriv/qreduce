@@ -155,7 +155,7 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 |---|---|
 | `-h`, `--help` | Mostra l'aiuto ed esce. |
 | `--run-id` | Identificativo della run; obbligatorio. |
-| `--log-config` | Percorso della configurazione YAML di logging; omesso usa la configurazione predefinita. |
+| `--log-config` | Percorso della configurazione YAML dei log; se omesso si usa `QREDUCE_LOG_CONFIG` oppure, se non impostata, `data/config/logging.yaml` se presente. |
 | `--output-root` | Radice degli artifact; default `outputs/portfolio_sr`. |
 | `--model-export` | Abilita l'esportazione del modello classico residuo; disabilitata per default. |
 | `--model-export-path` | Percorso personalizzato di export `.lp` o `.mps`; richiede `--model-export`. Se omesso si usa il percorso predefinito. |

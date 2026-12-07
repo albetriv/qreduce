@@ -1,6 +1,7 @@
 """Tests for QReduce logging infrastructure."""
 
 import logging
+from pathlib import Path
 
 import pytest
 
@@ -481,26 +482,16 @@ class TestLibraryBehavior:
 class TestGetDefaultConfigPath:
     """Tests for finding the default config path."""
 
-    def test_returns_path_if_exists(self):
-        # This test depends on the actual repository structure
-        default_path = get_default_config_path()
-        if default_path is not None:
-            assert default_path.exists()
-            assert default_path.name == "logging.yaml"
+    def test_returns_repository_path_from_another_working_directory(self, monkeypatch, tmp_path):
+        repo_root = Path(__file__).resolve().parents[1]
+        monkeypatch.chdir(tmp_path)
+        assert get_default_config_path() == repo_root / "data/config/logging.yaml"
 
     def test_returns_none_if_not_found(self, monkeypatch, tmp_path):
-        # Temporarily make the module think it's somewhere else
         import qreduce.logging_config as lc
 
-        original_file = lc.__file__
-        try:
-            # Point to a location where config/logging.yaml won't exist
-            lc.__file__ = str(tmp_path / "fake_module.py")
-            result = get_default_config_path()
-            # Should return None since the config won't be found
-            assert result is None
-        finally:
-            lc.__file__ = original_file
+        monkeypatch.setattr(lc, "__file__", str(tmp_path / "src/qreduce/logging_config.py"))
+        assert get_default_config_path() is None
 
 
 # ---------------------------------------------------------------------------

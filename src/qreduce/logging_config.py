@@ -105,16 +105,14 @@ def configure_logging(
 def get_default_config_path() -> Path | None:
     """Return the repository default logging configuration path, if found.
 
-    Searches for config/logging.yaml relative to this module's package root.
+    Searches for data/config/logging.yaml relative to the repository root.
     Returns None if the file does not exist (e.g., installed as a library).
     """
-    # Module is at src/qreduce/logging_config.py, repo root is ../../
     package_root = Path(__file__).resolve().parent
-    # When installed via pip, the package may not be in a src/ layout
-    # Try finding config/ relative to the package location
+    relative_config = Path("data", "config", "logging.yaml")
     candidates = [
-        package_root.parent.parent / "config" / "logging.yaml",  # src layout
-        package_root.parent / "config" / "logging.yaml",  # flat layout
+        package_root.parent.parent / relative_config,  # src layout
+        package_root.parent / relative_config,  # flat layout
     ]
     for candidate in candidates:
         if candidate.is_file():

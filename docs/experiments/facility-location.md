@@ -127,7 +127,7 @@ poetry run python -m qreduce.experiments.facility_location.run --help
 | `instance` | Posizionale obbligatorio: percorso del file numerico OR-Library, codificato ASCII. Sono richieste dimensioni positive e il numero esatto di valori; i segnaposto `capacity` non sono supportati. |
 | `--run-id` | Obbligatorio: identificativo non vuoto dell'esecuzione. |
 | `--output-root` | Directory radice degli artifact; predefinita `outputs/facility_location`. |
-| `--log-config` | Percorso della configurazione YAML dei log; se omesso si usa `QREDUCE_LOG_CONFIG`, altrimenti la configurazione predefinita del repository se presente. |
+| `--log-config` | Percorso della configurazione YAML dei log; se omesso si usa `QREDUCE_LOG_CONFIG` oppure, se non impostata, `data/config/logging.yaml` se presente. |
 | `-h`, `--help` | Mostra la guida ed esce. |
 
 ### 5.2 Riduzione e solver
