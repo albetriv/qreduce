@@ -12,8 +12,6 @@ annualizzate. Il tasso privo di rischio è fissato a zero.
 
 ## 2. Formulazione matematica
 
-### Modello sui pesi originali
-
 Sia $I=\{1,\ldots,n\}$ l'insieme degli asset e $S$ l'insieme dei settori
 con limiti configurati. Per ciascun settore $s\in S$, $I_s$ è l'insieme dei
 suoi asset e $L_s$ e $H_s$ sono i limiti di esposizione. Per il titolo $i$,
@@ -82,8 +80,6 @@ risolto è un MIQP anche senza minimi o cardinalità. La baseline risolve il
 modello completo. Dopo la riduzione, si risolve lo stesso MIQP con il peso
 scalato e la binaria degli esclusi fissati a zero; i titoli trattenuti restano
 candidati, non selezioni obbligatorie.
-Un nuovo modello rifiuta un manifest di fixing incompleto o incoerente; questa
-validazione non si applica alla lettura degli artefatti storici.
 
 I pesi originali si ricavano come $x_i=x_{\mathrm{scaled},i}/x_{\mathrm{scale}}$.
 Se il valore ottimo $v$ dell'obiettivo trasformato è positivo, lo Sharpe è
@@ -101,43 +97,89 @@ contiene il modello nativo compatto; gli artifact riportano dimensioni
 prima/dopo e mappa per ricostruire la soluzione completa. Il risultato è
 equivalente al MIQP con gli stessi fissaggi, non al problema senza riduzione.
 
-Per ripetere la regressione CPLEX 1016 senza rieseguire la riduzione, impostare
-`QREDUCE_SR1016_RUN_DIR` alla directory della run storica (250 asset, 126
-esclusioni, con `problem.json` e `run_result.json`) ed eseguire con pytest
-`tests/experiments/portfolio_sr/test_compaction_1016.py`. Il test strutturale
-non richiede CPLEX; lo smoke test usa il binding locale con un timeout di
-2 secondi. Nessuno dei due verifica la soglia sperimentale dell'1% rispetto
-alla baseline.
+### Origine dei dati
+
+L'esperimento usa prezzi giornalieri di chiusura rettificati dei singoli titoli
+dell'S&P 500, provenienti da Yahoo Finance. Lo storico di riferimento va dal
+2 gennaio 2020 al 30 giugno 2026 e può essere ristretto a una finestra di date.
+
+Nella finestra scelta, i rendimenti sono calcolati tra sedute consecutive:
+logaritmici per impostazione predefinita, oppure semplici. La media campionaria
+e la covarianza sono annualizzate con un fattore pari a 252 per impostazione
+predefinita. Il modello ammette solo i titoli con rendimento medio campionario
+annualizzato superiore a `1e-12`: la positività riguarda la stima storica,
+non il rendimento futuro.
 
 ## 3. Costruzione del grafo di riduzione
 
 ### Nodi e pesi
 
-Ogni nodo rappresenta un asset ancora disponibile nel round. Il suo peso è
-lo Sharpe individuale, $\mu_i/\sqrt{\Sigma_{ii}}$, diviso per il massimo
-calcolato sull'universo iniziale idoneo. I pesi non sono rinormalizzati quando
-il dominio si restringe. Il punteggio valuta il titolo da solo: non è il suo
-contributo allo Sharpe del portafoglio.
+Sia $I$ l'insieme iniziale degli asset idonei del problema e $I_r\subseteq I$
+l'insieme degli asset ancora disponibili al round $r$. Il grafo ha un nodo
+per ogni asset in $I_r$. Con tasso privo di rischio nullo, il punteggio $s_i$
+è lo Sharpe individuale: il rendimento atteso diviso per la **volatilità**
+$\sqrt{v_i}$, dove $v_i=\Sigma_{ii}$ è la varianza. Poiché i rendimenti
+attesi degli asset idonei sono positivi, i pesi sono:
+
+$$
+s_i = \frac{\mu_i}{\sqrt{v_i}}, \qquad
+s_{\max}=\max_{k\in I}s_k, \qquad
+w_i = \frac{s_i}{s_{\max}}.
+$$
+
+Il massimo è calcolato sull'insieme iniziale: i pesi non sono rinormalizzati
+quando il dominio si restringe. Il punteggio valuta il titolo da solo: non è
+il suo contributo allo Sharpe del portafoglio.
 
 ### Criteri per gli archi
 
-Un arco segnala una possibile ridondanza tra due asset. In modalità
-`correlation_only` basta che la correlazione **con segno** raggiunga la soglia
-`--correlation-threshold` (default `0.80`). A differenza di Portfolio MV, una
-correlazione negativa non crea un arco, anche se forte in valore assoluto.
+Un arco segnala una possibile ridondanza tra due asset. Per ogni coppia
+distinta $i,j\in I_r$ si usano la correlazione $\rho_{ij}$ e, in modalità
+`near_duplicate`, le differenze relative di rendimento e varianza
+$d^\mu_{ij}$ e $d^v_{ij}$. Il termine $\epsilon=10^{-12}$ evita denominatori
+troppo piccoli nelle differenze relative:
 
-La modalità `near_duplicate` (default) richiede anche che le differenze
-relative di rendimento e di varianza siano entrambe entro le rispettive soglie
-(default `0.15` ciascuna). Per i rendimenti si divide la differenza assoluta
-per il massimo tra i due valori assoluti e `1e-12`; per le varianze si divide
-per il massimo tra le due varianze e `1e-12`. L'uguaglianza con le soglie è
-ammessa. L'appartenenza allo stesso settore non genera archi.
+$$
+\rho_{ij}=\frac{\Sigma_{ij}}{\sqrt{v_i v_j}}, \qquad
+d^\mu_{ij}=\frac{|\mu_i-\mu_j|}{\max(|\mu_i|,|\mu_j|,\epsilon)}, \qquad
+d^v_{ij}=\frac{|v_i-v_j|}{\max(v_i,v_j,\epsilon)}.
+$$
+
+Nel round $r$, l'arco $\{i,j\}$ è presente se e solo se vale la condizione
+della modalità scelta:
+
+$$
+\begin{aligned}
+\texttt{correlation\_only}:\quad & \rho_{ij}\geq \tau_\rho,\\
+\texttt{near\_duplicate}:\quad & \rho_{ij}\geq \tau_\rho
+\quad\text{e}\quad d^\mu_{ij}\leq \tau_\mu
+\quad\text{e}\quad d^v_{ij}\leq \tau_v.
+\end{aligned}
+$$
+
+- **$\tau_\rho$ (`--correlation-threshold`, default `0.80`)** è la soglia
+  minima sulla correlazione **con segno**: una correlazione negativa non
+  crea un arco, anche se forte in valore assoluto.
+- **$\tau_\mu$ (`--near-duplicate-max-return-diff`, default `0.15`)**
+  è la differenza relativa massima di rendimento.
+- **$\tau_v$ (`--near-duplicate-max-variance-diff`, default `0.15`)**
+  è la differenza relativa massima di varianza.
+
+`near_duplicate` è la modalità predefinita.
 
 ### Ruolo del MWIS
 
-Il MWIS (*maximum-weight independent set*) cerca un insieme di nodi senza
-archi interni che massimizzi la somma dei pesi del grafo. Il risultato orienta
-la scelta degli asset candidati al MIQP residuo, senza imporne la selezione.
+Sia $E_r$ l'insieme degli archi del round. Il MWIS (*maximum-weight independent
+set*) cerca un sottoinsieme $A$ di nodi senza archi interni:
+
+$$
+\max_{A\subseteq I_r}\ \sum_{i\in A}w_i
+\qquad \text{soggetto a}\qquad
+\{i,j\}\notin E_r\quad \forall i,j\in A,\ i\neq j.
+$$
+
+Il risultato orienta la scelta degli asset candidati al MIQP residuo, senza
+imporne la selezione.
 Gli archi non sono vincoli del portafoglio originale e la riduzione non
 garantisce di conservarne l'ottimo. La baseline non usa il grafo.
 
@@ -210,19 +252,6 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 | `--recovery-policy-on-infeasible` | Politica per problema non fattibile: `fail` (default) o `retry_with_larger_domain`. |
 | `--max-recovery-attempts` | Numero massimo di tentativi di recovery; default 0. |
 
-Per fissare la forza in una run embedded, aggiungere per esempio `--mis-chain-strength 0.75`. Per riprodurre una run storica, usare il suo `_chain_strength` registrato: le nuove run senza override usano `balanced_v1`, non la precedente politica `uniform_torque_compensation`. È un'euristica per il simulatore locale, non un default per QPU; non modifica il repair.
-
-### 5.4 AWS Braket
-
-| Parametro | Significato, valori e default |
-|---|---|
-| `--braket-action`, `--confirm-budget` | `preflight` (esplicito in CLI, senza invio) oppure `submit`, che richiede la conferma esplicita di spesa. |
-| `--device-arn`, `--region` | Target Braket e regione, entrambi espliciti. |
-| `--profile`, `--instance-type`, `--s3-prefix` | Profilo AWS opzionale, tipo di istanza del job (default `ml.m5.large`) e prefisso S3 (default `qreduce/braket`). |
-| `--remote-runtime-seconds`, `--local-wait-seconds` | Budget temporale positivo per il job remoto e per l'attesa locale; la scadenza locale non cancella il job. |
-| `--reps`, `--max-evaluations` | Numero di livelli QAOA e massimo di valutazioni dell'ottimizzatore. |
-| `--evaluation-shots`, `--final-shots` | Numero di shot per valutazione e per il campionamento finale. |
-
 ### Solver MIS: CLI e API
 
 Con zero round il comando non contiene opzioni MIS. Il solver classico resta
@@ -251,8 +280,8 @@ con `--braket-action submit --confirm-budget`. In Python passare
 l'azione predefinita è `preflight` e restituisce il report come dizionario.
 Il preflight usa la stessa costruzione canonica MWIS della riduzione.
 `action="submit", confirm_budget=True` esegue il workflow sperimentale e
-restituisce un `ExperimentRun`. Ogni round verifica il target prima di inviare; i journal
-Braket di Sharpe sono separati da quelli di Portfolio MV (`.braket-jobs-sr/`).
+restituisce un `ExperimentRun`. Ogni round verifica il target prima di inviare;
+i journal Braket sono salvati in `.braket-jobs-sr/` sotto la radice degli artifact.
 
 ## 6. Directory degli artifact
 
@@ -304,6 +333,6 @@ binarie e violazioni dei vincoli con le tolleranze previste.
 ## 8. Riferimenti
 
 - [Sharpe, The Sharpe Ratio (1994)](https://web.stanford.edu/~wfsharpe/art/sr/sr.htm): definizione e interpretazione del rapporto di Sharpe.
-- M. Mattesi et al., [Diversifying Investments and Maximizing Sharpe Ratio: a novel QUBO formulation](https://arxiv.org/abs/2302.12291), 2023: formulazione QUBO distinta dal MIQP e dai vincoli settoriali qui descritti.
+- M. Mattesi et al., [Diversifying Investments and Maximizing Sharpe Ratio: A Novel Quadratic Unconstrained Binary Optimization Formulation](https://doi.org/10.3390/quantum6020018), *Quantum Reports*, 6(2), pp. 244–262, 2024: formulazione QUBO distinta dal MIQP e dai vincoli settoriali qui descritti.
 - [Cornuéjols e Tütüncü, Optimization Methods in Finance](https://doi.org/10.1017/CBO9780511754871): modelli e trasformazioni per l'ottimizzazione di portafoglio.
 - [NumPy, `cov`](https://numpy.org/doc/stable/reference/generated/numpy.cov.html): stima della matrice di covarianza campionaria.

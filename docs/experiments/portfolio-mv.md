@@ -35,10 +35,11 @@ $$
   distingue le sue dimensioni da quelle native (che in SCIP includono
   l'epigrafo quadratico). L'equivalenza vale a fissaggi invariati.
 
-### Generazione dei dati sintetici
+### Origine dei dati
 
-La CLI non usa dati di mercato storici. Il generatore costruisce una matrice $R$ con $T$ osservazioni (righe) e $n$ asset (colonne). Per l'asset $i$
-all'osservazione $t$, il rendimento è:
+La CLI genera dati sintetici e non usa dati di mercato storici. Il generatore
+costruisce una matrice $R$ con $T$ osservazioni (righe) e $n$ asset (colonne).
+Per l'asset $i$ all'osservazione $t$, il rendimento è:
 
 $$
 R_{ti} = \alpha_i + \beta_i^{\mathrm{m}} M_t
@@ -65,36 +66,109 @@ Il generatore NumPy `PCG64` è inizializzato con `--generation-seed`. Per
 rigenerare gli stessi dati con la stessa politica, si mantengono invariati
 il seed, `--asset-count` e `--observation-count` (vedere [§ 5.1](#51-generali-e-generazione)).
 
+**Scala temporale.** Con la parametrizzazione predefinita, ogni riga può essere
+interpretata come uno scenario sintetico di rendimenti a un anno. L'orizzonte
+annuale è una convenzione motivata dall'ordine di grandezza dei dati, non una
+frequenza imposta dal generatore né una calibrazione su rendimenti storici.
+
+Con i parametri di default (30 asset e 300 osservazioni) sono stati analizzati
+1.000 seed, da 0 a 999 inclusi. Per ogni seed si è calcolata la media e la
+deviazione standard campionaria dei rendimenti di ciascun asset, poi si è presa
+la mediana tra i 30 asset per ciascuna statistica. La tabella riassume queste
+mediane sui 1.000 seed, esprimendo i rendimenti in percentuale (`0.10` = 10%).
+
+| Statistica per osservazione (mediana tra gli asset) | Mediana sui seed | Minimo–massimo sui seed |
+|---|---:|---:|
+| Rendimento medio | 9,95% | 6,75%–12,63% |
+| Volatilità | 16,62% | 14,69%–18,83% |
+
+**Esempio di profili di rischio.** I profili illustrano come cambia il
+compromesso tra rendimento atteso e varianza al variare di `--risk-aversion`:
+un valore maggiore penalizza di più la varianza.
+
+| Profilo teorico | `--risk-aversion` | Esempio di rendimento atteso | Esempio di volatilità |
+|---|---:|---:|---:|
+| Conservativo | `8` | 7,18% | 13,14% |
+| Moderatamente conservativo | `6` | 9,91% | 14,49% |
+| Bilanciato | `4` | 13,75% | 16,86% |
+| Dinamico | `2` | 14,89% | 17,85% |
+| Aggressivo | `1` | 15,12% | 18,40% |
+
 ## 3. Costruzione del grafo di riduzione
 
 ### Nodi e pesi
 
-Ogni nodo rappresenta un asset ancora disponibile nel round. Per le istanze
-sintetiche, il generatore calcola il punteggio di ritenzione di ciascun asset
-come $\max(\mu_i,0)/\Sigma_{ii}$: a differenza di Portfolio SR, il denominatore
-è la **varianza**, non la volatilità. I punteggi sono divisi per il massimo
-sull'istanza iniziale, oppure posti tutti a 1 se il massimo non supera `1e-12`.
-Il grafo usa questi punteggi come pesi, senza rinormalizzarli nei round successivi.
+Sia $I$ l'insieme iniziale degli asset e $I_r\subseteq I$ l'insieme degli
+asset ancora disponibili al round $r$. Il grafo ha un nodo per ogni asset
+in $I_r$. Per le istanze sintetiche il generatore calcola il punteggio di
+ritenzione $s_i$ usando il rendimento atteso positivo e la **varianza**
+$v_i=\Sigma_{ii}$:
+
+$$
+s_i = \frac{\max(\mu_i,0)}{v_i}, \qquad s_{\max}=\max_{k\in I}s_k.
+$$
+
+Il peso del nodo è:
+
+$$
+w_i = \begin{cases}
+s_i/s_{\max}, & s_{\max}>10^{-12},\\
+1, & s_{\max}\leq 10^{-12}.
+\end{cases}
+$$
+
+Il massimo è calcolato sull'istanza iniziale: i pesi non sono rinormalizzati
+quando il dominio si restringe.
 
 ### Criteri per gli archi
 
-Un arco segnala una possibile ridondanza tra due asset. In modalità
-`correlation_only` basta che la correlazione **in valore assoluto** raggiunga la
-soglia `--correlation-threshold` (default `0.90`). Per esempio, una correlazione
-di `-0.95` supera la soglia predefinita, come una di `0.95`.
+Un arco segnala una possibile ridondanza tra due asset. Per ogni coppia
+distinta $i,j\in I_r$ si usano la correlazione $\rho_{ij}$ e, in modalità
+`near_duplicate`, le differenze relative di rendimento e varianza
+$d^\mu_{ij}$ e $d^v_{ij}$. Il termine $\epsilon=10^{-12}$ evita denominatori
+troppo piccoli nelle differenze relative:
 
-La modalità `near_duplicate` (default) richiede anche che le differenze
-relative di rendimento e di varianza siano entrambe entro le rispettive soglie
-(default `0.10` ciascuna). Per i rendimenti si divide la differenza assoluta
-per il massimo tra i due valori assoluti e `1e-12`; per le varianze si divide
-per il massimo tra le due varianze e `1e-12`. L'uguaglianza con le soglie è
-ammessa.
+$$
+\rho_{ij}=\frac{\Sigma_{ij}}{\sqrt{v_i v_j}}, \qquad
+d^\mu_{ij}=\frac{|\mu_i-\mu_j|}{\max(|\mu_i|,|\mu_j|,\epsilon)}, \qquad
+d^v_{ij}=\frac{|v_i-v_j|}{\max(v_i,v_j,\epsilon)}.
+$$
+
+Nel round $r$, l'arco $\{i,j\}$ è presente se e solo se vale la condizione
+della modalità scelta:
+
+$$
+\begin{aligned}
+\texttt{correlation\_only}:\quad & |\rho_{ij}|\geq \tau_\rho,\\
+\texttt{near\_duplicate}:\quad & |\rho_{ij}|\geq \tau_\rho
+\quad\text{e}\quad d^\mu_{ij}\leq \tau_\mu
+\quad\text{e}\quad d^v_{ij}\leq \tau_v.
+\end{aligned}
+$$
+
+- **$\tau_\rho$ (`--correlation-threshold`, default `0.90`)** è la soglia
+  minima sulla correlazione **in valore assoluto**: sia `-0.95` sia `0.95`
+  superano la soglia predefinita.
+- **$\tau_\mu$ (`--near-duplicate-max-relative-return-difference`, default `0.10`)**
+  è la differenza relativa massima di rendimento.
+- **$\tau_v$ (`--near-duplicate-max-relative-variance-difference`, default `0.10`)**
+  è la differenza relativa massima di varianza.
+
+`near_duplicate` è la modalità predefinita.
 
 ### Ruolo del MWIS
 
-Il MWIS (*maximum-weight independent set*) cerca un insieme di nodi senza
-archi interni che massimizzi la somma dei pesi del grafo. Il risultato orienta
-la scelta degli asset candidati al MIQP residuo, senza imporne la selezione.
+Sia $E_r$ l'insieme degli archi del round. Il MWIS (*maximum-weight independent
+set*) cerca un sottoinsieme $A$ di nodi senza archi interni:
+
+$$
+\max_{A\subseteq I_r}\ \sum_{i\in A}w_i
+\qquad \text{soggetto a}\qquad
+\{i,j\}\notin E_r\quad \forall i,j\in A,\ i\neq j.
+$$
+
+Il risultato orienta la scelta degli asset candidati al MIQP residuo, senza
+imporne la selezione.
 Gli archi non sono vincoli del portafoglio originale e la riduzione non
 garantisce di conservarne l'ottimo. La baseline non usa il grafo.
 

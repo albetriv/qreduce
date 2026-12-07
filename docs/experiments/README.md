@@ -43,11 +43,6 @@ piccolo o un residuo dichiarato inammissibile, usando il ranking esistente
 senza nuovo campionamento MWIS. Timeout ed errori del solver non dimostrano
 inammissibilità. Il budget end-to-end è condiviso da tutti i round e tentativi.
 
-Writer, loader, cataloghi e confronto dei run usano solo lo schema `1.1`
-del manifest degli artifact. Versioni non supportate sono rifiutate: gli
-output storici restano invariati e i run in formato dismesso vanno rigenerati
-per aprirli con gli strumenti correnti.
-
 <a name="prove-cli-locali"></a>
 
 ## 3. Prove CLI locali
@@ -57,8 +52,8 @@ Installare il gruppo Poetry `experiments` e lanciare la pipeline relativa ad un 
 ```bash
 poetry install --with experiments
 
-poetry run python -m qreduce.experiments.portfolio_mv ...
-poetry run python -m qreduce.experiments.portfolio_sr ...
+poetry run python -m qreduce.experiments.portfolio_mv --help
+poetry run python -m qreduce.experiments.portfolio_sr --help
 ```
 
 ## 4. Infrastruttura condivisa
@@ -97,15 +92,9 @@ Ogni run produce una directory `{output_root}/{run_id}/` contenente:
 | `recovery_attempts.json`  | Tentativi di recovery eseguiti               | se recovery   |
 | `residual_model.lp`       | Export del modello residuo (interno)         | se prodotto   |
 
-Il comando è salvato come testo UTF-8 con quoting per shell POSIX e con il
-relativo hash nel manifest. Registra l'invocazione Python, senza includere le
-variabili d'ambiente. I run via API non includono il file, a meno che il
-chiamante non fornisca esplicitamente `command_line`.
-Quando il comando e` rappresentabile dal convertitore, viene salvato anche
+Il comando è salvato come testo UTF-8 e quando e` rappresentabile dal convertitore, viene salvato anche
 `ui_favorite.json`, verificato tramite manifest e importabile con il pulsante
-«Importa JSON» del configuratore corrispondente. Il convertitore non supporta
-ancora tutti i comandi: in tal caso viene emesso un warning e il run viene
-pubblicato senza il preferito.
+«Importa JSON» del configuratore corrispondente.
 
 **Model export:**
 - **Interno** (default quando `--model-export` senza `--model-export-path`):
@@ -163,7 +152,7 @@ da filesystem senza server.
 | [experiment_facility_location.html](../../uix/experiment_facility_location.html) | facility_location |
 
 
-La home [`uix/index.html`](../../uix/index.html) presenta in tre slide i
+La home [`uix/index.html`](../../uix/index.html) presenta i
 fondamenti di QReduce, il confronto grafico tra MIS e MWIS e lo schema operativo.
 La scheda [Configuratore](../../uix/index.html#configuratore) raccoglie
 i configuratori disponibili e le anteprime con la rispettiva documentazione.

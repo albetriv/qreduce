@@ -41,6 +41,23 @@ x_{ij} &\le \delta_i && \forall i\in I,\ j\in J && \text{(collegamento)},\\
 \end{aligned}
 $$
 
+### Origine dei dati
+
+Le istanze di riferimento provengono dalla raccolta *Capacitated warehouse
+location* di OR-Library (vedere § 8), che raccoglie i problemi di test usati da
+J. E. Beasley nel suo studio del 1988. Ogni istanza descrive una rete di
+magazzini candidati e clienti: specifica capacità e costo fisso di ciascun
+magazzino, domanda di ciascun cliente e costo di soddisfarla interamente da
+ciascun magazzino. La CLI legge questi dati senza generarli.
+
+Il progetto censisce 16 istanze: 13 dei gruppi IV–XIII, con 50 clienti e 16,
+25 o 50 magazzini candidati, e tre dei gruppi A, B e C, con 100 magazzini
+candidati e 1.000 clienti ciascuna. Nei gruppi A, B e C, OR-Library usa un
+segnaposto per la capacità, così da rappresentare più varianti dello stesso
+problema. Le varianti censite assegnano a tutti i magazzini della stessa
+istanza una capacità pari a 8.000 per A e 5.000 per B e C; domande e costi
+restano invariati rispetto ai dati originali.
+
 ## 3. Costruzione del grafo di riduzione
 
 ### Nodi e pesi
@@ -77,32 +94,51 @@ Questi due parametri cambiano i pesi, non gli archi.
 Un arco segnala che due sedi appaiono **ridondanti** perché hanno capacità
 simili e risultano convenienti per clienti simili.
 
-Per ogni sede si ordinano i clienti per costo unitario $c_{ji}/d_j$, a parità
-di costo per indice del cliente. Si aggiungono i clienti al profilo in
-quest'ordine fino a raggiungere la quota di domanda totale desiderata. Per due
-sedi, la sovrapposizione è la domanda dei clienti comuni divisa per quella dei
-clienti presenti in almeno uno dei profili. La differenza relativa di capacità
-è la differenza assoluta tra le capacità **nominali** divisa per la maggiore
-delle due.
+Per ogni sede $i$, sia $j_{i,t}$ il cliente in posizione $t$ nell'ordinamento
+per costo unitario crescente $c_{ji}/d_j$, a parità di costo per indice del
+cliente. Il profilo $S_i$ è il più breve prefisso che copre almeno la frazione
+$\phi$ della domanda totale $D$:
 
-- **`--profile-fraction`** (default `0.5`) è la frazione di **domanda
+$$
+m_i = \min\left\{m \in \{1,\ldots,|J|\} :
+\sum_{t=1}^{m} d_{j_{i,t}} \geq \phi D\right\}, \qquad
+S_i = \{j_{i,1},\ldots,j_{i,m_i}\}.
+$$
+
+Per due sedi distinte $i$ e $k$, si calcolano la sovrapposizione dei profili
+$O_{ik}$, pesata per domanda, e la differenza relativa $\Delta^u_{ik}$ tra
+le capacità **nominali**:
+
+$$
+O_{ik} = \frac{\sum_{j\in S_i\cap S_k} d_j}
+              {\sum_{j\in S_i\cup S_k} d_j}, \qquad
+\Delta^u_{ik} = \frac{|u_i-u_k|}{\max(u_i,u_k)}.
+$$
+
+Sia $I_r$ l'insieme delle sedi ancora disponibili nel round $r$ ed $E_r$
+l'insieme degli archi del round. Per $i,k\in I_r$ con $i\ne k$:
+
+$$
+\{i,k\}\in E_r \quad\Longleftrightarrow\quad
+O_{ik}\geq\tau_O \quad\text{e}\quad \Delta^u_{ik}\leq\tau_u.
+$$
+
+- **$\phi$ (`--profile-fraction`, default `0.5`)** è la frazione di **domanda
   totale** da coprire nel profilo, non la frazione del numero di clienti né
   della capacità della sede. L'ultimo cliente è incluso per intero, perciò
   la domanda cumulata può superare la soglia. Con `1`, tutti i profili
   contengono tutti i clienti e la sovrapposizione vale sempre 1.
-- **`--overlap-threshold`** (default `0.5`) è la sovrapposizione minima
+- **$\tau_O$ (`--overlap-threshold`, default `0.5`)** è la sovrapposizione minima
   per aggiungere un arco. Una domanda di 60 unità in comune su 100
   nell'unione dà `0.60` e supera la soglia predefinita. Alzare la soglia
   rende meno permissivo il test.
-- **`--capacity-difference`** (default `0.25`) è la differenza relativa
+- **$\tau_u$ (`--capacity-difference`, default `0.25`)** è la differenza relativa
   massima per aggiungere un arco. Due sedi da 100 e 80 unità differiscono
   di `0.20`, che rientra nella soglia predefinita. Alzare la soglia rende
   più permissivo il test.
 
-Un arco si crea solo se **entrambi** i test passano, anche in caso di
-uguaglianza con le rispettive soglie. Pesi e profili si calcolano
-sull'istanza originale; il grafo di un round contiene solo le sedi ancora
-disponibili.
+Entrambe le soglie includono l'uguaglianza. Pesi e profili si calcolano
+sull'istanza originale.
 
 ### Ruolo del MWIS
 
