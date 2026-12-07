@@ -24,6 +24,7 @@
   function note(parent, text) { el(parent, 'p', text).className = 'comparison-note'; }
   function dashboard(parent, r) {
     const d = r.dashboard, t = d.thermometer;
+    const qualityPercent = QReduceCommon.formatObjectivePercent(t.quality.percent);
     const card = (host, title) => { const section = el(host, 'section'); section.className = 'card comparison-card'; el(section, 'h3', title); return section; };
     const grid = el(parent, 'div'); grid.className = 'comparison-grid';
     const verdicts = {favorable: 'Confronto favorevole', partially_favorable: 'Confronto parzialmente favorevole', tradeoff: 'Compromesso tra qualità e tempo', no_overall_advantage: 'Nessun vantaggio complessivo osservato', unchanged: 'Qualità e tempo invariati'};
@@ -44,7 +45,7 @@
     const indicators = card(grid, 'Indicatori');
     facts(indicators, [
       ['Dominio finale', fmt(d.domain.final) + ' su ' + fmt(d.domain.initial) + ' ticker'],
-      ['Variazione Sharpe ratio', fmt(t.quality.delta) + (t.quality.percent == null ? '' : ' (' + fmt(t.quality.percent) + '% rispetto al valore assoluto della baseline)')],
+      ['Variazione Sharpe ratio', fmt(t.quality.delta) + (qualityPercent == null ? '' : ' (' + qualityPercent + ' rispetto al valore assoluto della baseline)')],
       ['Posizioni della baseline escluse', r.baselineExcludedCount == null ? 'Non verificabile' : fmt(r.baselineExcludedCount)]
     ]);
     function bar(host, parts, total) {
@@ -60,7 +61,10 @@
     facts(domain, [['Massimo configurato del dominio candidato', fmt(d.domain.cap)]]);
     note(domain, 'Distinto dal target di binarie e dal massimo di posizioni.');
     const reasonCard = card(grid, 'Motivi delle esclusioni');
-    if (!d.rounds.length) el(reasonCard, 'p', 'Nessun round disponibile.');
+    if (!d.rounds.length) {
+      el(reasonCard, 'p', 'Nessun round disponibile.');
+      QReduceCommon.renderMwisGraph(reasonCard, null, {headingTag: 'h4', notApplicable: r.comparison.reduction.state === 'not_applicable'});
+    }
     else {
       const label = el(reasonCard, 'label', 'Round '), select = el(label, 'select');
       select.setAttribute('aria-label', 'Seleziona il round del confronto');
@@ -70,7 +74,7 @@
       function showRound() {
         content.replaceChildren();
         const round = d.rounds[Number(select.value) || 0];
-        el(content, 'p', 'Grafo effettivo: ' + fmt(round.graph?.nodes) + ' nodi; ' + fmt(round.graph?.edges) + ' archi.');
+        QReduceCommon.renderMwisGraph(content, round.graph, {headingTag: 'h4'});
         if (round.excluded === 0) { el(content, 'p', 'Nessuna esclusione nel round.'); return; }
         if (round.excluded == null) el(content, 'p', 'Totale delle esclusioni non verificabile; i conteggi documentati possono essere incompleti.');
         else {
@@ -102,7 +106,7 @@
     }
     axis('Sharpe ratio', t.quality.direction, [
       ['Baseline', fmt(t.quality.baseline)], ['Confronto', fmt(t.quality.comparison)],
-      ['Differenza', fmt(t.quality.delta)], ['Variazione', percent(t.quality.percent)]
+      ['Differenza', fmt(t.quality.delta)], ['Variazione', qualityPercent ?? 'non disponibile']
     ]);
     axis('Tempo solver', t.solverTime.direction, [
       ['Baseline', seconds(t.solverTime.baseline)], ['Confronto', seconds(t.solverTime.comparison)], ['Variazione', percent(t.solverTime.percent)]
@@ -163,7 +167,7 @@
     facts(section, [
       ['Dominio del confronto', fmt(count(b)) + ' ticker su ' + fmt(b.originalCount)],
       ['Posizioni baseline escluse', r.baselineExcludedCount == null ? 'Non verificabile' : fmt(r.baselineExcludedCount)],
-      ['Variazione Sharpe ratio', r.objective.comparable ? fmt(r.objective.delta) + ' (' + (r.objective.percent == null ? 'percentuale non disponibile' : fmt(r.objective.percent) + '%') + ')' : 'Non confrontabile']
+      ['Variazione Sharpe ratio', r.objective.comparable ? fmt(r.objective.delta) + ' (' + (QReduceCommon.formatObjectivePercent(r.objective.percent) ?? 'percentuale non disponibile') + ')' : 'Non confrontabile']
     ]);
     if (r.objective.comparable) {
       const sense = String(a.sense).toLowerCase();
@@ -256,13 +260,17 @@
     });
     [a, b].forEach((run, i) => {
       details('Traccia per round - ' + (i ? 'Confronto' : 'Baseline'), parent => {
-        if (!run.reduction.rounds.length) { const text = state(run); el(parent, 'p', text); return; }
+        if (run.reduction.state === 'not_applicable' || !run.reduction.rounds.length) {
+          el(parent, 'p', state(run));
+          QReduceCommon.renderMwisGraph(parent, null, {headingTag: 'h4', notApplicable: run.reduction.state === 'not_applicable'});
+          return;
+        }
         run.reduction.rounds.forEach(round => {
           const candidates = Array.isArray(round.candidates) ? round.candidates : null;
           const selected = candidates && candidates.filter(c => c.selection_status === 'selected');
           el(parent, 'h4', 'Round ' + fmt(round.index));
+          QReduceCommon.renderMwisGraph(parent, round.graph);
           table(['Dato del round ' + fmt(round.index), 'Valore'], [
-            ['Nodi del grafo effettivo', round.graph?.nodes], ['Archi del grafo effettivo', round.graph?.edges],
             ...(round.chainStrength ? [
               ['Politica forza delle catene', round.chainStrength.policy],
               ['Forza effettiva delle catene', round.chainStrength.effective == null ? null : String(round.chainStrength.effective)],

@@ -11,16 +11,15 @@ options = BraketJobOptions(
     device_arn="arn:aws:braket:::device/quantum-simulator/amazon/sv1",
     role_arn="arn:aws:iam::123456789012:role/BraketExecution",
     bucket="example-braket-artifacts",
-    job_name="ptf12-sv1-001",
-    journal_path="runs/ptf12-sv1-001.sqlite3",
+    job_name="example-sv1-001",
+    journal_path="runs/example-sv1-001.sqlite3",
     region="us-west-2",
     profile="work",
 )
 client = BraketJobClient(options)  # A dict with the same keys also works.
 ```
 
-Pass `role_arn=None, bucket=None` to select SDK defaults, as the PTF12 CLI
-does. The lower-level client also accepts an explicit execution role in the
+Pass `role_arn=None, bucket=None` to select SDK defaults. The client also accepts an explicit execution role in the
 caller account and an existing bucket in the job region. If the region is omitted,
 the device ARN's region is used when
 present; otherwise Boto must resolve a region. The Boto session uses the chosen

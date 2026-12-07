@@ -51,14 +51,10 @@ storiche e le precedenti schede delle milestone sono nella cronologia Git.
 
 ## Migrazione Pasqal MWIS
 
-I backend `pasqal_local` e `pasqal_cloud_emulator` implementano la
-compilazione pesata DMM della QUBO canonica e la verifica di fedeltà dei
-minimi prima del campionamento. La verifica fallisce quando non è possibile
-enumerare gli stati entro il limite previsto. Il cloud usa solo `EMU_FREE`,
-senza fallback non pesato; il percorso hardware Pasqal è stato rimosso.
-
-Le verifiche locali di compilazione non costituiscono una prova remota
-end-to-end. Per dettagli e limiti si veda [integrazione Pasqal](pasqal-integration.md).
+Sono registrati `pasqal_local` e `pasqal_cloud_emulator` (`EMU_FREE`), con
+compilazione pesata DMM e verifica di fedeltà prima dell’esecuzione. Non ci
+sono nuovi invii QPU né una verifica cloud end-to-end del backend migrato.
+Vedere il [contratto d’integrazione Pasqal](pasqal-integration.md).
 
 ## Capacità e verifiche ulteriori
 

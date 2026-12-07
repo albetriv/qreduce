@@ -18,7 +18,7 @@ function entry(id, classical, sharpe) {
   const docs = {
     'run_manifest.json': {artifact_schema_version: '1.1', experiment_id: 'sharpe_portfolio', run_id: id, run_status: 'success', is_classical_only: classical, has_reduction: !classical},
     'problem.json': {tickers: ['A', 'B'], mean_returns: [0.15, 0.2], covariance: [[0.04, 0.01], [0.01, 0.09]], max_positions: 2},
-    'run_result.json': {run_result: {run_status: 'success', adoption_status: 'adopted'}, postcheck_result: {postcheck_feasible: true}, domain_evaluation_metrics: [{metric_id: 'sharpe_ratio', value: sharpe}], classical_result: {variable_values: {x_scale: 2, x_scaled__A: 1, x_scaled__B: 1, delta__A: 1, delta__B: 1}}, final_retained_item_ids: classical ? null : ['A', 'B'], metrics: {end_to_end_runtime_seconds: classical ? 10 : 5}},
+    'run_result.json': {run_result: {run_status: 'success', adoption_status: 'adopted'}, postcheck_result: {postcheck_feasible: true}, domain_evaluation_metrics: [{metric_id: 'sharpe_ratio', value: sharpe}], classical_result: {variable_values: {x_scale: 2, x_scaled__A: 1, x_scaled__B: 1, delta__A: 1, delta__B: 1}}, final_retained_item_ids: classical ? null : ['A', 'B'], metrics: {end_to_end_runtime_seconds: classical ? 10.51 : 5.49}},
     'config_used.json': {run_identity: {run_id: id}}, 'experiment_metadata.json': {}
   };
   return {id, files: Object.fromEntries(Object.entries(docs).map(([name, value]) => [name, JSON.stringify(value)]))};
@@ -35,7 +35,7 @@ function entry(id, classical, sharpe) {
     const output = path.join(fixture, 'outputs', 'portfolio_sr');
     await fs.mkdir(output, {recursive: true});
     const catalog = path.join(output, 'run_catalog.js');
-    const entries = [entry('baseline', true, 1.2), entry('reduced', false, 1.5)];
+    const entries = [entry('baseline', true, 1.2), entry('reduced', false, 1.51)];
     const baselineProblem = JSON.parse(entries[0].files['problem.json']);
     baselineProblem.lower_bounds = {A: 0.2};
     entries[0].files['problem.json'] = JSON.stringify(baselineProblem);
@@ -49,9 +49,15 @@ function entry(id, classical, sharpe) {
     );
     reducedResult.round_results = [{round_index: 0, terminal_reason: 'no_valid_mis_candidate',
       metrics: {effective_mis_reads: 0, received_distinct_sample_count: 1, processed_unique_sample_count: 1, aggregated_candidate_count: 0},
-      mis_compilation_result: {compiled_job: {effective_compilation_parameters: {
+      mis_compilation_result: {compiled_job: {compiled_problem: {graph: {
+        node_ids: ['A', 'B', 'C', 'D', 'E'], edges: [['A', 'B'], ['B', 'C'], ['C', 'D']],
+      }}, effective_compilation_parameters: {
         _chain_strength: 9.618526483406905, _chain_strength_policy: 'uniform_torque_compensation',
-      }}}}];
+      }}}}, {round_index: 1, mis_compilation_result: {compiled_job: {compiled_problem: {graph: {
+        node_ids: ['A', 'B'], edges: [['A', 'B']],
+      }}}}}, {round_index: 2}, {round_index: 3, mis_compilation_result: {compiled_job: {compiled_problem: {graph: {
+        node_ids: ['A', 'B'], edges: [['A', 'B'], ['B', 'A']],
+      }}}}}];
     entries[1].files['run_result.json'] = JSON.stringify(reducedResult);
     const writeCatalog = runs => fs.writeFile(catalog, 'window.QReduceRunCatalogSR = ' + JSON.stringify(runs) + ';', 'utf8');
     await writeCatalog(entries);
@@ -92,6 +98,34 @@ function entry(id, classical, sharpe) {
     assert.match(report.textContent, /Bitstring distinte ricevute\s*1/);
     assert.match(report.textContent, /Bitstring distinte elaborate\s*1/);
     assert.match(report.textContent, /Candidati aggregati\s*0/);
+    const trace = side => [...report.querySelectorAll('details')]
+      .find(d => d.querySelector('summary').textContent === 'Traccia per round - ' + side);
+    const graphSections = side => [...trace(side).querySelectorAll('h4, h5')]
+      .filter(heading => heading.textContent === 'Struttura del grafo MWIS')
+      .map(heading => heading.parentElement);
+    const [baselineGraph] = graphSections('Baseline');
+    assert.equal(baselineGraph.querySelector('p').textContent, 'Non applicabile');
+    const graphs = graphSections('Confronto');
+    assert.equal(graphs.length, 4);
+    assert.deepEqual(graphs.map(graph => graph.previousElementSibling.textContent), ['Round 0', 'Round 1', 'Round 2', 'Round 3']);
+    const values = graph => Array.from(graph.querySelectorAll('dd'), value => value.textContent);
+    assert.deepEqual(values(graphs[0]), ['5', '3', '30%', '1,2', '2']);
+    assert.deepEqual(values(graphs[1]), ['2', '1', '100%', '1', '1']);
+    assert.equal(graphs[2].querySelector('p').textContent, 'Non disponibile');
+    assert.deepEqual(values(graphs[2]), []);
+    assert.equal(graphs[3].querySelector('p').textContent, 'Non disponibile', 'a reversed duplicate edge invalidates the graph');
+    assert.deepEqual(values(graphs[3]), []);
+    const roundSelect = report.querySelector('select[aria-label*="round"]');
+    const roundCard = roundSelect.closest('section');
+    const graphValues = () => values(roundCard.querySelector('h4').parentElement);
+    assert.deepEqual(graphValues(), ['5', '3', '30%', '1,2', '2']);
+    select(roundSelect, '1');
+    assert.deepEqual(graphValues(), ['2', '1', '100%', '1', '1']);
+    select(roundSelect, '2');
+    assert.equal(roundCard.querySelector('h4 + p').textContent, 'Non disponibile');
+    select(roundSelect, '3');
+    assert.equal(roundCard.querySelector('h4 + p').textContent, 'Non disponibile');
+    assert.deepEqual(graphValues(), []);
     const valuesFor = label => Array.from(report.querySelectorAll('tbody tr'))
       .find(row => row.firstElementChild.textContent === label).textContent;
     assert.match(valuesFor('Cardinalità minima portafoglio'), /Nessun minimo\s*2/);
@@ -103,6 +137,13 @@ function entry(id, classical, sharpe) {
     await waitFor(() => !refresh.disabled);
     assert.match(report.textContent, /problem\.json coincide byte per byte/);
     assert.match(report.textContent, /non dimostra che il modello compilato e risolto sia identico/);
+    const variations = [...report.querySelectorAll('dt')]
+      .filter(node => ['Variazione Sharpe ratio', 'Variazione'].includes(node.textContent))
+      .map(node => node.nextElementSibling.textContent);
+    assert.deepEqual(variations.filter(value => value.includes('25,83%')), [
+      '0.31 (25,83% rispetto al valore assoluto della baseline)', '25,83%', '0.31 (25,83%)',
+    ]);
+    assert.match(valuesFor('End-to-end'), /^End-to-end11\s*5\s*-5$/);
     assert.ok(!swap.disabled);
     swap.click();
     assert.deepEqual([a.value, b.value], ['reduced', 'baseline']);

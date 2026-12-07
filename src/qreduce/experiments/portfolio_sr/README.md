@@ -233,11 +233,9 @@ Il file contiene prezzi, non rendimenti. Il preprocessing:
 
 La tendina MIS del configuratore Portfolio SR espone solo D-Wave. La CLI e le
 API Python accettano tutti i backend registrati, incluse le integrazioni remote.
-Per opzioni dei provider, journal persistenti e preflight/conferma Braket, vedere
-la [guida Portfolio SR](../../../../docs/experiments/portfolio-sr.md#solver-mis-cli-e-api).
 
 Con riduzione attiva occorre scegliere `--mis-solver-id`; con zero round si
-omettono tutte le opzioni MIS. La pipeline elabora tutte le bitstring distinte ricevute.
+omettono tutte le opzioni MIS.
 
 ```bash
 # Single-pass con 50 asset (default)
@@ -283,9 +281,7 @@ poetry run python -m qreduce.experiments.portfolio_sr --run-id sr-braket \
   --reps 1 --max-evaluations 4 --evaluation-shots 8 --final-shots 32
 ```
 
-Il configuratore Portfolio SR offre soltanto D-Wave; un preferito importato
-con un altro backend non viene caricato né convertito. Il suo archivio locale
-è separato da quello precedente.
+Il preflight fa chiamate AWS in sola lettura e non invia job.
 
 ### Programmatico
 

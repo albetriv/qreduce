@@ -13,17 +13,17 @@ async function waitFor(predicate) {
 }
 function entry(id, reduced, {omitFinalDomain = false} = {}) {
   const docs = {
-    'run_manifest.json': {artifact_schema_version: '1.1', experiment_id: 'synthetic-portfolio', run_status: 'success', run_id: id, is_classical_only: !reduced, has_reduction: reduced, round_count: reduced ? 1 : 0},
+    'run_manifest.json': {artifact_schema_version: '1.1', experiment_id: 'synthetic-portfolio', run_status: 'success', run_id: id, is_classical_only: !reduced, has_reduction: reduced, round_count: reduced ? 3 : 0},
     'problem.json': {asset_ids: ['a', 'b'], expected_returns: [0.1, 0.2], covariance: [[0.04, 0], [0, 0.09]]},
-    'run_result.json': {objective_sense: 'minimize', postcheck_result: {postcheck_feasible: true, objective_recomputed: reduced ? -0.1 : -0.2}, classical_result: {effective_solver_parameters: {time_limit_seconds: reduced ? 'unlimited' : 60}, variable_values: reduced ? {x__a: 1, x__b: 0} : {x__a: 0, x__b: 1}}, final_retained_item_ids: reduced ? ['a'] : null, residual_variable_counts: {binary_free: 1}, run_result: {terminal_reason: 'target_reached'}, round_results: reduced ? [{
+    'run_result.json': {objective_sense: 'minimize', postcheck_result: {postcheck_feasible: true, objective_recomputed: reduced ? -0.1 : -0.3}, classical_result: {effective_solver_parameters: {time_limit_seconds: reduced ? 'unlimited' : 60}, variable_values: reduced ? {x__a: 1, x__b: 0} : {x__a: 0, x__b: 1}}, final_retained_item_ids: reduced ? ['a'] : null, residual_variable_counts: {binary_free: 1}, run_result: {terminal_reason: 'target_reached'}, round_results: reduced ? [{
       round_index: 0, run_status: 'success', terminal_reason: 'target_reached', retained_item_ids: ['a'], round_reduction_ratio: 0.5,
       mis_compilation_result: {compiled_job: {effective_backend_id: 'simulated_annealing', effective_provider_id: 'dwave', execution_mode: 'local', compiled_problem: {graph: {node_ids: ['a', 'b'], edges: [['a', 'b']]}}, effective_compilation_parameters: {_chain_strength: 0.75, _chain_strength_policy: 'balanced_v1'}}},
       candidate_records: [{candidate_id: 'candidate:0000', selection_status: 'selected', repair_status: 'valid_without_repair', num_selected: 1, num_violated_edges_before_repair: 0, repair_actions: [], selected_item_ids: ['a']}],
       selected_mis_samples: [{raw_sample_id: 'sample:0000', num_selected: 1}],
       metrics: {effective_mis_reads: 88, received_distinct_sample_count: 7, processed_unique_sample_count: 3, aggregated_candidate_count: 1},
       candidate_domain_item_records: [{item_id: 'a', decision: 'retained', reason: 'selected_candidate_aggregation'}, {item_id: 'b', decision: 'excluded', reason: 'not_present_in_selected_candidates'}]
-    }, {round_index: 1, retained_item_ids: ['a'], mis_compilation_result: {compiled_job: {compiled_problem: {graph: {node_ids: ['a'], edges: []}}}}, candidate_domain_item_records: []}, null] : [], metrics: {end_to_end_runtime_seconds: reduced ? 5.123456 : 10.654321}},
-    'config_used.json': {run_identity: {run_id: id}, reduction: {candidate_domain_max_items: 1, max_reduction_rounds: 2, target_binary_variables: 1}, mis_solver_id: reduced ? 'dwave_simulated_annealing' : null}, 'experiment_metadata.json': {portfolio_graph_policy: {policy_id: 'correlation'}}
+    }, {round_index: 1, retained_item_ids: ['a'], mis_compilation_result: {compiled_job: {compiled_problem: {graph: {node_ids: ['a'], edges: []}}}}, candidate_domain_item_records: []}, {round_index: 2}, null] : [], metrics: {end_to_end_runtime_seconds: reduced ? 5.123456 : 10.654321}},
+    'config_used.json': {run_identity: {run_id: id}, reduction: {candidate_domain_max_items: 1, max_reduction_rounds: 3, target_binary_variables: 1}, mis_solver_id: reduced ? 'dwave_simulated_annealing' : null}, 'experiment_metadata.json': {portfolio_graph_policy: {policy_id: 'correlation'}}
   };
   if (omitFinalDomain) delete docs['run_result.json'].final_retained_item_ids;
   return {id, files: Object.fromEntries(Object.entries(docs).map(([name, value]) => [name, JSON.stringify(value)]))};
@@ -120,18 +120,21 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     assert.match(report.textContent, /Candidati aggregati\s*1/);
     assert.match(visible, /0[.,]1/);
     assert.match(visible, /50\s*%/);
-    assert.match(visible, /2\s*nod/i);
-    assert.match(visible, /1\s*arc/i);
     assert.match(visible, /traccia.*incompleta/i, 'warnings must be visible without opening details');
     assert.ok(visible.includes('Baseline ' + baseline));
     assert.doesNotMatch(visible, /Ã|Â|â€|�/, 'visible dashboard must be valid UTF-8');
     const roundSelect = report.querySelector('select[aria-label*="round"]');
     assert.ok(roundSelect, 'round selector is accessible');
-    assert.equal(roundSelect.options.length, 2);
+    assert.equal(roundSelect.options.length, 3);
+    const roundCard = roundSelect.closest('section');
+    assert.match(visibleText(roundCard), /Struttura del grafo MWIS Nodi 2 Archi 1 Densità 100% Grado medio 1 Grado massimo 1/);
     roundSelect.value = '1';
     roundSelect.dispatchEvent(new Event('change'));
-    assert.match(visibleText(report), /1\s*nod/i, 'round selection updates graph evidence');
-    assert.match(visibleText(report), /0\s*arc/i);
+    assert.match(visibleText(roundCard), /Struttura del grafo MWIS Nodi 1 Archi 0 Densità 0% Grado medio 0 Grado massimo 0/);
+    roundSelect.value = '2';
+    roundSelect.dispatchEvent(new Event('change'));
+    assert.match(visibleText(roundCard), /Struttura del grafo MWIS Non disponibile/);
+    assert.doesNotMatch(visibleText(roundCard), /Nodi|Archi|Densità|Grado medio|Grado massimo/);
     roundSelect.value = '0';
     roundSelect.dispatchEvent(new Event('change'));
     assert.ok(report.querySelector('.comparison-donut'), 'exclusion donut is rendered');
@@ -151,11 +154,22 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     assert.match(visibleText(card('Conclusione')), /Compromesso tra qualità e tempo/);
     assert.match(visibleText(card('Avvisi')), /traccia.*incompleta/i);
     const thermometer = card('Termometro finale');
+    assert.equal(fact(card('Indicatori'), 'Variazione dell’obiettivo'), '0.2 (66,67% rispetto al valore assoluto della baseline)');
+    assert.equal(fact(thermometer, 'Variazione'), '66,67%');
     assert.match(visibleText(thermometer), /Limite temporale solver Baseline 60 s Confronto illimitato/);
     assert.match(visibleText(thermometer), /Limite temporale pipeline end-to-end Baseline Dato non registrato Confronto Dato non registrato/);
     assert.match(visibleText(thermometer), /Tempo end-to-end migliorato Baseline 11 s Confronto 5 s/);
     const technical = report.querySelector('.comparison-technical');
+    assert.equal(fact(technical, 'Variazione dell’obiettivo'), '0.2 (66,67%)');
     technical.open = true;
+    const trace = side => [...technical.querySelectorAll('details')]
+      .find(d => d.querySelector('summary').textContent === 'Traccia per round - ' + side);
+    trace('Baseline').open = true;
+    assert.match(visibleText(trace('Baseline')), /Struttura del grafo MWIS Non applicabile/);
+    trace('Confronto').open = true;
+    assert.match(visibleText(trace('Confronto')), /Round 0 Struttura del grafo MWIS Nodi 2 Archi 1 Densità 100% Grado medio 1 Grado massimo 1/);
+    assert.match(visibleText(trace('Confronto')), /Round 1 Struttura del grafo MWIS Nodi 1 Archi 0 Densità 0% Grado medio 0 Grado massimo 0/);
+    assert.match(visibleText(trace('Confronto')), /Round 2 Struttura del grafo MWIS Non disponibile/);
     assert.deepEqual([...technical.querySelectorAll('h3')].map(h => h.textContent), ['Sintesi', 'Come ha operato la riduzione', 'Effetto sulla soluzione', 'Dettagli sui tempi']);
     const endToEnd = [...technical.querySelectorAll('th[scope="row"]')].find(th => th.textContent === 'End-to-end');
     assert.deepEqual([...endToEnd.parentElement.querySelectorAll('td')].map(td => td.textContent), ['11', '5', '-6']);

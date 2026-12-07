@@ -1251,6 +1251,38 @@ var QReduceCommon = (function () {
     });
   }
 
+  const comparisonNumber = new Intl.NumberFormat('it-IT', {maximumFractionDigits: 2, useGrouping: false});
+
+  function formatObjectivePercent(value) {
+    return Number.isFinite(value) ? comparisonNumber.format(value) + '%' : null;
+  }
+
+  function renderMwisGraph(parent, graph, {headingTag = 'h5', notApplicable = false} = {}) {
+    function append(host, tag, text) {
+      const element = host.ownerDocument.createElement(tag);
+      if (text !== undefined) element.textContent = text;
+      return host.appendChild(element);
+    }
+    const section = append(parent, 'section');
+    append(section, headingTag, 'Struttura del grafo MWIS');
+    if (notApplicable || !graph) {
+      append(section, 'p', notApplicable ? 'Non applicabile' : 'Non disponibile');
+      return;
+    }
+    const format = comparisonNumber;
+    const list = append(section, 'dl');
+    list.className = 'comparison-facts';
+    for (const [label, value] of [
+      ['Nodi', format.format(graph.nodes)], ['Archi', format.format(graph.edges)],
+      ['Densità', format.format(graph.densityPercent) + '%'],
+      ['Grado medio', format.format(graph.meanDegree)], ['Grado massimo', format.format(graph.maxDegree)],
+    ]) {
+      const pair = append(list, 'div');
+      append(pair, 'dt', label);
+      append(pair, 'dd', value);
+    }
+  }
+
   // Public API
   return {
     $: $,
@@ -1272,6 +1304,8 @@ var QReduceCommon = (function () {
     updateValidationBadge: updateValidationBadge,
     updateValidationStatus: updateValidationStatus,
     setupTabs: setupTabs,
+    formatObjectivePercent: formatObjectivePercent,
+    renderMwisGraph: renderMwisGraph,
     setupFormatSelector: setupFormatSelector,
     getFormat: getFormat,
     setupFavorites: setupFavorites,

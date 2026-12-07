@@ -1,7 +1,7 @@
 # QReduce — preparazione all’incontro con Intesa Sanpaolo
 
 
-**Stato e perimetro:** il pilot su QPU descritto qui è una proposta futura, non una capacità verificata del perimetro Pasqal previsto. Il [piano di migrazione](../PIANO-MIGRAZIONE-PASQAL-MWIS.md) non è ancora implementato: prevede simulazione locale e cloud con il solo `EMU_FREE`, non un backend hardware. Oggi il campionamento Pasqal non codifica i pesi nella ricerca; la fedeltà alla QUBO canonica resta da implementare e verificare. Eventuali confronti su QPU richiedono un backend futuro qualificato e autorizzato.
+**Stato e perimetro:** il pilot su QPU descritto qui è una proposta futura. I backend Pasqal locale e cloud (`EMU_FREE`) codificano i pesi MWIS nella sequenza tramite detuning per sito e rifiutano compilazioni senza verifica di fedeltà alla QUBO canonica. Non è documentata una verifica cloud end-to-end del backend migrato e non sono previsti nuovi invii su QPU Pasqal. Un pilot hardware richiede un backend qualificato e un’autorizzazione separata.
 
 Le risposte in citazione sono pensate per essere dette a voce. Le note sotto le risposte servono per gli approfondimenti e distinguono i risultati documentati da ciò che resta da misurare.
 
@@ -146,4 +146,4 @@ Se il solver effettivo non accetta la varianza quadratica nei pesi continui, dic
 - Intesa Sanpaolo Innovation Center: [comunicazione pubblica che menziona il progetto QRPO](https://www.intesasanpaoloinnovationcenter.com/it/news-ed-eventi/news/2026/02/what-if-quantum-computing/).
 - D-Wave: [proprietà del solver CQM](https://docs.dwavequantum.com/en/latest/industrial_optimization/solver_cqm_properties.html), [API `sample_cqm`](https://docs.dwavequantum.com/en/latest/ocean/api_ref_system/generated/dwave.system.samplers.LeapHybridCQMSampler.sample_cqm.html).
 - Qiskit Optimization: [API `ADMMOptimizer`](https://qiskit-community.github.io/qiskit-optimization/stubs/qiskit_optimization.algorithms.ADMMOptimizer.html) e [codice sorgente](https://qiskit-community.github.io/qiskit-optimization/_modules/qiskit_optimization/algorithms/admm_optimizer.html); IBM Quantum: [tutorial su QAOA](https://quantum.cloud.ibm.com/docs/en/tutorials/quantum-approximate-optimization-algorithm).
-- Repository: confronto metodologico in `src/qreduce/experiments/portfolio_sr/README.md`; piano di migrazione Pasqal collegato sopra.
+- Repository: confronto metodologico in `src/qreduce/experiments/portfolio_sr/README.md`.

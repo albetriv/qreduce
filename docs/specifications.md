@@ -2,10 +2,20 @@
 
 ## 1. Scopo
 
-L'esperimento repository Facility Location (baseline classica predefinita,
-riduzione solo tramite D-Wave Local Simulated Annealing) è descritto in
-`experiments/facility-location.md`; non estende il contratto del
-kernel e non promuove le altre famiglie pianificate.
+L’esperimento Facility Location usa la baseline classica per default e ammette
+la riduzione solo con D-Wave Simulated Annealing locale; non estende il
+contratto del kernel.
+
+Il confronto UIX di Facility Location ricava nodi, archi, densità percentuale,
+grado medio e grado massimo dal grafo canonico MWIS salvato per ciascun round,
+non dal modello classico residuo. Il grado medio include i nodi isolati. Per
+la baseline il grafo non è applicabile; se il grafo del round è assente o non
+valido, le metriche non sono disponibili.
+
+Nei report di confronto UIX, le durate e le relative differenze sono mostrate
+in secondi interi. Densità, grado medio e variazione percentuale dell'obiettivo
+sono mostrati con al massimo due decimali. L'arrotondamento è solo di
+presentazione: calcoli e giudizi usano i valori non arrotondati.
 
 QReduce riduce il dominio combinatorio di grandi problemi di ottimizzazione mista. Il core termina con una proposta, non con una soluzione finale. Il workflow end-to-end del repository appartiene agli esperimenti.
 
@@ -95,8 +105,8 @@ implementazione.
 | Backend classici `cplex` e `scip` | obbligatorio: integrazioni lazy con failure esplicita se binding, runtime o licenza non sono disponibili |
 | Adapter annealing/BQM D-Wave Ocean remoto | opzionale; Leap Hybrid o QPU restano adapter distinti con capability, credenziali, device ed embedding dichiarati |
 | Backend MIS locale `ibm_local_simulator` | Implementato: QUBO canonica, QAOA variazionale con Qiskit Optimization e campionamento Aer locale opzionali. |
-| Backend MIS `ibm_cloud_qpu` | Implementato e validato offline con test mirati IBM e documentazione: IBM Runtime opzionale per Portfolio MV, QAOA variazionale con COBYLA, device esplicito, journal obbligatorio e recupero separato. Hardware variazionale pendente con limiti operativi espliciti; fase 1 storica a parametri fissi riuscita su hardware. |
-| AWS Braket Hybrid | opzionale; registro MWIS e CLI/UIX per il problema Portfolio MV configurato |
+| Backend MIS `ibm_cloud_qpu` | opzionale; IBM Runtime per MV e SR, QAOA variazionale con COBYLA, device esplicito, journal obbligatorio. |
+| AWS Braket Hybrid | opzionale; registro MWIS, CLI/API MV e SR, UIX MV |
 | Adapter neutral-atom, ad esempio Pasqal/Pulser | opzionale; contratto predisposto |
 | Backend MIS locale `pasqal_local` | Implementato: compilazione pesata DMM della QUBO canonica e simulazione locale. |
 | Backend MIS `pasqal_cloud_emulator` | Implementato: compilazione pesata DMM e solo servizio `EMU_FREE`, senza fallback non pesato. |
@@ -153,25 +163,12 @@ già inviato a parametri fissi si recupera senza selettori. Il recupero del
 backend non invia job, non crea un finale assente, non riprende COBYLA e non
 riavvia il workflow sperimentale.
 
-La fase 1 storica a parametri fissi è riuscita: run `ptf_12_reduce_ibm_qpu`,
-job `dc6s39uq4uuc73ac3cj0` su `ibm_marrakesh`, 1000 shot. I problemi Aer e QPU sono
-identici; gli obiettivi finali del portafoglio sono rispettivamente
-`-0.12650455010750242` e `-0.11897876290435219`. Questa prova non valida il ciclo
-variazionale su hardware. Il ciclo variazionale è implementato e validato
-offline con test mirati IBM e documentazione; la prova hardware richiede ancora
-limiti espliciti per job, shot e tempo. Non si dichiara superata l'intera suite: ulteriori test
-sono in corso e cinque failure di baseline sono confermate anche su HEAD.
-
 Il resolver IBM predisposto per il cloud accetta credenziali esplicite, quindi
 la coppia di variabili d'ambiente `IBM_QUANTUM_TOKEN` e
 `IBM_QUANTUM_INSTANCE`, oppure un profilo INI isolato nel file privato
 `~/.ibm/credentials`, con chiavi `token` e `instance`. Una fonte incompleta
 fallisce senza combinarsi con altre fonti. Il formato è proprio di QReduce;
 la disponibilità del resolver non surroga i requisiti del backend cloud.
-
-La migrazione dei backend Pasqal è implementata nel codice; il percorso
-hardware è stato rimosso. Le prove storiche su due istanze non costituiscono
-una prova remota end-to-end del backend QReduce.
 
 La scelta del solver cambia la ricerca, non l'obiettivo MWIS:
 la QUBO canonica del round e` la fonte di verita`. La compilazione Pasqal deve
@@ -943,11 +940,9 @@ Il workflow Braket usa gli stessi input di generazione, grafo, riduzione e
 solve classico della CLI Portfolio MV. Verifica le capacità del dispositivo
 sulla QUBO del primo round durante il preflight e prima di ogni invio sui dati
 del round corrente. Può inviare un job per round; il recupero rilegge soltanto
-i job correlati e si ferma se manca il job del round corrente. Il benchmark
-storico e i suoi notebook restano separati in `braket ptf12`.
+i job correlati e si ferma se manca il job del round corrente.
 La UIX Portfolio MV genera solo comandi: preflight come impostazione iniziale,
-submit con `--confirm-budget` dopo conferma per quella configurazione. Il preset
-IonQ blocca ARN e regione; SV1 è facoltativo per il confronto offline.
+submit con `--confirm-budget` dopo conferma per quella configurazione.
 UIX e CLI non espongono il ruolo IAM o il bucket S3 come parametri: usano i
 default dell'SDK Braket. Il preflight risolve il ruolo in sola lettura e non
 verifica il bucket, che l'SDK può creare al submit confermato. Un journal lega

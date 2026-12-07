@@ -67,7 +67,8 @@ test('real portfolio fixtures and inversion', {skip: !localOutputs}, async () =>
     pipeline: {baseline: {state: 'numeric', seconds: 60}, comparison: {state: 'unlimited', seconds: null}}
   });
   assert.equal(a.reduction.state, 'not_applicable');
-  assert.deepEqual(b.reduction.rounds[0].graph, {nodes: 100, edges: 1123});
+  assert.equal(b.reduction.rounds[0].graph.nodes, 100);
+  assert.equal(b.reduction.rounds[0].graph.edges, 1123);
   assert.equal(b.reduction.rounds[0].backend.mode, 'local');
   assert.equal(b.retained.length, 38);
   assert.equal(report.baselineExcludedCount, 13);
@@ -164,7 +165,7 @@ test('round artifact supplements nested graph and timing preserves zero', async 
   files['run_manifest.json'] = JSON.stringify(manifest);
   files['round_00_result.json'] = JSON.stringify({round_index: 0, mis_compilation_result: {compiled_job: {compiled_problem: {graph: {node_ids: ['a', 'b'], edges: []}}}}});
   const run = adaptPortfolio(await importRun(files));
-  assert.deepEqual(run.reduction.rounds[0].graph, {nodes: 2, edges: 0});
+  assert.deepEqual(run.reduction.rounds[0].graph, {nodes: 2, edges: 0, densityPercent: 0, meanDegree: 0, maxDegree: 0});
   assert.equal(run.reduction.rounds[0].backend.mode, 'local');
   assert.equal(run.timings.endToEnd, 0); assert.equal(run.timings.mis, 0);
 });

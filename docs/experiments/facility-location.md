@@ -41,23 +41,86 @@ x_{ij} &\le \delta_i && \forall i\in I,\ j\in J && \text{(collegamento)},\\
 \end{aligned}
 $$
 
-Quando la riduzione esclude una sede, il modello residuo aggiunge i fissaggi
-$\delta_i=0$ e $x_{ij}=0$ per tutti i suoi clienti. Questi fissaggi
-sono euristici e non garantiscono la conservazione dell'ottimo originale.
-Prima della traduzione per CPLEX o SCIP, la compattazione sostituisce i valori
-delle aperture e assegnazioni delle sedi escluse cumulativamente. Il risultato
-conserva la mappa per ricostruire tutte le variabili prima del post-check;
-l'export contiene invece il modello nativo compatto.
+## 3. Costruzione del grafo di riduzione
 
-## 3. CLI unificata
+### Nodi e pesi
+
+Ogni nodo rappresenta una sede ancora disponibile nel round. Si calcolano la
+domanda totale $D$, la capacità utile $U_i$ (non ha senso premiare la capacità
+eccedente tutta la domanda) e una stima del costo $P_i$. Quest'ultima somma al
+costo fisso il costo medio di allocazione per unità di domanda, moltiplicato
+per la capacità utile. Non è il costo di un'allocazione ottimizzata:
+
+$$
+D = \sum_j d_j, \qquad U_i = \min(u_i, D), \qquad
+P_i = f_i + U_i \frac{\sum_j c_{ji}}{D}.
+$$
+
+La convenienza $B_i$ è $1 - P_i / \max_k P_k$; se tutte le stime di costo
+sono zero, vale 1 per tutte le sedi. Il peso del nodo è:
+
+$$
+w_i = \epsilon + (1-\epsilon)
+\left(\alpha\frac{U_i}{\max_k U_k} + (1-\alpha)B_i\right).
+$$
+
+- **`--alpha`** (default `0.5`) bilancia capacità utile e convenienza di
+  costo. Con `0` conta solo la convenienza; con `1` solo la capacità utile.
+- **`--epsilon`** (default `0.01`) imposta il peso minimo. Aumentarlo
+  comprime le differenze tra i pesi; non si limita ad alzare quelli più bassi.
+  Con `1` tutti i pesi sono uguali e il MWIS massimizza il numero di nodi.
+
+Questi due parametri cambiano i pesi, non gli archi.
+
+### Criteri per gli archi
+
+Un arco segnala che due sedi appaiono **ridondanti** perché hanno capacità
+simili e risultano convenienti per clienti simili.
+
+Per ogni sede si ordinano i clienti per costo unitario $c_{ji}/d_j$, a parità
+di costo per indice del cliente. Si aggiungono i clienti al profilo in
+quest'ordine fino a raggiungere la quota di domanda totale desiderata. Per due
+sedi, la sovrapposizione è la domanda dei clienti comuni divisa per quella dei
+clienti presenti in almeno uno dei profili. La differenza relativa di capacità
+è la differenza assoluta tra le capacità **nominali** divisa per la maggiore
+delle due.
+
+- **`--profile-fraction`** (default `0.5`) è la frazione di **domanda
+  totale** da coprire nel profilo, non la frazione del numero di clienti né
+  della capacità della sede. L'ultimo cliente è incluso per intero, perciò
+  la domanda cumulata può superare la soglia. Con `1`, tutti i profili
+  contengono tutti i clienti e la sovrapposizione vale sempre 1.
+- **`--overlap-threshold`** (default `0.5`) è la sovrapposizione minima
+  per aggiungere un arco. Una domanda di 60 unità in comune su 100
+  nell'unione dà `0.60` e supera la soglia predefinita. Alzare la soglia
+  rende meno permissivo il test.
+- **`--capacity-difference`** (default `0.25`) è la differenza relativa
+  massima per aggiungere un arco. Due sedi da 100 e 80 unità differiscono
+  di `0.20`, che rientra nella soglia predefinita. Alzare la soglia rende
+  più permissivo il test.
+
+Un arco si crea solo se **entrambi** i test passano, anche in caso di
+uguaglianza con le rispettive soglie. Pesi e profili si calcolano
+sull'istanza originale; il grafo di un round contiene solo le sedi ancora
+disponibili.
+
+### Ruolo del MWIS
+
+Il MWIS (*maximum-weight independent set*) cerca un insieme di nodi senza
+archi interni che massimizzi la somma dei pesi del grafo. Il risultato orienta
+la scelta delle sedi candidate al MILP residuo, senza imporne l'apertura.
+Un arco non vieta di aprire entrambe le sedi nel problema originale e la
+riduzione non garantisce di conservarne l'ottimo. La baseline non usa il grafo.
+
+## 4. CLI unificata
 
 ```bash
 poetry run python -m qreduce.experiments.facility_location.run --help
 ```
 
-## 4. Parametri
+## 5. Parametri
 
-### 4.1 Ingresso e configurazione
+### 5.1 Ingresso e configurazione
 
 | Parametro | Significato e condizioni |
 | --- | --- |
@@ -67,7 +130,7 @@ poetry run python -m qreduce.experiments.facility_location.run --help
 | `--log-config` | Percorso della configurazione YAML dei log; se omesso si usa `QREDUCE_LOG_CONFIG`, altrimenti la configurazione predefinita del repository se presente. |
 | `-h`, `--help` | Mostra la guida ed esce. |
 
-### 4.2 Riduzione e solver
+### 5.2 Riduzione e solver
 
 | Parametro | Significato e condizioni |
 | --- | --- |
@@ -92,14 +155,10 @@ poetry run python -m qreduce.experiments.facility_location.run --help
 | `--min-reduction-ratio` | Numero finito in `[0, 1]`, predefinito `0.1`: soglia minima della frazione di riduzione. |
 | `--model-export` | Flag, disattivato per default: richiede l'esportazione del modello classico residuo. |
 
-L'API Python usa i corrispondenti nomi con underscore, ad esempio
-`max_end_to_end_runtime_seconds`. Il benchmark Python confronta una baseline e
-un run ridotto configurato con `mis_solver_id="dwave_simulated_annealing"`.
 
-### 4.3 Policy del grafo
+### 5.3 Policy del grafo
 
-Questi parametri sono numeri finiti e controllano il grafo euristico usato
-nei round di riduzione; i profili sono costruiti sull'istanza originale.
+Questi parametri sono numeri finiti e controllano il grafo di riduzione.
 
 | Parametro | Significato e valori ammessi |
 | --- | --- |
@@ -109,43 +168,85 @@ nei round di riduzione; i profili sono costruiti sull'istanza originale.
 | `--overlap-threshold` | Sovrapposizione minima dei profili, pesata per domanda, per creare un arco; in `[0, 1]`, predefinita `0.5`. |
 | `--capacity-difference` | Differenza relativa massima tra capacità per creare un arco, in `[0, 1]`; predefinita `0.25`. Anche la soglia di sovrapposizione deve essere soddisfatta. |
 
-## 5. Directory degli artifact
+## 6. Directory degli artifact
 
 La directory radice predefinita è `outputs/facility_location`; `--output-root`
 la sostituisce. Il manifest usa lo schema `1.1`.
 
-## 6. Note specifiche
+Nella scheda **Confronto**, la sezione **Struttura del grafo MWIS** mostra per
+ogni round nodi, archi, densità percentuale, grado medio (inclusi i nodi
+isolati) e grado massimo. Le metriche descrivono il grafo registrato per la
+riduzione, non il MILP residuo. Per la baseline compare **Non applicabile**;
+se il grafo del round manca o non è valido, compare **Non disponibile**.
+Per aggiornare il catalogo dagli artifact esistenti, eseguire dalla root del
+repository e ricaricare la pagina; non occorre rilanciare i solver:
 
-[Esempio locale e istruzioni per i cataloghi](README.md#facility-location-esempio-locale-e-cataloghi).
+```bash
+poetry run python -m qreduce.experiments.facility_location.catalog runs
+```
 
-Facility Location possiede formulazione, adapter e post-check. La baseline
-risolve il modello completo senza MWIS. Nel percorso ridotto il workflow
-applica il manifest, risolve con il backend classico configurato e verifica
-domanda, capacità e fissaggi sul problema originale.
+## 7. Note specifiche
 
-Il grafo ausiliario rappresenta ridondanza euristica tra sedi, non vincoli di
-incompatibilità del problema. Le sedi indispensabili per conservare capacità
-complessiva sufficiente sono protette dall'esclusione, non obbligate ad aprire.
-Con collegamenti completi e domanda frazionabile, una capacità complessiva
-sufficiente permette di soddisfare la domanda. L'ottimalità del residuo non
-certifica quella del modello originale.
+### 7.1 Come leggere il modello
 
-Le istanze OR-Library sono dati esterni e i file `.txt` restano locali, fuori
-da Git; la CLI non li scarica automaticamente. Il manifest elenca almeno un
-rappresentante di ciascun gruppo ufficiale (IV–XIII e A–C) e registra le
-impronte dei file. Per A, B e C, il nome del file indica la capacità uniforme
-che sostituisce il segnaposto `capacity` nel file originale. Gli ottimi di
-riferimento sono associati ai byte esatti delle istanze numeriche.
+La formulazione del §2 è un modello lineare misto-intero (MILP). Per ogni sede
+$i$, la variabile binaria $\delta_i$ indica se è aperta: se vale 1 si paga il
+costo fisso $f_i$ e si rende disponibile la capacità $u_i$. La variabile
+continua $x_{ij}$ è la **frazione** della domanda del cliente $j$ servita dalla
+sede $i$: la quantità effettiva è $d_j x_{ij}$. La funzione obiettivo somma i
+costi fissi di apertura e i costi di allocazione $c_{ji}x_{ij}$.
 
-Il recovery espande il dominio nel round corrente, senza aumentare il cap né
-campionare di nuovo il MWIS. Configurare più round non garantisce che vengano
-eseguiti: il workflow può
-terminare al primo round con successo o successo parziale. Nei confronti con
-la baseline usare tempi di ambito coerente: il tempo della pipeline include
-i tentativi, mentre il caricamento è registrato separatamente; il solo tempo
-dell'ultimo solve non è confrontabile con il tempo end-to-end della baseline.
+Il coefficiente $c_{ji}$ è il costo per servire **tutta** la domanda del
+cliente $j$ dalla sede $i$, non il costo per unità. Se il cliente richiede
+80 unità, $c_{ji}$ vale 200 euro e la sede ne serve un quarto, l'allocazione
+impegna 20 unità di capacità e costa 50 euro. Non si moltiplica il costo una
+seconda volta per la domanda.
 
-## 7. Riferimenti
+I vincoli richiedono che le frazioni di ciascun cliente sommino a 1, che il
+carico di ogni sede rientri nella sua capacità e che una sede chiusa non serva
+clienti.
+
+### 7.2 Due esempi pratici
+
+Gli esempi usano volumi aggregati su uno stesso periodo: si può dividere il
+volume tra sedi, senza dover dividere una singola pratica o un singolo ordine.
+
+| Termine | Banca: rete di uffici per la gestione delle pratiche | Logistica: rete di magazzini per la distribuzione |
+| --- | --- | --- |
+| Sedi candidate $i$ | Uffici che la banca può attivare per evadere pratiche standard dei clienti. | Magazzini che il distributore può attivare per rifornire i negozi. |
+| Clienti $j$ e domanda $d_j$ | Ogni cliente del modello è un gruppo di clienti bancari, ad esempio un bacino territoriale. La domanda è il numero atteso di pratiche standard al mese del gruppo. | Ogni cliente è un negozio. La domanda è il volume di merce richiesto in un mese, ad esempio in pallet equivalenti. |
+| Capacità $u_i$ | Numero di pratiche standard che l'ufficio può evadere in un mese. | Volume massimo che il magazzino può movimentare in un mese. |
+| Costo fisso $f_i$ | Costo mensile per tenere operativo l'ufficio, per esempio affitto e presidio minimo. | Costo mensile per tenere operativo il magazzino, per esempio affitto e personale di base. |
+| Costo di allocazione $c_{ji}$ | Costo variabile stimato per evadere tutte le pratiche mensili del gruppo $j$ nell'ufficio $i$. | Costo variabile stimato per preparare e trasportare tutta la merce mensile del negozio $j$ dal magazzino $i$. |
+| Decisioni $\delta_i$ e $x_{ij}$ | Quali uffici attivare e quale quota delle pratiche di ciascun gruppo assegnare a ogni ufficio. | Quali magazzini attivare e quale quota del fabbisogno di ciascun negozio spedire da ogni magazzino. |
+
+Per esempio, un bacino bancario con 400 pratiche attese può assegnarne 300 a
+un ufficio e 100 a un altro: le quote sono 0,75 e 0,25. Un negozio che
+richiede 80 pallet equivalenti può riceverne 20 da un magazzino e 60 da un
+altro. In entrambi i casi si assume che ogni sede possa servire ogni cliente
+del modello e che i costi variabili siano proporzionali al volume allocato.
+Se invece un cliente deve essere assegnato a un'unica sede o alcuni
+collegamenti non sono ammessi, serve una formulazione diversa.
+
+### 7.3 Che cosa cambia con la riduzione
+
+In baseline il solver risolve il modello completo, senza usare il grafo.
+Con la riduzione, per ogni sede esclusa dal dominio candidato si fissano a
+zero sia l'apertura $\delta_i$ sia tutte le allocazioni $x_{ij}$. Le sedi
+mantenute restano candidate: è il solver del MILP residuo a decidere se
+aprirle.
+
+La pipeline protegge dall'esclusione le sedi la cui rimozione, da sola,
+farebbe scendere la capacità disponibile sotto la domanda totale. Verifica
+anche la capacità dell'intero dominio candidato: più esclusioni ammissibili
+singolarmente potrebbero lasciare capacità insufficiente se applicate
+insieme. Con collegamenti completi e domanda frazionabile, una capacità
+complessiva sufficiente permette di soddisfare la domanda. Questo tutela
+la **fattibilità**, non l'**ottimalità** sul modello originale: il grafo
+potrebbe comunque portare a escludere una sede utile nella soluzione di
+costo minimo.
+
+## 8. Riferimenti
 
 - [OR-Library: capacitated warehouse location](https://people.brunel.ac.uk/~mastjjb/jeb/orlib/capinfo.html): formato e istanze benchmark del problema.
 - [SCIP Optimization Suite](https://www.scipopt.org/): documentazione di un solver per programmazione mista intera.

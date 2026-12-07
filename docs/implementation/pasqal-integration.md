@@ -1,8 +1,6 @@
 # Integrazione Pasqal: stato e limiti
 
-Questa pagina descrive il codice presente nel workspace. Il [piano di migrazione](../../PIANO-MIGRAZIONE-PASQAL-MWIS.md) documenta obiettivi e motivazioni, non costituisce di per sé una prova remota del backend.
-
-I backend registrati sono `pasqal_local` e `pasqal_cloud_emulator`, quest'ultimo solo con `EMU_FREE`. Non sono disponibili nuovi invii QPU o fallback non pesati; il recupero dei riferimenti storici rimane in lettura. Il gruppo Poetry `experiments` installa Pulser e l'SDK cloud; il backend locale non richiede credenziali. La disponibilità dipende dalle versioni installate e dall'accesso al servizio.
+I backend registrati sono `pasqal_local` e `pasqal_cloud_emulator` (solo `EMU_FREE`); non sono previsti nuovi invii QPU. Il recupero dei batch storici opera in sola lettura.
 
 ## Compilazione pesata e fedeltà
 
@@ -88,32 +86,9 @@ artefatti e dei riferimenti storici supportati.
 
 ## Emulatore cloud `pasqal_cloud_emulator`
 
-QReduce implementa l'esecuzione remota su emulatori Pasqal Cloud tramite il
-backend `pasqal_cloud_emulator`. Questo backend è separato da `pasqal_local` e
-richiede:
-- Le dipendenze del gruppo Poetry `experiments`
-- Credenziali Pasqal Cloud configurate
-- Selezione esplicita del servizio emulatore
-
-### Installazione
-
-```bash
-# Pulser/QuTiP e SDK Pasqal Cloud
-poetry install --with experiments
-```
-
-### Backend `pasqal_cloud_emulator`
-
-Il backend `pasqal_cloud_emulator` compila localmente con Pulser ed esegue
-remotamente su Pasqal Cloud. Caratteristiche:
-
-- **Compilazione locale**: usa Pulser/WeightedAnalogDevice e il compilatore DMM condiviso con il locale
-- **Presolve**: grafi senza archi sono risolti esattamente senza invio cloud
-- **Servizio esplicito**: richiede `_emulator_service` (solo `emu_free` supportato)
-- **Solo servizio gratuito**: nessun consenso sintetico e nessun fallback a servizi a pagamento
-- **Verifica prima del POST**: ricostruisce e ricompila la sequenza, verificando
-  binding, coordinate, detuning e fedeltà del payload
-- **Persistenza pre-polling**: il batch ID viene salvato atomicamente prima della prima lettura
+Il backend richiede il servizio esplicito `emu_free`. Prima del POST
+ricostruisce e ricompila la sequenza, verificando binding, coordinate,
+detuning e fedeltà del payload. Il batch ID è persistito prima del polling.
 
 ### Architettura invio/polling
 
@@ -164,41 +139,6 @@ standard; se è presente ma non valida, il backend restituisce un errore.
 Il bundle temporaneo viene rimosso e l'ambiente del processo ripristinato
 al termine. Durante l'operazione la variabile è visibile a tutto il processo;
 non vengono modificati il contesto `ssl` globale, la shell o i file di sistema.
-
-### Uso dalla CLI
-
-```bash
-python -m qreduce.experiments.portfolio_mv \
-  --run-id test-cloud \
-  --asset-count 6 --graph-edge-mode correlation_only --correlation-threshold 0.9 \
-  --mis-solver-id pasqal_cloud_emulator \
-  --pasqal-emulator-service emu_free \
-  --pasqal-shots 100
-```
-
-Questo comando invia un batch reale se il grafo richiede esecuzione remota.
-
-Il configuratore Portfolio MV offre **Pasqal Cloud (EMU_FREE)** solo con la
-riduzione attiva. Usa lo stesso campo Shot di Pasqal locale, ma accetta anche
-un limite temporale globale positivo. La UIX genera il comando senza leggere credenziali, inviare
-batch o recuperarli; per il recupero si usa il sottocomando CLI `recover-pasqal`.
-
-### Credenziali
-
-Le credenziali sono risolte in ordine:
-1. Variabili d'ambiente: `PASQAL_USERNAME`, `PASQAL_PASSWORD`, `PASQAL_PROJECT_ID`
-2. File profilo: `~/.pasqual/credentials`
-
-Esempio di file profilo (da creare manualmente, NON committare):
-
-```ini
-[default]
-username = <your-pasqal-email>
-password = <your-pasqal-password>
-project_id = <your-project-id>
-```
-
-Proteggere il file con ACL appropriati e non sincronizzarlo su cloud.
 
 ### Persistenza e recupero dei job
 
@@ -263,8 +203,8 @@ classi SDK reali con richieste HTTP intercettate. Il flusso CLI verificato è
 end-to-end solo nel processo di test, non verso Pasqal Cloud. Non è documentata
 qui alcuna prova remota end-to-end del backend DMM QReduce su `EMU_FREE`; i
 mock non dimostrano accettazione o esecuzione del payload da parte del servizio.
-Le prove DMM su due istanze citate nel piano riguardano la compatibilità della
-codifica, non questo backend. I test coprono:
+Le prove DMM su due istanze riguardano la compatibilità della codifica,
+non questo backend. I test coprono:
 - Validazioni di configurazione e parametri
 - Presolve per grafi senza archi
 - Persistenza e recupero job reference

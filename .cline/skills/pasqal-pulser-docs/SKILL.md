@@ -57,10 +57,9 @@ nodes; cases whose fidelity cannot be verified are rejected. Edgeless presolve
 uses no shots or submission.
 
 New hardware execution and the unweighted fallback are removed; historical batch
-recovery remains read-only and obsolete configurations are rejected. The
-[migration plan](../../../PIANO-MIGRAZIONE-PASQAL-MWIS.md) records outstanding
-verification: local and mocked tests do not establish a remote end-to-end run
-of the migrated QReduce backend. Earlier two-instance remote DMM compatibility
+recovery remains read-only and obsolete configurations are rejected. Local and
+mocked tests do not establish a remote end-to-end run of the migrated QReduce
+backend. Earlier two-instance remote DMM compatibility
 experiments were not that backend test. Consult current code and do not invent
 verification results.
 

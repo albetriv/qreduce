@@ -2,8 +2,13 @@
 
 import json
 
+import pytest
+
 from qreduce.experiments.artifacts import load_experiment_run
-from qreduce.experiments.facility_location.analysis import comparison_record
+from qreduce.experiments.facility_location.analysis import (
+    _round_graph_metrics,
+    comparison_record,
+)
 from qreduce.experiments.facility_location.catalog import (
     INSTANCE_DIRECTORY,
     write_instance_catalog,
@@ -56,6 +61,7 @@ def test_run_catalog_checks_artifacts_and_projects_verified_metrics(tmp_path):
     record, = _read_catalog(destination)
     assert record == comparison_record(load_experiment_run(finished.run_directory))
     assert record["role"] == "baseline"
+    assert record["graph_rounds"] == []
     assert record["objective"] == 8
     assert record["reference"] is None
     assert record["postcheck_passed"] is True
@@ -68,3 +74,31 @@ def test_run_catalog_checks_artifacts_and_projects_verified_metrics(tmp_path):
     path.write_text(json.dumps(payload))
     assert write_run_catalog(output_root, destination)[0] == 0
     assert _read_catalog(destination) == []
+
+
+@pytest.mark.parametrize(
+    ("nodes", "edges", "expected"),
+    [
+        (list("abcde"), [["a", "b"], ["b", "c"], ["c", "d"]], (5, 3, 30, 1.2, 2)),
+        (["a"], [], (1, 0, 0, 0, 0)),
+        ([], [], (0, 0, 0, 0, 0)),
+        (["a", "b"], [["a", "b"], ["b", "a"]], None),
+        (["a"], [["a", "b"]], None),
+        (["a"], [["a", "a"]], None),
+        (["a", "a"], [], None),
+        (["a"], None, None),
+    ],
+)
+def test_round_graph_metrics_use_recorded_topology(nodes, edges, expected):
+    graph = {"node_ids": nodes, "edges": edges}
+    round_result = {"mis_compilation_result": {"compiled_job": {"compiled_problem": {"graph": graph}}}}
+    metrics = _round_graph_metrics(round_result)
+    assert metrics == (
+        None if expected is None else dict(zip(
+            ("nodes", "edges", "densityPercent", "meanDegree", "maxDegree"), expected, strict=True,
+        ))
+    )
+
+
+def test_round_without_compiled_graph():
+    assert _round_graph_metrics({"mis_compilation_result": {"compiled_job": None}}) is None

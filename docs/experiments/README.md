@@ -6,7 +6,7 @@ le policy di grafo e il post-check. L'orchestratore sperimentale gestisce
 baseline, round, recovery e scelta del backend residuo in base alla
 configurazione; il runner pubblica i risultati.
 
-## Organizzazione per famiglia
+## 1. Organizzazione per famiglia
 
 Ogni famiglia di problemi occupa una struttura dedicata:
 
@@ -25,7 +25,7 @@ universale da modelli MIP generici. Gli esperimenti restano nel repository e
 sono esclusi dal wheel. I benchmark del solo core MWIS sono distinti dagli
 esperimenti end-to-end.
 
-## Solve del residuo e verifica
+## 2. Solve del residuo e verifica
 
 La baseline risolve il modello completo senza chiamare `run_reduction` e
 senza backend MWIS. Nei run ridotti, ogni round produce un dominio candidato
@@ -48,7 +48,9 @@ del manifest degli artifact. Versioni non supportate sono rifiutate: gli
 output storici restano invariati e i run in formato dismesso vanno rigenerati
 per aprirli con gli strumenti correnti.
 
-## Prove CLI locali
+<a name="prove-cli-locali"></a>
+
+## 3. Prove CLI locali
 
 Installare il gruppo Poetry `experiments` e lanciare la pipeline relativa ad un determinato experiments.
 
@@ -59,7 +61,7 @@ poetry run python -m qreduce.experiments.portfolio_mv ...
 poetry run python -m qreduce.experiments.portfolio_sr ...
 ```
 
-## Infrastruttura condivisa
+## 4. Infrastruttura condivisa
 
 Runner, lettura degli artifact e loader sono condivisi tra tutte le famiglie:
 
@@ -78,7 +80,7 @@ pubblicato come risultato analizzabile.
 - Errori di serializzazione o pubblicazione causano l'eccezione e nessuna
   directory finale; il cleanup rimuove i file temporanei.
 
-## Convenzioni degli artifact
+## 5. Convenzioni degli artifact
 
 Ogni run produce una directory `{output_root}/{run_id}/` contenente:
 
@@ -128,7 +130,7 @@ L'opzione `--output-root` sostituisce questo default: il runner usa
 Il `run_id` deve essere unico nella root di output; directory esistenti non
 vengono sovrascritte.
 
-## Famiglie disponibili
+## 6. Famiglie disponibili
 
 | Famiglia            | Stato         | Guida                                    |
 |---------------------|---------------|------------------------------------------|
@@ -139,7 +141,7 @@ vengono sovrascritte.
 Le guide delle famiglie disponibili descrivono i modelli, i parametri CLI e le
 directory degli artifact; il comando `--help` mostra le opzioni disponibili.
 
-## Anteprime sperimentali non eseguibili
+## 7. Anteprime sperimentali non eseguibili
 
 Queste guide descrivono proposte di esperimenti, senza configuratore né CLI:
 
@@ -148,7 +150,7 @@ Queste guide descrivono proposte di esperimenti, senza configuratore né CLI:
 - [Cessione di crediti deteriorati](./cessione-crediti-deteriorati.md)
 - [Pianificazione degli audit interni](./pianificazione-audit-interni.md)
 
-## Configuratori HTML
+## 8. Configuratori HTML
 
 La directory [`uix/`](../../uix/) contiene configuratori HTML per generare
 comandi CLI interattivamente. Le pagine sono statiche, apribili direttamente
@@ -160,72 +162,26 @@ da filesystem senza server.
 | [experiment_portfolio_sr.html](../../uix/experiment_portfolio_sr.html) | portfolio_sr |
 | [experiment_facility_location.html](../../uix/experiment_facility_location.html) | facility_location |
 
-[Esempio locale e cataloghi Facility Location](#facility-location-esempio-locale-e-cataloghi).
 
 La home [`uix/index.html`](../../uix/index.html) presenta in tre slide i
 fondamenti di QReduce, il confronto grafico tra MIS e MWIS e lo schema operativo.
 La scheda [Configuratore](../../uix/index.html#configuratore) raccoglie
 i configuratori disponibili e le anteprime con la rispettiva documentazione.
-I collegamenti alla documentazione aprono i file Markdown: a seconda del browser
-e dell'ambiente possono mostrare il testo sorgente o scaricare il file, anziché
-renderizzarlo. La vista Markdown di GitHub renderizza le formule; in locale usare
-un visualizzatore Markdown compatibile con la sintassi matematica dei documenti.
 
 I configuratori:
-- generano comandi CLI con sintassi Bash/Zsh;
-- supportano formato inline (una riga) e multilinea;
+- generano comandi CLI con sintassi Bash/Zsh (formto inline o multilinea);
 - includono solo i flag con valori diversi dai default;
 - mostrano icone informative (ⓘ) con descrizioni dei parametri;
 - non verificano la disponibilità dei solver o l'esistenza dei file.
 
-Nei configuratori Portfolio, con D-Wave Simulated Annealing e riduzione attiva,
-la scheda **Profilo di embedding attivo** mostra il numero di nodi, di
-collegamenti e il massimo numero di vicini per nodo del grafo target locale
-selezionato. Questi valori non misurano la capacità di una QPU reale né
-garantiscono che l'embedding riesca. Con **None** la scheda non compare.
+Nei report **Confronto**, durate e differenze di tempo sono arrotondate al
+secondo. Densità del grafo MWIS, grado medio e variazione percentuale
+dell'obiettivo sono visualizzati con al massimo due decimali. I valori
+originali restano invariati negli artefatti e nei calcoli.
 
-Nei configuratori **Portfolio SR** e **Portfolio MV**, accanto al profilo appare
-**Forza delle catene** solo con riduzione attiva e con Pegasus o Zephyr. **Auto
-bilanciato** non emette il flag: la pipeline usa `0.375 * lambda_edge` effettiva
-del QUBO. **Manuale** richiede un numero finito maggiore di zero prima di
-generare `--mis-chain-strength`. In **Confronto > Traccia per round** vengono
-mostrati politica e valore effettivo registrati, anche se il MIS fallisce dopo
-la compilazione. Gli artefatti storici non vengono ricalcolati.
+<a name="comandi-preferiti"></a>
 
-### Facility Location: esempio locale e cataloghi
-
-Dalla root del repository, con `cap41.txt` presente localmente:
-
-```bash
-instance=data/benchmarks/or_library/capacitated_facility_location/cap41.txt
-poetry run python -m qreduce.experiments.facility_location.run "$instance" --run-id cap41_baseline
-poetry run python -m qreduce.experiments.facility_location.run "$instance" --run-id cap41_reduced \
-  --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing --mis-num-reads 64 \
-  --profile-fraction 0.03 --overlap-threshold 0.48
-poetry run python -m qreduce.experiments.facility_location.catalog instances
-poetry run python -m qreduce.experiments.facility_location.catalog runs
-```
-
-Aprire `uix/experiment_facility_location.html` direttamente da filesystem; non
-serve un server. Il primo catalogo elenca i file locali accettati dal parser e
-il numero di sedi, mostrato come massimo implicito del dominio candidato.
-Rigenerarlo dopo ogni aggiunta o rimozione e ricaricare la pagina. L'icona **ⓘ**
-accanto a **Percorso istanza** ricorda il comando di aggiornamento. Senza
-istanze catalogate la generazione del comando è bloccata. Il secondo catalogo
-legge gli artifact verificati e alimenta la scheda **Confronto**, senza invocare
-solver. Rigenerarlo dopo nuovi run o rimozioni; per indicizzare una radice
-diversa usare `catalog runs --output-root <directory>`. Entrambi gli snapshot
-sono salvati in `outputs/facility_location`.
-
-Il giudizio richiede una baseline e un run effettivamente ridotto, stesso hash
-dell'istanza, stessa formulazione, post-check superato e metriche complete. Il
-costo e le altre metriche restano consultabili per i run senza una riduzione
-verificata delle variabili libere, etichettati **riduzione tentata**. Il
-costo verificato è da minimizzare; il riferimento OR-Library è riportato a
-parte. Per entrambi si usa il tempo end-to-end della pipeline, non il tempo del
-solo solve finale.
-
-### Comandi preferiti
+### 8.1 Comandi preferiti
 
 Nel pannello destro di ciascun configuratore, **Comandi preferiti** offre:
 
@@ -241,41 +197,7 @@ rigenera il comando con validazione, riepilogo e formule correnti: non esegue
 comandi. Nessun preferito e caricato automaticamente; Ripristina default non
 cancella l'archivio.
 
-Il campo JSON `command` è uno snapshot storico, informativo e non autorevole:
-importazione ed esportazione lo conservano anche se differisce dai campi o usa
-opzioni obsolete. Carica non lo esegue né lo usa per ricostruire i campi: genera
-invece l'anteprima dalle impostazioni salvate con le regole correnti. Per
-aggiornare lo snapshot occorre salvare nuovamente il preferito. La validazione
-dell'archivio controlla che `command` sia una stringa, non la sua equivalenza
-con i campi; non considerarlo un comando verificato o sicuro da eseguire.
-
-Il nome segue le modifiche all'ID del run finché non è personalizzato.
-Svuotandolo, la proposta automatica riprende alla successiva modifica dell'ID.
-Carica ripristina il nome salvato come esplicito, anche se il campo del nome è
-stato modificato dopo la selezione; successive modifiche all'ID non lo cambiano.
-Ripristina default riallinea il nome all'ID ripristinato nelle tre famiglie.
-
-Nel portfolio MV, **Candidati MIS da aggregare** accetta un intero positivo
-e aggiunge `--num-source-mis-candidates`. Vuoto omette il flag e conserva il
-default CLI 1; in baseline il controllo è disabilitato e il flag omesso.
-Si selezionano fino al numero richiesto di candidati validi e distinti secondo
-ranking MWIS e filtro di diversità, non necessariamente i campioni più frequenti.
-Gli asset vengono uniti prima di applicare protezioni e cap del dominio;
-**Max item dominio** è un limite separato. I candidati disponibili possono
-essere meno di quelli richiesti: il campo non controlla la generazione degli shot.
-Il valore è incluso nei preferiti e negli archivi JSON. Caricare un vecchio
-preferito senza questo campo lo ripristina a vuoto, senza ereditare il valore
-della configurazione precedente.
-
 La persistenza usa `localStorage`, non cookie, server o file nel workspace.
-Non e sincronizzata tra Chrome, Firefox, profili o macchine. Su `file://`
-il comportamento dipende dal browser: mantenere una copia esportata, anche
-prima di spostare gli HTML o cancellare i dati del browser.
-Il test iniziale di scrittura/rilettura non garantisce persistenza tra sessioni.
-Se lo storage e indisponibile o una scrittura fallisce, un avviso indica che
-le modifiche restano solo in memoria fino a chiusura/ricaricamento: esportarle.
-Archivi illeggibili/incompatibili non vengono sovrascritti; modifiche rilevate
-da un'altra finestra richiedono di riaprire la pagina prima di salvare.
 
 Il JSON include identificatore applicazione, versione (1), famiglia e preferiti.
 L'import valida tutti i dati prima di applicarli e rifiuta versioni/famiglie,
@@ -284,19 +206,10 @@ rinominati con suffissi `(2)`, `(3)`, ecc., senza eliminare quelli esistenti.
 Limiti: nomi di 160 caratteri, 1000 preferiti, archivio e file importati di 5 MiB.
 Se la scrittura non e disponibile ma i dati sono leggibili, i preferiti esistenti
 restano consultabili ed esportabili.
-L'export richiede un download del browser: scegliere una destinazione fuori
-dal workspace, eventualmente sincronizzata. Il file puo contenere percorsi
-locali e altri valori configurati; condividerlo consapevolmente.
 
-**Verifica manuale in Chrome e Firefox**, separatamente, in profili normali:
+## 9. QPU, simulatori e backend MWIS
 
-1. Aprire lo stesso HTML via `file://`, salvare due configurazioni con nomi
-   in ordine inverso e verificare l'elenco alfabetico.
-2. Cambiare campi e formato, caricare un preferito e verificare comando,
-   riepilogo, controlli dipendenti e formule. Annullare/confermare una cancellazione.
-3. Chiudere completamente il browser, riaprire lo stesso HTML e verificare
-   la presenza dei preferiti. Non confondere questa prova con il controllo iniziale.
-4. Esportare fuori dal workspace, importare nell'altro browser e verificare
-   il ripristino; importare nuovamente e controllare i suffissi dei duplicati.
-5. Ripetere per tutti i configuratori; provare JSON errati e di altra famiglia.
-
+- [IBM Quantum](../../QPU_IBM.md)
+- [AWS / Amazon Braket](../../QPU_AWS.md)
+- [D-Wave](../../QPU_DWAVE.md)
+- [Pasqal](../../QPU_PASQAL.md)

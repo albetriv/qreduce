@@ -2,6 +2,7 @@
 
 import math
 import re
+from collections.abc import Mapping
 
 from qreduce.experiments import load_experiment_run
 from qreduce.experiments.artifacts import ExperimentRunArtifacts
@@ -41,6 +42,45 @@ def _metric(value, *, count=False):
     if count:
         return value if type(value) is int and value >= 0 else None
     return value if type(value) in (int, float) and math.isfinite(value) and value >= 0 else None
+
+
+def _round_graph_metrics(round_result: Mapping) -> dict | None:
+    graph = round_result
+    for key in ("mis_compilation_result", "compiled_job", "compiled_problem", "graph"):
+        graph = graph.get(key)
+        if not isinstance(graph, Mapping):
+            return None
+
+    node_ids, edges = graph.get("node_ids"), graph.get("edges")
+    if not isinstance(node_ids, list) or not isinstance(edges, list):
+        return None
+    degrees = {}
+    for node in node_ids:
+        if not isinstance(node, str) or not node.strip() or node in degrees:
+            return None
+        degrees[node] = 0
+    seen = set()
+    for edge in edges:
+        if not isinstance(edge, list) or len(edge) != 2 or not all(isinstance(node, str) for node in edge):
+            return None
+        left, right = edge
+        if left == right or left not in degrees or right not in degrees:
+            return None
+        pair = (left, right) if left < right else (right, left)
+        if pair in seen:
+            return None
+        seen.add(pair)
+        degrees[left] += 1
+        degrees[right] += 1
+
+    nodes, edge_count = len(degrees), len(edges)
+    return {
+        "nodes": nodes,
+        "edges": edge_count,
+        "densityPercent": 200 * edge_count / (nodes * (nodes - 1)) if nodes > 1 else 0,
+        "meanDegree": 2 * edge_count / nodes if nodes else 0,
+        "maxDegree": max(degrees.values(), default=0),
+    }
 
 
 def comparison_record(artifacts: ExperimentRunArtifacts) -> dict:
@@ -93,6 +133,10 @@ def comparison_record(artifacts: ExperimentRunArtifacts) -> dict:
         record["role"] = "reduced" if proven else "attempted"
     else:
         record["role"] = None
+    record["graph_rounds"] = [
+        {"index": round_result["round_index"], "graph": _round_graph_metrics(round_result)}
+        for round_result in artifacts.round_results
+    ]
     return record
 
 

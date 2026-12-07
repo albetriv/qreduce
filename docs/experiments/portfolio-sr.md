@@ -109,15 +109,47 @@ non richiede CPLEX; lo smoke test usa il binding locale con un timeout di
 2 secondi. Nessuno dei due verifica la soglia sperimentale dell'1% rispetto
 alla baseline.
 
-## 3. CLI unificata
+## 3. Costruzione del grafo di riduzione
+
+### Nodi e pesi
+
+Ogni nodo rappresenta un asset ancora disponibile nel round. Il suo peso è
+lo Sharpe individuale, $\mu_i/\sqrt{\Sigma_{ii}}$, diviso per il massimo
+calcolato sull'universo iniziale idoneo. I pesi non sono rinormalizzati quando
+il dominio si restringe. Il punteggio valuta il titolo da solo: non è il suo
+contributo allo Sharpe del portafoglio.
+
+### Criteri per gli archi
+
+Un arco segnala una possibile ridondanza tra due asset. In modalità
+`correlation_only` basta che la correlazione **con segno** raggiunga la soglia
+`--correlation-threshold` (default `0.80`). A differenza di Portfolio MV, una
+correlazione negativa non crea un arco, anche se forte in valore assoluto.
+
+La modalità `near_duplicate` (default) richiede anche che le differenze
+relative di rendimento e di varianza siano entrambe entro le rispettive soglie
+(default `0.15` ciascuna). Per i rendimenti si divide la differenza assoluta
+per il massimo tra i due valori assoluti e `1e-12`; per le varianze si divide
+per il massimo tra le due varianze e `1e-12`. L'uguaglianza con le soglie è
+ammessa. L'appartenenza allo stesso settore non genera archi.
+
+### Ruolo del MWIS
+
+Il MWIS (*maximum-weight independent set*) cerca un insieme di nodi senza
+archi interni che massimizzi la somma dei pesi del grafo. Il risultato orienta
+la scelta degli asset candidati al MIQP residuo, senza imporne la selezione.
+Gli archi non sono vincoli del portafoglio originale e la riduzione non
+garantisce di conservarne l'ottimo. La baseline non usa il grafo.
+
+## 4. CLI unificata
 
 ```bash
 poetry run python -m qreduce.experiments.portfolio_sr --help
 ```
 
-## 4. Parametri
+## 5. Parametri
 
-### 4.1 Esecuzione e dati
+### 5.1 Esecuzione e dati
 
 | Parametro | Significato, valori e default |
 |---|---|
@@ -136,7 +168,7 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 | `--selection-order` | Ordine di selezione: `alphabetical` (default), `sharpe_descending` o `random`. |
 | `--random-seed` | Seed intero opzionale per la selezione casuale. |
 
-### 4.2 Vincoli e grafo
+### 5.2 Vincoli e grafo
 
 | Parametro | Significato, valori e default |
 |---|---|
@@ -151,7 +183,7 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 | `--near-duplicate-max-return-diff` | Massima differenza relativa di rendimento per `near_duplicate`, finita e non negativa; default 0.15. |
 | `--near-duplicate-max-variance-diff` | Massima differenza relativa di varianza per `near_duplicate`, finita e non negativa; default 0.15. |
 
-### 4.3 Solver e riduzione
+### 5.3 Solver e riduzione
 
 | Parametro | Significato, valori e default |
 |---|---|
@@ -180,11 +212,11 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 
 Per fissare la forza in una run embedded, aggiungere per esempio `--mis-chain-strength 0.75`. Per riprodurre una run storica, usare il suo `_chain_strength` registrato: le nuove run senza override usano `balanced_v1`, non la precedente politica `uniform_torque_compensation`. È un'euristica per il simulatore locale, non un default per QPU; non modifica il repair.
 
-### 4.4 AWS Braket
+### 5.4 AWS Braket
 
 | Parametro | Significato, valori e default |
 |---|---|
-| `--braket-action`, `--confirm-budget` | `preflight` (default, senza invio) oppure `submit`, che richiede la conferma esplicita di spesa. |
+| `--braket-action`, `--confirm-budget` | `preflight` (esplicito in CLI, senza invio) oppure `submit`, che richiede la conferma esplicita di spesa. |
 | `--device-arn`, `--region` | Target Braket e regione, entrambi espliciti. |
 | `--profile`, `--instance-type`, `--s3-prefix` | Profilo AWS opzionale, tipo di istanza del job (default `ml.m5.large`) e prefisso S3 (default `qreduce/braket`). |
 | `--remote-runtime-seconds`, `--local-wait-seconds` | Budget temporale positivo per il job remoto e per l'attesa locale; la scadenza locale non cancella il job. |
@@ -197,7 +229,8 @@ Con zero round il comando non contiene opzioni MIS. Il solver classico resta
 selezionabile separatamente (`scip` o `cplex`).
 
 La CLI e le API `run_sharpe_portfolio_experiment` e
-`run_sharpe_portfolio_from_inputs` supportano tutti i backend registrati:
+`run_sharpe_portfolio_from_inputs` supportano tutti i backend registrati. La UIX espone solo D-Wave.
+Le opzioni specifiche sono:
 
 | Backend | Opzioni specifiche |
 | --- | --- |
@@ -221,7 +254,7 @@ Il preflight usa la stessa costruzione canonica MWIS della riduzione.
 restituisce un `ExperimentRun`. Ogni round verifica il target prima di inviare; i journal
 Braket di Sharpe sono separati da quelli di Portfolio MV (`.braket-jobs-sr/`).
 
-## 5. Directory degli artifact
+## 6. Directory degli artifact
 
 La radice predefinita è `outputs/portfolio_sr`; `--output-root` la sostituisce.
 Il manifest usa lo schema `1.1`. I run in formato dismesso vanno rigenerati.
@@ -244,7 +277,7 @@ stesso modello; export, mapping e fixing possono differire.
 Per gli esempi CLI e Python, inclusi i minimi per ticker, consultare il
 [README tecnico dell'esperimento](../../src/qreduce/experiments/portfolio_sr/README.md).
 
-## 6. Note specifiche
+## 7. Note specifiche
 
 [Esempi locali con riduzione e baseline](README.md#prove-cli-locali).
 
@@ -259,11 +292,6 @@ i ticker con rendimento medio annualizzato non superiore a `1e-12`; la
 covarianza è verificata per simmetria, diagonale positiva e semidefinitezza
 positiva con tolleranza numerica. La selezione avviene sull'universo idoneo.
 
-Gli archi del grafo indicano ridondanza euristica, non incompatibilità tra
-investimenti: `correlation_only` usa la correlazione con segno; `near_duplicate`
-richiede anche differenze relative di rendimento e varianza entro le rispettive
-soglie. La riduzione non garantisce di conservare l'ottimo originale.
-
 I controlli preliminari su universo iniziale e dominio ridotto rilevano capacità
 insufficiente per il budget di investimento, alcuni conflitti settoriali evidenti e casi in cui
 la cardinalità minima richiede troppi candidati o pesi minimi che eccedono il
@@ -273,13 +301,7 @@ Il postcheck verifica i pesi ricostruiti, la validità delle binarie, i pesi deg
 esclusi, i limiti individuali e la cardinalità, distinguendo integrità delle
 binarie e violazioni dei vincoli con le tolleranze previste.
 
-## 7. Riferimenti
-
-**IBM Aer:** per installazione, `--ibm-shots`, `--ibm-seed` e limiti del
-simulatore locale, vedere [IBM Aer e IBM Runtime](../../README.md#ibm-aer-e-ibm-runtime-su-qpu).
-
-**Stato Pasqal:** `pasqal_local` e `pasqal_cloud_emulator` implementano la compilazione pesata DMM e la verifica di fedeltà alla QUBO canonica prima del campionamento; il cloud usa solo `EMU_FREE`, senza fallback non pesato. La verifica è limitata alle istanze enumerabili e non garantisce campioni ottimi. Il percorso hardware è stato rimosso. Questa CLI espone solo il backend locale.
-
+## 8. Riferimenti
 
 - [Sharpe, The Sharpe Ratio (1994)](https://web.stanford.edu/~wfsharpe/art/sr/sr.htm): definizione e interpretazione del rapporto di Sharpe.
 - M. Mattesi et al., [Diversifying Investments and Maximizing Sharpe Ratio: a novel QUBO formulation](https://arxiv.org/abs/2302.12291), 2023: formulazione QUBO distinta dal MIQP e dai vincoli settoriali qui descritti.
