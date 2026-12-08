@@ -198,6 +198,38 @@ restano consultabili ed esportabili.
 
 ## 9. QPU, simulatori e backend MWIS
 
+### 9.1 Panoramica di tecnologie, paradigmi e fornitori di quantum computing
+
+La panoramica descrive il settore, non l'elenco dei backend supportati da QReduce.
+
+| Tecnologia Fisica | Paradigma di Calcolo | Fornitore | Casi d'Uso e Note Architetturali |
+| :--- | :--- | :--- | :--- |
+| **Superconduttori** (*Superconducting*) | **Gate-Based** (Universale) | **IBM** | Algoritmi universali (Shor, Grover, QAOA, VQE, QML). Alta velocità di gate (ns), richiede criogenia a ~10-15 mK. |
+| **Superconduttori** (*Superconducting*) | **Gate-Based** (Universale) | **Google** *(Quantum AI)* | Algoritmi universali e forte focus su correzione degli errori (QEC) e qubit logici. |
+| **Superconduttori** (*Superconducting*) | **Gate-Based** (Universale) | **Rigetti** | Architetture modulari multi-chiplet (*gate-based* universale). |
+| **Superconduttori** (*Superconducting*) | **Quantum Annealing** + **Gate-Based** *(dual-rail)* | **D-Wave** | Storico leader nell'ottimizzazione combinatoria (QUBO/Ising su migliaia di qubit) con sviluppo parallelo di architettura *gate-based*. |
+| **Ioni Intrappolati** (*Trapped Ions*) | **Gate-Based** (Universale) + **Simulazione Analogica** | **Quantinuum** | Riferimento per fedeltà dei gate (>99,9%), qubit logici e architettura QCCD; connettività *all-to-all*. |
+| **Ioni Intrappolati** (*Trapped Ions*) | **Gate-Based** (Universale) | **IonQ** | Sistemi scalabili e modulari (*Forte*, *Tempo*) con lunga coerenza e connettività *all-to-all*. |
+| **Ioni Intrappolati** (*Trapped Ions*) | **Gate-Based** (Universale) | **AQT** *(Alpine Quantum Technologies)* | Principale player europeo su ioni intrappolati con sistemi installabili in rack standard. |
+| **Atomi Neutri** (*Neutral Atoms*) | **Gate-Based** (Universale) + **Simulazione Analogica** (*Rydberg*) | **Pasqal** | Array riconfigurabili di atomi neutri; eccellenti sia per simulazione di Hamiltoniane sia per esecuzione digitale *gate-based*. |
+| **Atomi Neutri** (*Neutral Atoms*) | **Simulazione Analogica** (*AHS, Rydberg*) | **QuEra** (*Aquila*) | Si programmano la disposizione degli atomi e i controlli laser nel tempo, non un circuito a porte. |
+| **Qubit Topologici** (*Majorana*) | **Gate-Based** (Universale protetto) | **Microsoft** *(Azure Quantum)* | Protezione topologica intrinseca contro il rumore locale tramite quasiparticelle di Majorana. |
+
+#### Nota sugli aggregatori cloud
+
+Molti di questi sistemi (e di altri fornitori del settore) sono accessibili senza dover stipulare contratti diretti con ciascun produttore tramite aggregatori cloud multi-piattaforma, tra cui:
+
+- **Amazon Braket:** offre accesso a simulatori e a QPU di più fornitori.
+  A seconda del dispositivo si invia un **circuito digitale a porte**
+  (per esempio IonQ Forte-1, IQM Garnet o Rigetti Cepheus-1-108Q) oppure
+  un **programma analogico AHS** (*Analog Hamiltonian Simulation*, per
+  esempio QuEra Aquila).
+- **Microsoft Azure Quantum:** funge sia da piattaforma per l'hardware proprietario di **Microsoft**, sia da aggregatore per sistemi di terze parti (tra cui **Pasqal**, **Rigetti**, **Quantinuum**, **IonQ**, Atom Computing).
+
+*(Nota: **IBM** e **Google** operano principalmente tramite i propri ambienti dedicati — rispettivamente **IBM Quantum Platform** e accesso riservato/partnership su **Google Cloud** — mentre **D-Wave** utilizza il proprio portale cloud **D-Wave Leap**).*
+
+### 9.2 Risorse per fornitore
+
 - [IBM Quantum](../QPU_IBM.md)
 - [AWS / Amazon Braket](../QPU_AWS.md)
 - [D-Wave](../QPU_DWAVE.md)
