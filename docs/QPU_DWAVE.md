@@ -121,29 +121,41 @@ nodi rappresentano qubit e gli archi indicano quali coppie possono essere
 accoppiate. QReduce usa grafi ideali di queste famiglie come destinazioni
 per il minor embedding locale:
 
-| Embedding profile | Grafo di destinazione | Connettività nominale |
-| --- | --- | --- |
-| `none` (predefinito) | Nessun embedding: si campiona il BQM logico | Nessun vincolo di topologia hardware |
-| `pegasus_p16` | Pegasus P16 (parametro di taglia 16), famiglia Advantage | Fino a 15 vicini per nodo |
-| `zephyr_z12` | Zephyr Z12 (parametro di taglia 12), famiglia Advantage2 | Fino a 20 vicini per nodo |
+| Profilo di embedding | Grafo di destinazione | Nodi del grafo ideale | Connettività nominale |
+| --- | --- | ---: | --- |
+| `none` (predefinito) | Nessun embedding: si campiona il BQM logico | — | Nessun vincolo di topologia hardware |
+| `pegasus_p16` | Pegasus P16 (parametro di taglia 16), famiglia Advantage | 5.640 | Fino a 15 vicini per nodo |
+| `zephyr_z12` | Zephyr Z12 (parametro di taglia 12), famiglia Advantage2 | 4.800 | Fino a 20 vicini per nodo |
 
 Il profilo **sceglie il grafo di destinazione**, non una mappa già pronta:
 la ricerca dell'embedding assegna gli spin logici ai nodi del grafo per
-l'istanza da risolvere. Il triangolo del disegno richiede una catena sul
-quadrato; su tre nodi già collegati a triangolo basterebbe un qubit per spin.
-Una maggiore connettività offre più possibilità di rappresentare
-interazioni direttamente, ma non garantisce catene più corte per ogni
-istanza: contano il grafo logico, la taglia del grafo di destinazione e
-l'embedding trovato.
+l'istanza da risolvere. Il numero di nodi è un **limite superiore** al
+numero di spin logici, non una capacità garantita: ogni spin occupa almeno
+un nodo e le catene di spin diversi non possono condividerne. Nel disegno,
+il triangolo ha tre spin logici ma occupa quattro nodi del quadrato, perché
+$A$ ne usa due; su tre nodi già collegati a triangolo ne basterebbe uno per
+spin. Zephyr Z12 ha meno nodi di Pegasus P16, ma la maggiore connettività
+può permettere di rappresentare alcune istanze con catene più corte.
+Contano sia le interazioni del grafo logico sia l'embedding trovato.
 
 In QReduce si seleziona il profilo con `--mis-embedding-profile`.
 `pegasus_p16` e `zephyr_z12` richiedono la riduzione attiva e il backend
 `dwave_simulated_annealing`: il campionamento del BQM embedded resta
-classico e locale. Il profilo **non seleziona una QPU remota** e non
-riproduce il suo grafo operativo, che può escludere qubit o accoppiatori
-non programmabili. Per un'esecuzione su QPU si deve trovare o verificare
-l'embedding sul grafo operativo del solver effettivamente selezionato
-(sezione 4).
+classico e locale. Il profilo **non seleziona una QPU remota**.
+
+**Grafo ideale e grafo operativo.** Il grafo ideale è come la pianta di
+un edificio: mostra tutte le stanze (qubit) e le porte che le collegano
+(accoppiatori). Il grafo operativo indica quali stanze e porte sono
+effettivamente utilizzabili sulla QPU scelta. Una porta chiusa può rendere
+inutilizzabile un percorso senza cambiare la pianta dell'edificio.
+
+I profili ideali permettono di confrontare, sullo stesso problema, quanti
+nodi occupa ciascun embedding e quanto sono lunghe le catene, senza usare
+una QPU. Una mappa riuscita in locale non garantisce però che le stesse
+risorse siano disponibili sulla macchina reale. Se la QPU è già scelta,
+non occorre cambiare topologia né passare dal profilo ideale: si può
+verificare la mappa esistente o calcolarne una direttamente sul grafo
+operativo (sezione 4).
 
 ### 3.2. Penalità, forza di catena e riscalamento
 
@@ -166,11 +178,38 @@ $$
 - **Forza di catena** $\kappa$: l'accoppiamento ferromagnetico $-\kappa$
   favorisce l'accordo fra copie dello *stesso* spin. Con l'offset scelto,
   la rottura costa $2\kappa$; l'offset non si programma come accoppiatore.
-- **Riscalamento**: un fattore comune positivo può far rientrare campi e
-  accoppiamenti nei limiti del solver (per esempio con `auto_scale`). Non
-  cambia l'ordinamento dei costi ideali, ma una catena molto forte può
-  costringere a programmare differenze di energia logiche più piccole sulla
-  scala fisica del dispositivo.
+
+#### Riscalamento dei coefficienti (`auto_scale`)
+
+Dopo l'embedding, la QPU deve rappresentare sia i coefficienti del problema
+sia gli accoppiamenti di catena. Con `auto_scale=True` (impostazione
+predefinita della QPU), il solver divide **tutti** i campi e gli accoppiamenti
+per lo stesso fattore positivo. Non taglia singolarmente i valori fuori
+intervallo: sceglie il divisore per sfruttare la scala disponibile rispettando
+gli intervalli dei coefficienti e i limiti sulle somme degli accoppiamenti
+per qubit o per gruppo, a seconda del solver. Se il problema occupa solo una
+parte dell'intervallo, il riscalamento può anche amplificarlo.
+
+**Esempio sul quadrato.** Supponiamo, solo per fare i conti, che $-1$ sia
+l'accoppiamento più negativo ammesso e che il limite della catena determini
+il divisore. Gli accoppiamenti del triangolo valgono tutti $+1$ prima del
+riscalamento, perciò:
+
+| Forza di catena $\kappa$ | Divisore comune | Accoppiamento di catena programmato | Accoppiamento del problema programmato |
+| ---: | ---: | ---: | ---: |
+| $3$ | $3$ | $-1$ | $+1/3$ |
+| $6$ | $6$ | $-1$ | $+1/6$ |
+
+A parità di modello prima e dopo il riscalamento, tutte le differenze di
+costo si dividono per lo stesso fattore: **l'ordinamento ideale e il minimo
+non cambiano**. Confrontando invece le due righe, abbiamo cambiato $\kappa$:
+la catena pesa di più *rispetto al problema*, anche se il suo accoppiamento
+programmato resta $-1$. Per esempio, le soluzioni a catene integre `100` e
+`010` della sezione 5 differiscono di un'unità prima del riscalamento; nel
+modello programmato la differenza passa da $1/3$ a $1/6$. Sul dispositivo
+analogico, distacchi minori possono essere più sensibili a rumore ed errori
+di controllo (sezione 6.4). Il riscalamento dei coefficienti non modifica
+direttamente la temperatura né la durata dell'annealing.
 
 Qui la connettività è prefissata. In una codifica geometrica a un atomo per
 nodo, invece, le posizioni fissano l'intensità delle interazioni fra coppie:
@@ -222,11 +261,19 @@ ammissibili.
 
 ### 6.1. Dal costo di Ising all'Hamiltoniana
 
-I due stati di lettura di un qubit di flusso rappresentano correnti
-persistenti in versi opposti in un circuito superconduttivo. Sono gli
-autostati di $\hat\sigma_z$ con autovalori $-1$ e $+1$: i valori degli spin
-fisici $\tilde z_i$ della sezione 3. I campi locali favoriscono un verso;
-gli accoppiatori modificano l'energia congiunta.
+Un **qubit di flusso** è l'implementazione fisica del qubit astratto: un
+circuito ad anello superconduttore i cui due stati di lettura corrispondono
+a una corrente persistente in verso orario o antiorario. Il *flusso* nel nome
+è il flusso magnetico attraverso l'anello, non la corrente stessa. Non si
+tratta di distinguere una corrente accesa da una spenta.
+
+Indichiamo i due stati con $\lvert z=-1\rangle$ e $\lvert z=+1\rangle$:
+sono gli autostati di $\hat\sigma_z$ con i rispettivi autovalori. Una
+sovrapposizione è una combinazione lineare dei due stati, non una corrente
+classica intermedia. La lettura in questa base restituisce uno solo dei
+due valori: lo spin fisico $\tilde z_i$ della sezione 3. Per una catena
+integra, lo spin logico $z_i$ è quello condiviso dalle copie e il bit di
+selezione è $\delta_i=(1+z_i)/2$, ossia $z_i=2\delta_i-1$.
 
 Nella convenzione D-Wave, l'Hamiltoniana dell'annealing standard è:
 
@@ -239,15 +286,29 @@ $$
 $$
 
 Le $\hat\sigma_x^{(i)}$ e $\hat\sigma_z^{(i)}$ sono operatori di Pauli sul
-qubit fisico $i$. Il termine trasverso, con $\hat\sigma_x^{(i)}$, connette
-configurazioni che differiscono per un singolo spin. Il termine di problema
-$\hat H_{\mathrm P}$ è invece diagonale nella base di lettura: per ciascuna
-configurazione ha come autovalore il costo di Ising con i coefficienti
-effettivamente programmati $\tilde h_i,\tilde J_{ij}$, inclusi embedding ed
-eventuale riscalamento. L'offset costante del BQM è omesso: aggiungere una
-costante a tutte le energie non cambia né il minimo né le probabilità di
-misura. $A(s)$ e $B(s)$ sono scale di energia fisiche, non i costi BQM
-riportati nella sezione 5.
+qubit fisico $i$, ma fanno due cose diverse nella base di lettura:
+
+- **Termine di problema.** $\hat\sigma_z$ non scambia i due stati: li
+  moltiplica per il proprio autovalore. Per esempio, un campo positivo
+  $\tilde h_i$ abbassa il costo dello stato $-1$ rispetto a $+1$. Sulla
+  catena $A_1$–$A_2$ del quadrato, l'accoppiamento $-\kappa$ prima del
+  riscalamento contribuisce $-\kappa$ se gli spin concordano e $+\kappa$
+  se discordano. Questo produce la differenza di costo $2\kappa$ della
+  sezione 3.2.
+- **Termine trasverso.** $\hat\sigma_x$ scambia i due stati di base. Per
+  esempio, $\hat\sigma_x^{(A_2)}$ collega $(+,+,-,-)$ a $(+,-,-,-)$,
+  le prime due configurazioni della sezione 5. «Collega» significa che
+  l'Hamiltoniana può trasferire ampiezza tra queste configurazioni durante
+  l'evoluzione, non che il qubit cambi verso in modo deterministico.
+
+Il termine $\hat H_{\mathrm P}$ è dunque diagonale nella base di lettura:
+per ogni configurazione il suo autovalore è il costo di Ising calcolato con
+i coefficienti nominali programmati $\tilde h_i,\tilde J_{ij}$, dopo embedding
+ed eventuale riscalamento. L'offset costante del BQM è omesso: non cambia né
+il minimo né le probabilità di misura. $B(s)/2$ converte quel costo senza
+unità nel contributo fisico del problema all'energia; $A(s)/2$ determina
+l'intensità del termine trasverso. Nessuna delle due scale coincide con i
+costi BQM della sezione 5.
 
 ### 6.2. L'equazione di Schrödinger descrive l'evoluzione
 
@@ -266,6 +327,25 @@ $s(t)=t/t_f$, con $t_f$ durata totale. L'Hamiltoniana definisce le energie
 istantanee, mentre l'equazione di Schrödinger determina come cambia lo
 stato nel tempo a partire dallo stato iniziale. Non impone che lo stato
 coincida con quello di minima energia a ogni istante.
+
+Nella base di lettura, lo stato è descritto da un'**ampiezza complessa per
+ogni configurazione**. L'equazione di Schrödinger aggiorna queste ampiezze,
+non una singola stringa di spin: il termine diagonale ne cambia le fasi e
+il termine trasverso può trasferire ampiezza tra configurazioni. Nel modello
+ideale, la probabilità di leggere una configurazione è il quadrato del
+modulo della sua ampiezza al momento della lettura.
+
+**Esempio con un solo qubit.** Isoliamo l'effetto del termine trasverso
+ponendo il campo locale a zero e tenendo $A>0$ costante. Se prepariamo il
+qubit nello stato $\lvert z=-1\rangle$ e lo lasciamo evolvere secondo
+$\hat H=-A\hat\sigma_x/2$, la probabilità di leggere $+1$ dopo un tempo $t$
+è $\sin^2(At/(2\hbar))$. Vale zero all'inizio e vale $1/2$ per
+$t=\pi\hbar/(2A)$. Se togliamo il termine trasverso e lasciamo solo un
+campo lungo $\hat\sigma_z$, lo stesso stato iniziale resta invece leggibile
+come $-1$ con certezza, anche se il campo favorisce $+1$. In un sistema
+isolato, abbassare l'energia di uno stato non basta a farlo occupare.
+Questo è un esperimento mentale a parametri fissi, non lo schedule D-Wave:
+nell'annealing reale i pesi dei due termini variano nel tempo.
 
 ### 6.3. Che cosa significano «annealing» e «adiabatica»
 
@@ -294,12 +374,52 @@ ha durata finita: possono verificarsi transizioni non adiabatiche e scambi
 di energia con l'ambiente. Perciò ogni lettura restituisce un campione,
 non una garanzia di aver trovato il minimo.
 
+### 6.4. Perché la QPU può non trovare l'ottimo
+
+Ci sono due domande distinte: **il sistema raggiunge lo stato a energia
+minima?** E **il modello realizzato dal dispositivo ha lo stesso minimo
+del modello che volevamo risolvere?**
+
+**Limiti della dinamica.**
+
+- **Gap minimo e durata finita.** Il gap misura la distanza in energia
+  fra il fondamentale e il primo eccitato istantanei. Se diventa piccolo
+  durante la rampa, attraversare quella regione troppo rapidamente può
+  lasciare il sistema in uno stato eccitato anche in assenza di rumore.
+  Questo gap lungo la rampa non è la differenza fra i due migliori costi
+  classici della sezione 5.
+- **Temperatura finita.** La QPU scambia energia con l'ambiente: può
+  essere eccitata, ma può anche rilassarsi verso energie più basse. Una
+  rampa più lunga non garantisce quindi un miglioramento.
+- **Freeze-out.** Verso la fine, le transizioni fra alcune configurazioni
+  possono diventare troppo lente rispetto al tempo rimasto. Le probabilità
+  di lettura cambiano allora poco, anche se l'Hamiltoniana continua a
+  variare. Il momento in cui questo accade dipende dal problema e dallo
+  schedule: non c'è un istante universale di congelamento.
+
+**Limiti della rappresentazione hardware.**
+
+- **Precisione analogica.** I campi e gli accoppiamenti realizzati possono
+  scostarsi da quelli nominali. Se due configurazioni hanno costi molto
+  vicini, gli errori di controllo possono persino invertirne l'ordine.
+- **Connettività e catene.** Una catena troppo debole può dare letture
+  discordanti; una molto forte può dominare il riscalamento e comprimere
+  le differenze di costo del problema, come nella sezione 3.2. L'esito
+  decodificato dipende anche da come si trattano le catene rotte.
+
+Nell'esempio della sezione 5, `010` è il campione più frequente ma `100`
+ha peso maggiore; `110` ha catene integre ma viola un vincolo. Per il
+MWIS conviene quindi verificare l'ammissibilità dei campioni decodificati
+e confrontarne il peso, non scegliere il più frequente. Su istanze piccole
+si può verificare l'ottimo con `ExactSolver`; ripetere le letture della QPU
+produce più candidati, ma non certifica l'ottimalità.
+
 ## 7. Fonti
 
 - D-Wave: [annealing quantistico](https://docs.dwavequantum.com/en/latest/quantum_research/quantum_annealing_intro.html) e [minor embedding](https://docs.dwavequantum.com/en/latest/quantum_research/embedding_intro.html).
 - D-Wave: [topologie Pegasus e Zephyr e grafo operativo](https://docs.dwavequantum.com/en/latest/quantum_research/topologies.html).
 - QReduce: opzioni dei profili di embedding nei riferimenti CLI per [Portfolio MV](experiments/portfolio-mv.md), [Portfolio SR](experiments/portfolio-sr.md) e [Facility Location](experiments/facility-location.md).
-- D-Wave: [implementazione e controlli dell'annealing](https://docs.dwavequantum.com/en/latest/quantum_research/annealing.html), per l'Hamiltoniana e lo schedule della sezione 6.
+- D-Wave: [implementazione e controlli dell'annealing](https://docs.dwavequantum.com/en/latest/quantum_research/annealing.html), per i qubit di flusso, l'Hamiltoniana, lo schedule e il freeze-out della sezione 6; [errori di controllo](https://docs.dwavequantum.com/en/latest/quantum_research/errors.html), per la precisione analogica.
 - S. Jansen, M.-B. Ruskai e R. Seiler (2007), [*Bounds for the adiabatic approximation with applications to quantum computation*](https://arxiv.org/abs/quant-ph/0603175), per l'equazione di Schrödinger dipendente dal tempo e le condizioni del teorema adiabatico.
-- D-Wave: [forza di catena e riscalamento](https://docs.dwavequantum.com/en/latest/quantum_research/embedding_guidance.html) e [parametri QPU](https://docs.dwavequantum.com/en/latest/quantum_research/solver_parameters.html).
+- D-Wave: [forza di catena e riscalamento](https://docs.dwavequantum.com/en/latest/quantum_research/embedding_guidance.html) e [parametro QPU `auto_scale`](https://docs.dwavequantum.com/en/latest/quantum_research/solver_parameters.html#auto-scale).
 - Ocean: [dimod](https://docs.dwavequantum.com/en/latest/ocean/api_ref_dimod/index.html), [sampler QPU e ibridi](https://docs.dwavequantum.com/en/latest/ocean/api_ref_system/samplers.html), [composite](https://docs.dwavequantum.com/en/latest/ocean/api_ref_system/composites.html) e [sampler classici](https://docs.dwavequantum.com/en/latest/ocean/api_ref_samplers/index.html).

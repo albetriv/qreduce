@@ -1,5 +1,78 @@
 # Pasqal: dal registro di atomi alla dinamica analogica
 
+## Glossario
+
+### Atomi e interazioni
+
+- **Atomo neutro, trappola ottica e registro (`Register`):** l'atomo è
+  privo di carica netta; una trappola ottica lo confina in un sito. Il
+  registro specifica quali atomi si usano, in che ordine e a quali coordinate.
+- **Stato di Rydberg:** stato elettronico altamente eccitato, indicato qui
+  con $\lvert r\rangle$. Nella base fondamentale–Rydberg, il bit `0`
+  rappresenta lo stato fondamentale $\lvert g\rangle$ e il bit `1` quello
+  di Rydberg.
+- **Interazione di van der Waals e blocco di Rydberg:** nel modello della
+  sezione 2, eccitare due atomi costa un'energia aggiuntiva $U_{ij}$ che
+  decresce con la sesta potenza della distanza. A breve distanza il costo
+  può portare la seconda eccitazione fuori risonanza e sopprimerla. Il blocco
+  non è un divieto assoluto: anche le coppie che non sono archi del grafo
+  interagiscono.
+
+### Controlli degli impulsi
+
+- **Transizione fondamentale–Rydberg:** passaggio tra lo stato fondamentale
+  $\lvert g\rangle$ e lo stato eccitato $\lvert r\rangle$. Il laser può
+  indurre il passaggio in entrambe le direzioni. *Pilotare la transizione*
+  significa usare il laser per controllare la probabilità di trovare
+  l'atomo nell'uno o nell'altro stato.
+- **Frequenza di transizione:** frequenza che corrisponde alla differenza
+  di energia tra i due stati. Per un atomo isolato, è la frequenza a cui
+  accordare il laser per essere in risonanza. Non è la frequenza di Rabi.
+- **Tuning (regolazione):** termine generico per la scelta o la variazione
+  di un controllo, per esempio per accordare la frequenza del laser alla
+  transizione. Non è un parametro distinto di `Pulse`.
+- **Risonanza e detuning (disaccordo in frequenza) $\Delta$:** per un atomo
+  isolato si è in risonanza quando la frequenza angolare effettiva del laser
+  coincide con quella della transizione. Il detuning è la prima meno la
+  seconda: è nullo in risonanza e, con il segno usato qui, se positivo
+  abbassa il costo energetico dello stato di Rydberg.
+- **Detuning globale e detuning locale (per sito):** il primo è un
+  contributo uguale per tutti gli atomi; il secondo può variare da sito a
+  sito. Il detuning effettivo di ciascun atomo è la somma del contributo
+  globale e dell'eventuale correzione locale (sezione 5).
+- **DMM (*Detuning Map Modulator*):** su un dispositivo compatibile,
+  aggiunge una correzione di detuning senza pilotare la transizione. La
+  *mappa di detuning* assegna a ciascun sito un fattore che moltiplica la
+  forma d'onda del DMM; questi fattori non sono i pesi del MWIS.
+- **Ampiezza di Rabi / frequenza di Rabi $\Omega$:** misura quanto
+  fortemente il laser accoppia i due stati. Per un atomo isolato in
+  risonanza, se l'ampiezza è costante, determina la frequenza angolare
+  delle oscillazioni di popolazione. Non è la frequenza del laser né il
+  suo scarto dalla risonanza.
+- **Fase $\phi$, forma d'onda e rampa:** la fase fissa la fase relativa
+  del termine che accoppia i due stati; una forma d'onda è il profilo
+  temporale di un controllo. Una rampa lineare (`RampWaveform`) lo fa
+  variare a velocità costante fra due valori.
+
+In Pulser, Rabi e detuning si esprimono in rad/µs, la fase in radianti,
+le durate degli impulsi in ns e le coordinate in µm.
+
+### Modello ed esecuzione
+
+- **Hamiltoniana:** operatore che descrive i controlli e le interazioni e
+  governa l'evoluzione quantistica. Quando la Rabi finale è nulla, alle
+  configurazioni di bit si può assegnare il costo della sezione 2.2.
+- **MIS e MWIS:** nel *Maximum Independent Set* (MIS) si sceglie il
+  maggior numero di nodi senza prendere entrambi gli estremi di alcun
+  arco; nel *Maximum Weight Independent Set* (MWIS) si massimizza la
+  somma dei pesi invece del numero di nodi.
+- **Backend e QPU (*Quantum Processing Unit*):** il backend è il componente
+  che esegue la sequenza, su un simulatore o emulatore classico oppure su
+  una QPU fisica.
+- **Shot e bitstring:** uno shot è una ripetizione della sequenza con
+  misura; la bitstring è la stringa di bit osservata, nell'ordine del
+  registro. La frequenza di un esito non è né il suo peso né la sua energia.
+
 ## 1. Che cosa si programma con Pulser
 
 In un programma analogico non si prescrive una lista di porte: si dispongono
