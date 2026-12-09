@@ -55,6 +55,10 @@ def test_catalog_indexes_supported_runs_and_preserves_artifact_text(tmp_path, wr
     second = _run(root, "b_reduced", experiment=experiment, rounds=(0, 1))
     _run(root, "legacy", experiment=experiment, schema="1.0")
     _run(root, "other", experiment="unrelated_experiment")
+    archive = root / "archive"
+    archive.mkdir()
+    nested = _run(archive, "nested", experiment=experiment)
+    (root / "linked").symlink_to(nested, target_is_directory=True)
     (root / ".hidden").mkdir()
     (root / "not_a_run.txt").write_text("ignored", encoding="utf-8")
     destination = tmp_path / "nested" / "catalog.js"
@@ -111,7 +115,9 @@ def test_cli_reports_skips_and_missing_root(tmp_path, capsys):
     root = tmp_path / "runs"
     root.mkdir()
     _run(root, "ok")
-    (root / "broken").mkdir()
+    broken = root / "broken"
+    broken.mkdir()
+    (broken / "run_manifest.json").write_text("{}", encoding="utf-8")
     destination = tmp_path / "catalog.js"
     assert main(["--output-root", str(root), "--catalog", str(destination)]) == 0
     output = capsys.readouterr()

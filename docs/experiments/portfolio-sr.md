@@ -280,6 +280,13 @@ Il massimo rimane salvato come `max_positions`, anche con l'opzione canonica
 `lower_bound` e `lower_bounds` sono omesse dal problema; negli artifact storici
 l'assenza di questi campi significa che non è impostato alcun minimo.
 
+Nel confronto UIX, l'asse qualità usa lo Sharpe registrato, da massimizzare,
+mai l'obiettivo della formulazione. Gli altri assi usano i conteggi finali
+delle variabili logiche libere e il timer della fase classica finale, che
+include preparazione e costruzione del modello. L'end-to-end rimane nei
+dettagli; se lo Sharpe non è registrato, l'asse qualità non è valutabile. Con
+solver classici diversi o un timeout, il confronto temporale è omesso.
+
 `selected_count` conta le binarie valide attive, incluse quelle a peso zero;
 è disponibile se il modello ha binarie di selezione e tutti i relativi valori
 sono presenti e validi. `position_count` conta invece i pesi investiti sopra

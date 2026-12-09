@@ -256,6 +256,13 @@ I limiti e la cardinalità devono anche permettere di soddisfare il budget di in
 La radice predefinita è `outputs/portfolio_mv`; `--output-root` la sostituisce.
 Il manifest usa lo schema `1.1`. I run in formato dismesso vanno rigenerati.
 
+Nel confronto UIX, l'asse qualità usa l'obiettivo ricalcolato dal post-check
+nel verso registrato. Gli altri assi usano i conteggi finali delle variabili
+logiche libere e il timer della fase classica finale, che include preparazione
+e costruzione del modello. L'end-to-end è solo nei dettagli; i dati mancanti
+non sono sostituiti da conteggi di ticker o da altre durate. Con solver classici
+diversi o un timeout in almeno una fase classica, il confronto temporale è omesso.
+
 ## 7. Note specifiche
 
 Portfolio MV formula il MIQP e fornisce l'adapter per grafo e fissaggi. Con

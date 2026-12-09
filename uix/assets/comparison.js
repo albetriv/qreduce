@@ -1,8 +1,8 @@
 /* Standalone comparison core: CommonJS in tests, QReduceComparison in a browser. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.QReduceComparison = factory();
-}(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./comparison_metrics.js'));
+  else root.QReduceComparison = factory(root.QReduceComparisonMetrics);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function (metrics) {
   'use strict';
   const artifactSchemaVersion = '1.1';
   const manifestName = 'run_manifest.json';
@@ -116,6 +116,19 @@
   function sameBytes(a, b) {
     return !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
   }
+  function comparisonFields(metric, result, manifest, config, issues) {
+    const configuredRounds = config.reduction?.max_reduction_rounds;
+    const hasRounds = manifest.round_count > 0 || result.round_results?.length > 0;
+    const classical = manifest.is_classical_only === true;
+    const attempted = manifest.has_reduction === true || hasRounds || configuredRounds > 0;
+    const invalid = issues.some(issue => /identity|unsupported experiment|artifact schema|invalid portfolio problem|^missing .*\.json/i.test(issue));
+    const contradictory = classical ? attempted || (configuredRounds != null && configuredRounds !== 0) :
+      manifest.has_reduction === false && hasRounds || configuredRounds === 0;
+    return {metric, variableCounts: {original: result.original_variable_counts, residual: result.residual_variable_counts},
+      comparisonRole: invalid || contradictory ? null : classical ? 'baseline' :
+        manifest.has_reduction === true || hasRounds ? 'reduced' : attempted ? 'attempted' : null,
+      classicalPhase: metrics.classicalPhase(result.classical_result)};
+  }
   function adaptPortfolio(imported) {
     const d = imported.data, p = d['problem.json'] || {}, r = d['run_result.json'] || {}, m = d['run_manifest.json'] || {}, c = d['config_used.json'] || {}, meta = d['experiment_metadata.json'] || {};
     const issues = imported.errors.slice(), warnings = (imported.warnings || []).slice();
@@ -188,7 +201,7 @@
       for (const item of Array.isArray(records) ? records.filter(object) : []) { let group = reasons.find(x => x.reason === item.reason && x.decision === item.decision); if (!group) reasons.push(group = {reason: item.reason, decision: item.decision, itemIds: []}); group.itemIds.push(item.item_id); }
       return {index: round.round_index, chainStrength: recordedChainStrength(round), inputIds: Array.isArray(graph?.node_ids) ? graph.node_ids.slice() : null, graph: graphMetrics(graph), audit: job ? {presolve: job.provider_payload?.presolve_applied ?? (job.effective_backend_id === "presolve_exact" ? true : null), weightEncoding: job.provider_payload?.weight_encoding_mode ?? null, pulseStrategy: job.provider_payload?.pulse_strategy?.strategy_id ?? null, physicalIndependent: job.provider_payload?.physical_vs_canonical?.all_ground_states_independent ?? job.provider_payload?.physical_vs_canonical?.physical_is_independent ?? null} : null, backend: job ? {id: job.effective_backend_id, provider: job.effective_provider_id, mode: job.execution_mode, device: job.effective_device_id} : null, candidates: Array.isArray(round.candidate_records) ? round.candidate_records.filter(object) : null, usedSamples: Array.isArray(round.selected_mis_samples) ? round.selected_mis_samples : null, retained: round.retained_item_ids ?? null, reductionRatio: finite(round.round_reduction_ratio), reasons: Array.isArray(records) ? reasons : null, terminalReason: round.terminal_reason ?? null};
     }).map((round, index) => ({...round, sampling: recordedSampling(rounds[index])}));
-    return {id: m.run_id ?? null, issues, warnings, status: m.run_status ?? null, problemBytes: imported.problemBytes, sense: r.objective_sense ?? null, solution, retained, originalCount: validProblem ? ids.length : null, reduction: {state: classical ? 'not_applicable' : trace.length ? 'available' : 'not_recorded', applied: classical ? false : m.has_reduction === true ? true : null, rounds: trace, policy: meta.portfolio_graph_policy ?? null, maxCandidateItems: c.reduction?.candidate_domain_max_items ?? null, maxRounds: c.reduction?.max_reduction_rounds ?? null, targetBinary: c.reduction?.target_binary_variables ?? null, residualBinary: r.residual_variable_counts?.binary_free ?? null, roundCount: m.round_count ?? null, recovery: r.recovery_attempts ?? null, stopReason: r.run_result?.terminal_reason ?? null}, cardinality: {min: p.min_selected_assets ?? null, max: p.max_selected_assets ?? null}, solver: {gap: finite(r.classical_result?.gap), scope: classical ? 'full' : m.has_reduction === true ? 'reduced' : 'unknown', originalClaim: r.original_problem_optimality_claim ?? null, residualClaim: r.residual_problem_optimality_claim ?? null}, timings: {endToEnd: finite(r.metrics?.end_to_end_runtime_seconds), classical: finite(r.classical_result?.runtime_seconds), mis: finite(r.metrics?.mis_runtime_seconds), timeLimit: r.classical_result?.effective_solver_parameters?.time_limit_seconds ?? null}, config: c};
+    return {...comparisonFields('mv', r, m, c, issues), id: m.run_id ?? null, issues, warnings, status: m.run_status ?? null, problemBytes: imported.problemBytes, sense: r.objective_sense ?? null, solution, retained, originalCount: validProblem ? ids.length : null, reduction: {state: classical ? 'not_applicable' : trace.length ? 'available' : 'not_recorded', applied: classical ? false : m.has_reduction === true ? true : null, rounds: trace, policy: meta.portfolio_graph_policy ?? null, maxCandidateItems: c.reduction?.candidate_domain_max_items ?? null, maxRounds: c.reduction?.max_reduction_rounds ?? null, targetBinary: c.reduction?.target_binary_variables ?? null, residualBinary: r.residual_variable_counts?.binary_free ?? null, roundCount: m.round_count ?? null, recovery: r.recovery_attempts ?? null, stopReason: r.run_result?.terminal_reason ?? null}, cardinality: {min: p.min_selected_assets ?? null, max: p.max_selected_assets ?? null}, solver: {gap: finite(r.classical_result?.gap), scope: classical ? 'full' : m.has_reduction === true ? 'reduced' : 'unknown', originalClaim: r.original_problem_optimality_claim ?? null, residualClaim: r.residual_problem_optimality_claim ?? null}, timings: {endToEnd: finite(r.metrics?.end_to_end_runtime_seconds), classical: finite(r.classical_result?.runtime_seconds), mis: finite(r.metrics?.mis_runtime_seconds), timeLimit: r.classical_result?.effective_solver_parameters?.time_limit_seconds ?? null}, config: c};
   }
   // Adapt SR (Sharpe Portfolio) artifacts to the common comparison model.
   // Uses tickers, mean_returns, scaled weights and Sharpe ratio as the quality metric.
@@ -317,7 +330,7 @@
     // Historical SR artifacts did not record a minimum investment.
     const lowerBounds = object(p.lower_bounds) ? p.lower_bounds : null;
     const lowerBound = lowerBounds ? null : p.lower_bound == null ? 0 : finite(p.lower_bound);
-    return {id: m.run_id ?? null, issues, warnings, status: m.run_status ?? null, problemBytes: imported.problemBytes, lowerBound, lowerBounds, sense: comparisonSense, solution, retained, originalCount: validProblem ? ids.length : null, reduction: {state: classical ? 'not_applicable' : trace.length ? 'available' : 'not_recorded', applied: classical ? false : m.has_reduction === true ? true : null, rounds: trace, policy: meta.graph_policy ?? null, maxCandidateItems: c.reduction?.candidate_domain_max_items ?? null, maxRounds: c.reduction?.max_reduction_rounds ?? null, targetBinary: c.reduction?.target_binary_variables ?? null, residualBinary: r.residual_variable_counts?.binary_free ?? null, roundCount: m.round_count ?? null, recovery: r.recovery_attempts ?? null, stopReason: r.run_result?.terminal_reason ?? null}, cardinality: {min: p.min_selected_assets ?? null, max: p.max_positions ?? null}, solver: {gap: finite(r.classical_result?.gap), scope: classical ? 'full' : m.has_reduction === true ? 'reduced' : 'unknown', originalClaim: r.original_problem_optimality_claim ?? null, residualClaim: r.residual_problem_optimality_claim ?? null}, timings: {endToEnd: finite(r.metrics?.end_to_end_runtime_seconds), classical: finite(r.classical_result?.runtime_seconds), mis: finite(r.metrics?.mis_runtime_seconds), timeLimit: r.classical_result?.effective_solver_parameters?.time_limit_seconds ?? null}, config: c};
+    return {...comparisonFields('sharpe', r, m, c, issues), id: m.run_id ?? null, issues, warnings, status: m.run_status ?? null, problemBytes: imported.problemBytes, lowerBound, lowerBounds, sense: comparisonSense, solution, retained, originalCount: validProblem ? ids.length : null, reduction: {state: classical ? 'not_applicable' : trace.length ? 'available' : 'not_recorded', applied: classical ? false : m.has_reduction === true ? true : null, rounds: trace, policy: meta.graph_policy ?? null, maxCandidateItems: c.reduction?.candidate_domain_max_items ?? null, maxRounds: c.reduction?.max_reduction_rounds ?? null, targetBinary: c.reduction?.target_binary_variables ?? null, residualBinary: r.residual_variable_counts?.binary_free ?? null, roundCount: m.round_count ?? null, recovery: r.recovery_attempts ?? null, stopReason: r.run_result?.terminal_reason ?? null}, cardinality: {min: p.min_selected_assets ?? null, max: p.max_positions ?? null}, solver: {gap: finite(r.classical_result?.gap), scope: classical ? 'full' : m.has_reduction === true ? 'reduced' : 'unknown', originalClaim: r.original_problem_optimality_claim ?? null, residualClaim: r.residual_problem_optimality_claim ?? null}, timings: {endToEnd: finite(r.metrics?.end_to_end_runtime_seconds), classical: finite(r.classical_result?.runtime_seconds), mis: finite(r.metrics?.mis_runtime_seconds), timeLimit: r.classical_result?.effective_solver_parameters?.time_limit_seconds ?? null}, config: c};
   }
   // Round totals are verified from actual graph IDs and retained IDs, never inferred
   // from the configured cap or from the number of recorded decisions.
@@ -353,7 +366,7 @@
     return {index: round.index, graph: round.graph, excluded: total,
       reasons: consistent ? [...counts].map(([reason, count]) => ({reason, count, percent: total > 0 ? count / total * 100 : null})) : []};
   }
-  function dashboardModel(baseline, comparison, sameInstance, objective, composition) {
+  function dashboardModel(baseline, comparison, sameInstance, composition) {
     const initial = comparison.originalCount;
     const final = comparison.retained ? comparison.retained.length : null;
     const domain = {initial, final, excluded: initial !== null && final !== null ? initial - final : null,
@@ -362,45 +375,20 @@
     const statuses = ['selected_both', 'available_not_selected', 'excluded_from_domain', 'domain_unknown'];
     const positions = Array.isArray(baseline.solution?.selected) && Array.isArray(comparison.solution?.selected) && sameInstance ?
       statuses.map(status => ({status, count: composition.filter(item => item.status === status).length})) : null;
-    const sense = String(baseline.sense).toLowerCase();
-    const direction = ['min', 'minimize'].includes(sense) ? -1 : ['max', 'maximize'].includes(sense) ? 1 : 0;
-    const state = value => value === null ? 'unknown' : value === 0 ? 'unchanged' : value > 0 ? 'improved' : 'worsened';
-    const quality = {...objective, baseline: baseline.solution?.objective ?? null, comparison: comparison.solution?.objective ?? null,
-      direction: objective.delta !== null && direction ? state(objective.delta * direction) : 'unknown'};
-    function time(key) {
-      const a = finite(baseline.timings[key]), b = finite(comparison.timings[key]);
-      const valid = a !== null && b !== null && a >= 0 && b >= 0;
-      return {baseline: a, comparison: b, delta: valid ? b - a : null,
-        percent: valid && a !== 0 ? (b - a) / a * 100 : null,
-        ratio: valid && a !== 0 ? b / a : null,
-        direction: valid && sameInstance ? state(a - b) : 'unknown'};
-    }
-    const solverTime = time('classical'), endToEnd = time('endToEnd');
-    const reasons = [];
-    if (!sameInstance) reasons.push('instance_unverified');
-    if (!baseline.solution || !comparison.solution) reasons.push('invalid_solution');
-    if (baseline.reduction.applied !== false) reasons.push('baseline_not_verified_unreduced');
-    if (comparison.reduction.applied !== true) reasons.push('comparison_not_verified_reduced');
-    if (quality.direction === 'unknown' || endToEnd.direction === 'unknown') reasons.push('insufficient_metrics');
-    let verdict = null;
-    if (!reasons.length) {
-      const axes = [quality.direction, endToEnd.direction];
-      verdict = axes.includes('improved') && axes.includes('worsened') ? 'tradeoff' :
-        axes.includes('worsened') ? 'no_overall_advantage' :
-        axes.includes('improved') ? (axes.includes('unchanged') ? 'partially_favorable' : 'favorable') : 'unchanged';
-    }
+    const normalize = run => ({id: run.id, role: run.comparisonRole, metric: run.metric, sense: run.sense,
+      quality: run.solution?.objective, verified: run.solution !== null, ...run.variableCounts, solver: run.classicalPhase});
     return {domain, rounds: comparison.reduction.rounds.map(roundSeries), positions,
-      thermometer: {quality, solverTime, endToEnd, domain,
-        timeLimits: {
-          solver: {baseline: timeLimit(baseline.timings.timeLimit), comparison: timeLimit(comparison.timings.timeLimit)},
-          pipeline: {baseline: timeLimit(baseline.config?.reduction?.max_end_to_end_runtime_seconds, true), comparison: timeLimit(comparison.config?.reduction?.max_end_to_end_runtime_seconds, true)}
-        }},
-      verdict: {value: verdict, reasons, quality: quality.direction, endToEnd: endToEnd.direction}};
+      summary: metrics.compare(normalize(baseline), normalize(comparison), sameInstance ? null : 'instance_unverified'),
+      timeLimits: {
+        solver: {baseline: timeLimit(baseline.timings.timeLimit), comparison: timeLimit(comparison.timings.timeLimit)},
+        pipeline: {baseline: timeLimit(baseline.config?.reduction?.max_end_to_end_runtime_seconds, true), comparison: timeLimit(comparison.config?.reduction?.max_end_to_end_runtime_seconds, true)}
+      }};
   }
   function compareRuns(baseline, comparison) {
     const sameInstance = sameBytes(baseline.problemBytes, comparison.problemBytes);
     const a = baseline.solution, b = comparison.solution;
-    const comparable = sameInstance && !!a && !!b && a.objective !== null && b.objective !== null && baseline.sense != null && baseline.sense === comparison.sense;
+    const comparable = sameInstance && !!a && !!b && a.objective !== null && b.objective !== null &&
+      baseline.metric === comparison.metric && metrics.sense(baseline.sense) !== null && metrics.sense(baseline.sense) === metrics.sense(comparison.sense);
     const delta = comparable ? b.objective - a.objective : null;
     const retained = comparison.retained && new Set(comparison.retained);
     const selectedB = new Set(b?.selected || []), selectedA = new Set(a?.selected || []);
@@ -409,7 +397,7 @@
     if (!sameInstance) warnings.push('Instance identity not verified');
     if (!comparable) warnings.push('Objective comparison unavailable');
     const objective = {comparable, delta, percent: delta !== null && a.objective !== 0 ? delta / Math.abs(a.objective) * 100 : null};
-    const dashboard = dashboardModel(baseline, comparison, sameInstance, objective, composition);
+    const dashboard = dashboardModel(baseline, comparison, sameInstance, composition);
     return {baseline, comparison, sameInstance, objective, composition, dashboard, baselineExcludedCount: a && b && Array.isArray(a.selected) && Array.isArray(b.selected) && sameInstance && retained ? composition.filter(x => x.status === 'excluded_from_domain').length : null, warnings};
   }
   return {importRun, importRunSharpe, adaptPortfolio, adaptSharpePortfolio, compareRuns};

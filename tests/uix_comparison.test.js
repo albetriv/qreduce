@@ -2,6 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const {compare} = require('../uix/assets/comparison_metrics.js');
 const {importRun, importRunSharpe, adaptPortfolio, adaptSharpePortfolio, compareRuns} = require('../uix/assets/comparison.js');
 const folder = name => { const dir = path.join(__dirname, '../outputs/portfolio_mv', name); return Object.fromEntries(fs.readdirSync(dir).filter(n => n.endsWith('.json')).map(n => [n, fs.readFileSync(path.join(dir, n))])); };
 const folderSR = name => { const dir = path.join(__dirname, '../outputs/portfolio_sr', name); return Object.fromEntries(fs.readdirSync(dir).filter(n => n.endsWith('.json')).map(n => [n, fs.readFileSync(path.join(dir, n))])); };
@@ -62,7 +63,7 @@ test('real portfolio fixtures and inversion', {skip: !localOutputs}, async () =>
   const a = await load('ptf_100_classic'), b = await load('ptf_100_dwave');
   const report = compareRuns(a, b);
   assert.equal(report.sameInstance, true);
-  assert.deepEqual(report.dashboard.thermometer.timeLimits, {
+  assert.deepEqual(report.dashboard.timeLimits, {
     solver: {baseline: {state: 'numeric', seconds: a.timings.timeLimit}, comparison: {state: 'unlimited', seconds: null}},
     pipeline: {baseline: {state: 'numeric', seconds: 60}, comparison: {state: 'unlimited', seconds: null}}
   });
@@ -257,43 +258,157 @@ test('dashboard timeLimit states preserve source semantics and inversion', async
   b.timings.timeLimit = 'unlimited';
   a.config.reduction = {max_end_to_end_runtime_seconds: 0};
   b.config.reduction = {max_end_to_end_runtime_seconds: 12};
-  const timeLimits = compareRuns(a, b).dashboard.thermometer.timeLimits;
+  const timeLimits = compareRuns(a, b).dashboard.timeLimits;
   assert.deepEqual(timeLimits.solver, {baseline: {state: 'numeric', seconds: 0}, comparison: {state: 'unlimited', seconds: null}});
   assert.deepEqual(timeLimits.pipeline, {baseline: {state: 'unlimited', seconds: null}, comparison: {state: 'numeric', seconds: 12}});
-  assert.deepEqual(compareRuns(b, a).dashboard.thermometer.timeLimits.solver.baseline, timeLimits.solver.comparison);
+  assert.deepEqual(compareRuns(b, a).dashboard.timeLimits.solver.baseline, timeLimits.solver.comparison);
   a.timings.timeLimit = null; b.timings.timeLimit = -1;
   delete a.config.reduction.max_end_to_end_runtime_seconds;
   b.config.reduction.max_end_to_end_runtime_seconds = '60';
-  const missing = compareRuns(a, b).dashboard.thermometer.timeLimits;
+  const missing = compareRuns(a, b).dashboard.timeLimits;
   for (const pair of Object.values(missing)) for (const item of Object.values(pair)) {
     assert.deepEqual(item, {state: 'unrecorded', seconds: null});
   }
 });
 
-test('dashboard verdict, zero denominators, inversion and unknown domains', async () => {
-  const a = adaptPortfolio(await importRun(synthetic(true)));
-  const b = adaptPortfolio(await importRun(synthetic()));
-  b.reduction.applied = true;
-  a.solution.objective = 0; b.solution.objective = 1;
-  a.timings.endToEnd = 2; b.timings.endToEnd = 1;
-  a.timings.classical = 0; b.timings.classical = 1;
-  let report = compareRuns(a, b);
-  assert.equal(report.dashboard.verdict.value, 'tradeoff');
-  assert.equal(report.dashboard.thermometer.quality.percent, null);
-  assert.equal(report.dashboard.thermometer.solverTime.percent, null);
-  assert.equal(report.dashboard.thermometer.endToEnd.ratio, 0.5);
-  assert.equal(compareRuns(b, a).dashboard.verdict.value, null);
+const solverResult = (seconds, extra = {}) => ({runtime_seconds: seconds, effective_solver_id: 'scip',
+  classical_solver_status: 'optimal', effective_solver_parameters: {time_limit_seconds: 'unlimited', threads: 1},
+  is_time_limited: false, solution_determined_by_preparation: false, ...extra});
+const counts = (binary, integer, continuous) => ({binary_free: binary, integer_free: integer, continuous_free: continuous});
+
+test('portfolio MV uses final counts and phase after rounds and recovery, never end-to-end', async () => {
+  const aFile = synthetic(true), bFile = synthetic();
+  change(aFile, 'run_result.json', r => {
+    Object.assign(r.classical_result, solverResult(0.125));
+    r.postcheck_result.objective_recomputed = 0;
+    r.metrics = {end_to_end_runtime_seconds: 10};
+  });
+  change(bFile, 'run_result.json', r => {
+    Object.assign(r.classical_result, solverResult(0.25));
+    r.postcheck_result.objective_recomputed = 1;
+    r.original_variable_counts = counts(2, 1, 4);
+    r.residual_variable_counts = counts(1, 1, 2);
+    r.round_results = [{round_index: 0, residual_variable_counts: counts(0, 0, 0), classical_result: solverResult(20)},
+      {round_index: 1, residual_variable_counts: counts(1, 0, 1), classical_result: solverResult(41)}];
+    r.recovery_attempts = [{classical_result: solverResult(56)}];
+    r.metrics = {end_to_end_runtime_seconds: 5};
+  });
+  const a = adaptPortfolio(await importRun(aFile)), b = adaptPortfolio(await importRun(bFile));
+  const report = compareRuns(a, b).dashboard.summary;
+  assert.equal(report.verdict.available, true);
+  assert.equal(report.quality.outcome, 'worsened');
+  assert.equal(report.quality.percent, null);
+  assert.equal(report.solverTime.outcome, 'longer');
+  assert.equal(report.solverTime.delta, 0.125);
+  assert.equal(report.solverTime.ratio, 0.5);
+  assert.equal(report.reduction.original, 7);
+  assert.equal(report.reduction.residual, 4);
+  b.timings.endToEnd = 99;
+  assert.deepEqual(compareRuns(a, b).dashboard.summary, report);
+  assert.equal(b.timings.endToEnd, 99);
+  assert.equal(compareRuns(b, a).dashboard.summary.solverTime.delta, null);
+  b.sense = 'maximize';
+  assert.ok(compareRuns(a, b).dashboard.summary.verdict.reasons.includes('metric_unverified'));
+  b.sense = a.sense;
   b.retained = null;
   b.solution.selected = [];
-  report = compareRuns(a, b);
-  assert.ok(report.dashboard.positions.some(x => x.status === 'domain_unknown' && x.count > 0));
+  assert.ok(compareRuns(a, b).dashboard.positions.some(x => x.status === 'domain_unknown' && x.count > 0));
   b.solution = null;
-  report = compareRuns(a, b);
-  assert.equal(report.dashboard.verdict.value, null);
-  assert.ok(report.dashboard.verdict.reasons.includes('invalid_solution'));
+  const invalid = compareRuns(a, b).dashboard.summary;
+  assert.ok(invalid.verdict.reasons.includes('invalid_solution'));
+  assert.equal(invalid.reduction.outcome, 'smaller');
+  assert.equal(invalid.solverTime.outcome, 'longer');
 });
 
+const phase = {seconds: 1, backend: 'scip', status: 'optimal', preparationOnly: false,
+  parameters: {time_limit_seconds: 'unlimited', threads: 1}};
+const baseline = {role: 'baseline', metric: 'cost', sense: 'minimize', quality: 100, verified: true, solver: phase};
+const reduced = {...baseline, role: 'reduced', quality: 102.09, original: counts(100, 0, 100000),
+  residual: counts(54, 0, 54000), solver: {...phase, seconds: 4.36}};
+const comparePair = (changes = {}, identity = null, a = baseline) => compare(a, {...reduced, ...changes}, identity);
 
+test('quality tolerance is inclusive and percent is omitted near zero', () => {
+  const a = {...baseline, quality: 0};
+  for (const [quality, outcome] of [[1e-8, 'equivalent'], [1.01e-8, 'worsened'], [-1e-7, 'improved']]) {
+    const r = comparePair({quality}, null, a);
+    assert.equal(r.quality.outcome, outcome);
+    assert.equal(r.quality.percent, null);
+  }
+  assert.equal(comparePair({quality: 1.1e-8}, null, {...a, quality: 1e-9}).quality.percent, null);
+  assert.equal(comparePair({quality: 100.00005}).quality.outcome, 'equivalent');
+  assert.equal(comparePair({quality: 102.09}).quality.outcome, 'worsened');
+  assert.ok(Math.abs(comparePair().quality.percent - 2.09) < 1e-10);
+  const max = {...baseline, metric: 'mv', sense: 'maximize'};
+  assert.equal(comparePair({metric: 'mv', sense: 'max'}, null, max).quality.outcome, 'improved');
+});
+
+test('identity, metric and roles gate all directions; incomplete, unchanged or growing models do not qualify', () => {
+  for (const r of [comparePair({}, 'facility_hash'), comparePair({metric: 'mv'}), comparePair({role: 'baseline'})]) {
+    assert.equal(r.verdict.available, false);
+    assert.deepEqual([r.quality.delta, r.reduction.percent, r.solverTime.delta], [null, null, null]);
+    assert.equal(r.solverTime.comparison, 4.36);
+  }
+  for (const residual of [{binary_free: 54, continuous_free: 54000}, counts(-1, 1, 2), counts(1.5, 0, 1)]) {
+    const r = comparePair({residual});
+    assert.equal(r.reduction.outcome, null);
+    assert.ok(r.verdict.reasons.includes('counts_missing'));
+  }
+  assert.equal(comparePair({original: counts(0, 0, 0)}).reduction.percent, null);
+  assert.equal(comparePair({residual: reduced.original}).reduction.percent, 0);
+  assert.equal(comparePair({residual: counts(150, 0, 100000)}).reduction.outcome, 'larger');
+  assert.ok(comparePair({role: 'attempted'}).verdict.reasons.includes('reduction_not_proven'));
+});
+
+test('solver time keeps sub-second direction and separates observations from execution conditions', () => {
+  for (const [settings, reason] of [
+    [{parameters: undefined}, 'timing_conditions_unknown'],
+    [{preparationOnly: true}, 'different_execution_path']
+  ]) {
+    const r = comparePair({solver: {...phase, seconds: 0.999999999, ...settings}});
+    assert.equal(r.solverTime.outcome, 'shorter');
+    assert.ok(r.verdict.reasons.includes(reason));
+  }
+  for (const seconds of [undefined, -1, Infinity, NaN]) assert.equal(comparePair({solver: {...phase, seconds}}).solverTime.outcome, null);
+  assert.equal(comparePair({solver: {...phase, seconds: 0}}).solverTime.ratio, null);
+  assert.equal(comparePair({solver: phase}).solverTime.outcome, 'unchanged');
+});
+
+test('different effective solvers suppress time comparisons but not the other axes', () => {
+  const r = comparePair({solver: {...phase, backend: 'cplex', seconds: 0.5}});
+  assert.deepEqual([r.solverTime.delta, r.solverTime.ratio, r.solverTime.outcome], [null, null, null]);
+  assert.deepEqual(r.solverTime.reasons, ['different_backend']);
+  assert.equal(r.quality.outcome, 'worsened');
+  assert.equal(r.reduction.outcome, 'smaller');
+  assert.equal(r.verdict.available, false);
+});
+
+test('different effective settings preserve observed results and raise a warning', () => {
+  const a = {...baseline, solver: {...phase, parameters: {time_limit_seconds: 59.993, threads: 1}}};
+  for (const parameters of [{time_limit_seconds: 59.984, threads: 1}, {time_limit_seconds: 59.993, threads: 2}]) {
+    const r = comparePair({solver: {...phase, seconds: 0.5, parameters}}, null, a);
+    assert.equal(r.solverTime.outcome, 'shorter');
+    assert.equal(r.solverTime.ratio, 2);
+    assert.deepEqual(r.solverTime.conditions.warnings, ['different_settings']);
+    assert.deepEqual(r.verdict, {available: true, reasons: []});
+  }
+});
+
+test('timeout on either solver suppresses the timing comparison, not quality or reduction', () => {
+  for (const evidence of [
+    {timeLimited: true},
+    {status: 'time_limit_with_feasible_incumbent'},
+    {status: 'not_run', terminalReason: 'end_to_end_time_limit_exhausted', seconds: undefined}
+  ]) {
+    const solver = {...phase, ...evidence};
+    for (const r of [comparePair({solver}), comparePair({}, null, {...baseline, solver})]) {
+      assert.deepEqual([r.solverTime.delta, r.solverTime.ratio, r.solverTime.outcome], [null, null, null]);
+      assert.deepEqual(r.solverTime.reasons, ['timeout']);
+      assert.equal(r.quality.outcome, 'worsened');
+      assert.equal(r.reduction.outcome, 'smaller');
+      assert.equal(r.verdict.available, false);
+    }
+  }
+});
 
 test('round adapter exposes presolve and physical provenance without inventing legacy facts', async () => {
   const files = synthetic();
@@ -440,13 +555,14 @@ test('SR and MV show recorded chain strength even if MIS search failed', async (
 
 test('SR comparison uses maximize sense for Sharpe', async () => {
   const a = adaptSharpePortfolio(await importRunSharpe(syntheticSR(true)));
-  const b = adaptSharpePortfolio(await importRunSharpe(syntheticSR()));
-  b.reduction.applied = true;
-  b.solution.sharpeRatio = 1.6; // Better Sharpe
-  b.solution.objective = 1.6;
+  const files = syntheticSR();
+  change(files, 'run_manifest.json', m => m.has_reduction = true);
+  change(files, 'run_result.json', r => r.domain_evaluation_metrics[0].value = 1.6);
+  const b = adaptSharpePortfolio(await importRunSharpe(files));
   const report = compareRuns(a, b);
   // With maximize sense, higher is better
   assert.ok(report.objective.delta > 0);
+  assert.equal(report.dashboard.summary.quality.outcome, 'improved');
 });
 
 test('SR detects weight conflicts with selection', async () => {

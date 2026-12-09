@@ -1,6 +1,8 @@
 """Static Facility Location catalogs reflect local files and verified artifacts."""
 
 import json
+import shutil
+from dataclasses import replace
 
 import pytest
 
@@ -54,7 +56,10 @@ def test_run_catalog_checks_artifacts_and_projects_verified_metrics(tmp_path):
     destination = tmp_path / "catalog.js"
     assert write_run_catalog(output_root, destination) == (0, [])
     finished = run(instance, "baseline", output_root=output_root)
-    (output_root / "broken").mkdir()
+    shutil.copytree(finished.run_directory, output_root / "archive" / "baseline")
+    broken = output_root / "broken"
+    broken.mkdir()
+    (broken / "run_manifest.json").write_text("{}", encoding="utf-8")
     count, skipped = write_run_catalog(output_root, destination)
     assert count == len(skipped) == 1
     assert skipped[0].startswith("broken:")
@@ -67,6 +72,9 @@ def test_run_catalog_checks_artifacts_and_projects_verified_metrics(tmp_path):
     assert record["postcheck_passed"] is True
     assert record["open_facilities"] == record["original_binary_free"] == record["residual_binary_free"] == 1
     assert record["end_to_end_seconds"] >= 0
+    assert record["objective_sense"] == "minimize"
+    assert record["original_integer_free"] == record["residual_integer_free"] == 0
+    assert record["classical_result"]["runtime_seconds"] >= 0
 
     path = finished.run_directory / "run_result.json"
     payload = json.loads(path.read_text())
@@ -74,6 +82,25 @@ def test_run_catalog_checks_artifacts_and_projects_verified_metrics(tmp_path):
     path.write_text(json.dumps(payload))
     assert write_run_catalog(output_root, destination)[0] == 0
     assert _read_catalog(destination) == []
+
+
+def test_comparison_projects_only_recorded_final_phase(tmp_path):
+    instance = tmp_path / "example.txt"
+    instance.write_text(INSTANCE)
+    finished = run(instance, "baseline", output_root=tmp_path / "runs")
+    artifacts = load_experiment_run(finished.run_directory)
+    metadata = {"runtime_seconds": 0.0015, "gap": 0.125, "classical_solver_status": "feasible",
+                "effective_solver_id": "scip", "effective_solver_parameters": {"time_limit_seconds": 20, "threads": 1},
+                "solution_determined_by_preparation": False, "is_time_limited": False}
+    result = {**artifacts.result, "classical_result": {**metadata, "variable_count": 999},
+              "residual_variable_counts": {"binary_free": 1, "continuous_free": 1},
+              "round_results": [{"classical_result": {"runtime_seconds": 10}}],
+              "recovery_attempts": [{"classical_result": {"runtime_seconds": 50}}]}
+    record = comparison_record(replace(artifacts, result=result))
+    assert record["classical_result"] == metadata
+    assert record["residual_integer_free"] is None
+    result["classical_result"] = {"classical_solver_status": "not_run"}
+    assert comparison_record(replace(artifacts, result=result))["classical_result"] == {"classical_solver_status": "not_run"}
 
 
 @pytest.mark.parametrize(

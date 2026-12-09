@@ -13,6 +13,7 @@ from qreduce.experiments.artifacts import ExperimentRunArtifacts, load_experimen
 STUDY_ID = "ptf_250_stability"
 BASELINE_ID = "ptf_250_classic"
 CENTER_ID = "ptf_250_reduce"
+POINTS_DIRECTORY = "stability"
 _REDUCED_PREFIX = f"{STUDY_ID}_reduce"
 CENTER_THRESHOLD = 0.88
 SWEEP_POINTS = tuple(
@@ -221,12 +222,21 @@ def load_stability_results(output_root: str | Path) -> tuple[dict, list[dict]]:
     return _load_correlation(_artifact_reader(Path(output_root)))
 
 
-def _artifact_reader(root: Path, *, cache_points=True):
+def _point_root(root: Path, run_id: str, anchors: tuple[str, str]) -> Path:
+    """Keep references at the root and reuse legacy flat points without rewriting them."""
+    if run_id in anchors:
+        return root
+    nested = root / POINTS_DIRECTORY
+    return nested if (nested / run_id).exists() or not (root / run_id).exists() else root
+
+
+def _artifact_reader(root: Path, *, cache_points=True, anchors=(BASELINE_ID, CENTER_ID)):
     by_id = {}
 
     def artifact(run_id, *, required=False):
         if run_id not in by_id:
-            run = _load(root, run_id) if required or (root / run_id).exists() else None
+            directory = _point_root(root, run_id, anchors)
+            run = _load(directory, run_id) if required or (directory / run_id).exists() else None
             if required or cache_points:
                 by_id[run_id] = run
             return run
@@ -293,7 +303,7 @@ def load_stability_axes(output_root: str | Path, axes=None) -> dict[str, list[di
 
 
 def _load_study(output_root, names, axes, baseline_id, center_id, point_ids, *, check_correlation=False):
-    artifact = _artifact_reader(Path(output_root), cache_points=check_correlation)
+    artifact = _artifact_reader(Path(output_root), cache_points=check_correlation, anchors=(baseline_id, center_id))
     classic = artifact(baseline_id, required=True)
     center = artifact(center_id, required=True)
     classic_row = _summary(classic)
@@ -334,7 +344,8 @@ def _load_study(output_root, names, axes, baseline_id, center_id, point_ids, *, 
     return result
 
 
-def _check_configs_before_write(root, planned, *, point_args=None, sweep_points=SWEEP_POINTS, check_inputs=False):
+def _check_configs_before_write(root, planned, *, point_args=None, sweep_points=SWEEP_POINTS,
+                                check_inputs=False, anchors=(BASELINE_ID, CENTER_ID)):
     """Check existing points against the current preset even on a complete replay."""
     from qreduce.experiments.portfolio_mv.__main__ import (
         _build_parser,
@@ -347,7 +358,8 @@ def _check_configs_before_write(root, planned, *, point_args=None, sweep_points=
     point_args = point_args or _point_args
     parser = _build_parser()
     for run_id, (threshold, override) in checked.items():
-        if not (root / run_id).exists():
+        directory = _point_root(root, run_id, anchors)
+        if not (directory / run_id).exists():
             continue
         args = parser.parse_args(["--run-id", run_id, *point_args(threshold, override)])
         kwargs = _portfolio_run_kwargs(args)
@@ -356,20 +368,20 @@ def _check_configs_before_write(root, planned, *, point_args=None, sweep_points=
         inputs = build_synthetic_portfolio_inputs(run_id, **kwargs)
         expected = inputs.config.to_dict()
         del expected["run_identity"]
-        run = _load(root, run_id)
+        run = _load(directory, run_id)
         actual = _fixed_config(run)
         if actual != expected:
             differences = sorted(key for key in actual.keys() | expected.keys()
                                  if key not in actual or key not in expected or actual[key] != expected[key])
             raise ValueError(
-                f"{root / run_id}: configuration differs from the current sweep preset "
+                f"{directory / run_id}: configuration differs from the current sweep preset "
                 f"({', '.join(differences)}). "
                 "Use a separate --output-root for a new sweep; existing artifacts were not modified."
             )
         if check_inputs and (run.problem != inputs.problem.to_dict()
                              or _graph_policy(run) != inputs.graph_policy.to_dict()
                              or run.experiment_metadata.get(_GENERATION) != inputs.generation_policy.to_dict()):
-            raise ValueError(f"{root / run_id}: input differs from the current sweep preset. "
+            raise ValueError(f"{directory / run_id}: input differs from the current sweep preset. "
                              "Use a separate --output-root; existing artifacts were not modified.")
 
 
@@ -422,7 +434,7 @@ def main() -> None:
     load_stability_axes(root, names)  # Reject incompatible existing artifacts before launching more runs.
     for run_id, (threshold, override) in planned.items():
         if run_id not in anchor_ids:
-            _run_missing(root, run_id, threshold, override=override)
+            _run_missing(_point_root(root, run_id, anchor_ids), run_id, threshold, override=override)
     for name, rows in load_stability_axes(root, names).items():
         for row in rows:
             print(f"{name}={row['value']} {row['run_id']}: {row['run_status']}; "

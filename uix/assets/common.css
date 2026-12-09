@@ -969,8 +969,15 @@ details[open] .advanced-summary {
 .comparison-facts dd { margin: 0.2rem 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .comparison-verdict { color: var(--accent); font-weight: 750; }
 .comparison-note { color: var(--muted); font-size: 0.83rem; margin: 0.75rem 0 0; }
-.comparison-axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 0.75rem; }
+.comparison-axes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
 .comparison-axes > section { min-width: 0; border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.8rem; }
+.comparison-summary { --thermometer-negative: #ec984f; min-width: 0; overflow-wrap: anywhere; }
+.comparison-summary .comparison-verdict.is-negative { color: var(--thermometer-negative); }
+.comparison-summary .comparison-verdict.is-neutral { color: var(--muted); }
+.comparison-summary .comparison-thermometer { position: relative; height: 0.75rem; }
+.comparison-thermometer::after { content: ''; position: absolute; left: 50%; inset-block: 0; width: 2px; background: var(--muted); }
+.comparison-thermometer span { position: absolute; top: 0; background: var(--accent); }
+.comparison-thermometer span.is-negative { background: var(--thermometer-negative); }
 #comparison-report h4, #comparison-report h5 { margin: 0.9rem 0 0.4rem; }
 .comparison-axes > section h4 { margin-top: 0; }
 #comparison-report li + li { margin-top: 0.3rem; }

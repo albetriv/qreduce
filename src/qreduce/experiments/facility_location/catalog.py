@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from qreduce.experiments.artifacts import ExperimentArtifactError, load_experiment_run
+from qreduce.experiments.catalog_paths import direct_run_directories
 
 from .analysis import comparison_record
 from .datasets import load_or_library
@@ -56,9 +57,7 @@ def write_run_catalog(output_root: Path, destination: Path) -> tuple[int, list[s
     entries = []
     skipped = []
     if output_root.exists():
-        for directory in sorted(output_root.iterdir()):
-            if not directory.is_dir() or directory.name.startswith("."):
-                continue
+        for directory in direct_run_directories(output_root):
             try:
                 artifacts = load_experiment_run(directory)
                 if artifacts.manifest["experiment_id"] != "facility-location":

@@ -209,6 +209,15 @@ Questi parametri sono numeri finiti e controllano il grafo di riduzione.
 La directory radice predefinita è `outputs/facility_location`; `--output-root`
 la sostituisce. Il manifest usa lo schema `1.1`.
 
+La scheda **Confronto con la baseline** usa il costo ricalcolato (da
+minimizzare), tutte le variabili logiche libere e il timer della fase classica
+finale (inclusi preparazione e costruzione del modello). Il tempo end-to-end
+rimane nei dettagli. Con solver classici diversi o un timeout, il confronto
+temporale è omesso. I cataloghi precedenti restano leggibili: se il timer o i
+conteggi completi non sono proiettati, gli assi corrispondenti e il giudizio
+complessivo risultano non disponibili fino alla rigenerazione del catalogo,
+se gli artifact contengono i dati necessari.
+
 Nella scheda **Confronto**, la sezione **Struttura del grafo MWIS** mostra per
 ogni round nodi, archi, densità percentuale, grado medio (inclusi i nodi
 isolati) e grado massimo. Le metriche descrivono il grafo registrato per la

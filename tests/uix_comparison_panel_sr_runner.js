@@ -18,8 +18,8 @@ function entry(id, classical, sharpe) {
   const docs = {
     'run_manifest.json': {artifact_schema_version: '1.1', experiment_id: 'sharpe_portfolio', run_id: id, run_status: 'success', is_classical_only: classical, has_reduction: !classical},
     'problem.json': {tickers: ['A', 'B'], mean_returns: [0.15, 0.2], covariance: [[0.04, 0.01], [0.01, 0.09]], max_positions: 2},
-    'run_result.json': {run_result: {run_status: 'success', adoption_status: 'adopted'}, postcheck_result: {postcheck_feasible: true}, domain_evaluation_metrics: [{metric_id: 'sharpe_ratio', value: sharpe}], classical_result: {variable_values: {x_scale: 2, x_scaled__A: 1, x_scaled__B: 1, delta__A: 1, delta__B: 1}}, final_retained_item_ids: classical ? null : ['A', 'B'], metrics: {end_to_end_runtime_seconds: classical ? 10.51 : 5.49}},
-    'config_used.json': {run_identity: {run_id: id}}, 'experiment_metadata.json': {}
+    'run_result.json': {run_result: {run_status: 'success', adoption_status: 'adopted'}, postcheck_result: {postcheck_feasible: true}, domain_evaluation_metrics: [{metric_id: 'sharpe_ratio', value: sharpe}], classical_result: {runtime_seconds: classical ? 0.1 : 0.2, effective_solver_id: 'scip', classical_solver_status: 'optimal', effective_solver_parameters: {time_limit_seconds: 'unlimited'}, solution_determined_by_preparation: false, variable_values: {x_scale: 2, x_scaled__A: 1, x_scaled__B: 1, delta__A: 1, delta__B: 1}}, final_retained_item_ids: classical ? null : ['A', 'B'], original_variable_counts: {binary_free: 2, integer_free: 0, continuous_free: 3}, residual_variable_counts: {binary_free: 2, integer_free: 0, continuous_free: classical ? 3 : 2}, metrics: {end_to_end_runtime_seconds: classical ? 10.51 : 5.49}},
+    'config_used.json': {run_identity: {run_id: id}, ...(classical ? {} : {classical_solve: {time_limit_seconds: 120}})}, 'experiment_metadata.json': {}
   };
   return {id, files: Object.fromEntries(Object.entries(docs).map(([name, value]) => [name, JSON.stringify(value)]))};
 }
@@ -137,19 +137,24 @@ function entry(id, classical, sharpe) {
     await waitFor(() => !refresh.disabled);
     assert.match(report.textContent, /problem\.json coincide byte per byte/);
     assert.match(report.textContent, /non dimostra che il modello compilato e risolto sia identico/);
-    const variations = [...report.querySelectorAll('dt')]
-      .filter(node => ['Variazione Sharpe ratio', 'Variazione'].includes(node.textContent))
-      .map(node => node.nextElementSibling.textContent);
-    assert.deepEqual(variations.filter(value => value.includes('25,83%')), [
-      '0.31 (25,83% rispetto al valore assoluto della baseline)', '25,83%', '0.31 (25,83%)',
+    const summary = () => report.querySelector('.comparison-summary');
+    assert.match(summary().textContent, /Sharpe ratio migliore/);
+    assert.match(summary().textContent, /Solverscip/);
+    assert.doesNotMatch(summary().textContent, /Esecuzione baseline|Esecuzione confronto|Solver eseguito/);
+    assert.match(valuesFor('Limite tempo solver configurato'), /Dato non disponibile120 s/);
+    assert.match(summary().textContent, /Modello più piccolo, sharpe ratio migliore e fase solver più lunga/);
+    assert.deepEqual([...summary().querySelectorAll('.comparison-thermometer span')].map(fill => fill.classList.contains('is-negative')),
+      [false, false, true], 'higher Sharpe and fewer variables are drawn to the right');
+    assert.deepEqual([...summary().querySelectorAll('.comparison-axes h4')].map(h => h.textContent), [
+      'Qualità della soluzione verificata', 'Riduzione delle variabili logiche libere', 'Tempo fase solver classico'
     ]);
     assert.match(valuesFor('End-to-end'), /^End-to-end11\s*5\s*-5$/);
     assert.ok(!swap.disabled);
     swap.click();
     assert.deepEqual([a.value, b.value], ['reduced', 'baseline']);
-    const conclusion = [...report.querySelectorAll('section')].find(section => section.querySelector('h3')?.textContent === 'Conclusione');
-    assert.match(conclusion.textContent, /Baseline\s*reduced/);
-    assert.match(conclusion.textContent, /Confronto\s*baseline/);
+    assert.match(summary().textContent, /Run baseline\s*reduced/);
+    assert.match(summary().textContent, /Run di confronto\s*baseline/);
+    assert.match(summary().textContent, /Giudizio complessivo non disponibile/);
     await writeCatalog([...entries, entry('added', true, 1)]);
     refresh.click();
     await waitFor(() => !refresh.disabled);

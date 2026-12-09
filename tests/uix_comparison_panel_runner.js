@@ -15,7 +15,7 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
   const docs = {
     'run_manifest.json': {artifact_schema_version: '1.1', experiment_id: 'synthetic-portfolio', run_status: 'success', run_id: id, is_classical_only: !reduced, has_reduction: reduced, round_count: reduced ? 3 : 0},
     'problem.json': {asset_ids: ['a', 'b'], expected_returns: [0.1, 0.2], covariance: [[0.04, 0], [0, 0.09]]},
-    'run_result.json': {objective_sense: 'minimize', postcheck_result: {postcheck_feasible: true, objective_recomputed: reduced ? -0.1 : -0.3}, classical_result: {effective_solver_parameters: {time_limit_seconds: reduced ? 'unlimited' : 60}, variable_values: reduced ? {x__a: 1, x__b: 0} : {x__a: 0, x__b: 1}}, final_retained_item_ids: reduced ? ['a'] : null, residual_variable_counts: {binary_free: 1}, run_result: {terminal_reason: 'target_reached'}, round_results: reduced ? [{
+    'run_result.json': {objective_sense: 'minimize', postcheck_result: {postcheck_feasible: true, objective_recomputed: reduced ? -0.1 : -0.3}, classical_result: {runtime_seconds: reduced ? 0.25 : 0.125, effective_solver_id: 'scip', classical_solver_status: 'optimal', solution_determined_by_preparation: false, effective_solver_parameters: {time_limit_seconds: 60}, variable_values: reduced ? {x__a: 1, x__b: 0} : {x__a: 0, x__b: 1}}, final_retained_item_ids: reduced ? ['a'] : null, original_variable_counts: {binary_free: 2, integer_free: 0, continuous_free: 2}, residual_variable_counts: {binary_free: reduced ? 1 : 2, integer_free: 0, continuous_free: reduced ? 1 : 2}, run_result: {terminal_reason: 'target_reached'}, round_results: reduced ? [{
       round_index: 0, run_status: 'success', terminal_reason: 'target_reached', retained_item_ids: ['a'], round_reduction_ratio: 0.5,
       mis_compilation_result: {compiled_job: {effective_backend_id: 'simulated_annealing', effective_provider_id: 'dwave', execution_mode: 'local', compiled_problem: {graph: {node_ids: ['a', 'b'], edges: [['a', 'b']]}}, effective_compilation_parameters: {_chain_strength: 0.75, _chain_strength_policy: 'balanced_v1'}}},
       candidate_records: [{candidate_id: 'candidate:0000', selection_status: 'selected', repair_status: 'valid_without_repair', num_selected: 1, num_violated_edges_before_repair: 0, repair_actions: [], selected_item_ids: ['a']}],
@@ -23,7 +23,7 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
       metrics: {effective_mis_reads: 88, received_distinct_sample_count: 7, processed_unique_sample_count: 3, aggregated_candidate_count: 1},
       candidate_domain_item_records: [{item_id: 'a', decision: 'retained', reason: 'selected_candidate_aggregation'}, {item_id: 'b', decision: 'excluded', reason: 'not_present_in_selected_candidates'}]
     }, {round_index: 1, retained_item_ids: ['a'], mis_compilation_result: {compiled_job: {compiled_problem: {graph: {node_ids: ['a'], edges: []}}}}, candidate_domain_item_records: []}, {round_index: 2}, null] : [], metrics: {end_to_end_runtime_seconds: reduced ? 5.123456 : 10.654321}},
-    'config_used.json': {run_identity: {run_id: id}, reduction: {candidate_domain_max_items: 1, max_reduction_rounds: 3, target_binary_variables: 1}, mis_solver_id: reduced ? 'dwave_simulated_annealing' : null}, 'experiment_metadata.json': {portfolio_graph_policy: {policy_id: 'correlation'}}
+    'config_used.json': {run_identity: {run_id: id}, classical_solve: {time_limit_seconds: reduced ? 120 : 0}, reduction: {candidate_domain_max_items: 1, max_reduction_rounds: reduced ? 3 : 0, target_binary_variables: 1}, mis_solver_id: reduced ? 'dwave_simulated_annealing' : null}, 'experiment_metadata.json': {portfolio_graph_policy: {policy_id: 'correlation'}}
   };
   if (omitFinalDomain) delete docs['run_result.json'].final_retained_item_ids;
   return {id, files: Object.fromEntries(Object.entries(docs).map(([name, value]) => [name, JSON.stringify(value)]))};
@@ -105,7 +105,7 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     await waitFor(() => status.textContent === 'Confronto pronto.');
     assert.ok(!swap.disabled);
     const visible = visibleText(report);
-    for (const label of [/dominio finale/i, /variazione (?:dell.?\s*)?obiettivo/i, /posizioni.*baseline.*escluse/i, /dominio prima e dopo/i, /motivi delle esclusioni/i, /destinazione delle posizioni della baseline/i, /mantenut/i, /esclus/i, /candidati selezionati/i, /tetto|massimo configurato/i]) {
+    for (const label of [/variabili logiche libere/i, /obiettivo peggiore/i, /dominio prima e dopo/i, /motivi delle esclusioni/i, /destinazione delle posizioni della baseline/i, /mantenut/i, /esclus/i, /candidati selezionati/i, /tetto|massimo configurato/i]) {
       assert.match(visible, label, `visible dashboard label: ${label}`);
     }
     assert.match(visible, /Baseline /);
@@ -121,7 +121,7 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     assert.match(visible, /0[.,]1/);
     assert.match(visible, /50\s*%/);
     assert.match(visible, /traccia.*incompleta/i, 'warnings must be visible without opening details');
-    assert.ok(visible.includes('Baseline ' + baseline));
+    assert.ok(visible.includes('Run baseline ' + baseline));
     assert.doesNotMatch(visible, /Ã|Â|â€|�/, 'visible dashboard must be valid UTF-8');
     const roundSelect = report.querySelector('select[aria-label*="round"]');
     assert.ok(roundSelect, 'round selector is accessible');
@@ -141,7 +141,6 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     assert.ok([...report.querySelectorAll('.comparison-card')].find(section => section.querySelector('h3')?.textContent === 'Destinazione delle posizioni della baseline').querySelector('.comparison-bar'), 'positions bar is rendered');
     const card = title => [...report.querySelectorAll('.comparison-card')].find(section => section.querySelector('h3')?.textContent === title);
     const fact = (root, label) => [...root.querySelectorAll('dt')].find(dt => dt.textContent === label)?.nextElementSibling.textContent;
-    assert.equal(fact(card('Indicatori'), 'Posizioni della baseline escluse'), '1');
     const domainCard = card('Dominio prima e dopo');
     const segments = domainCard.querySelectorAll('.comparison-bar > span');
     assert.equal(segments.length, 2, 'domain chart has retained and excluded segments');
@@ -149,18 +148,30 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     assert.match(visibleText(domainCard), /Mantenuti:\s*1/);
     assert.match(visibleText(domainCard), /Esclusi:\s*1/);
     assert.equal(fact(domainCard, 'Massimo configurato del dominio candidato'), '1');
-    assert.equal(fact(card('Conclusione'), 'Qualità'), 'peggiorato');
-    assert.equal(fact(card('Conclusione'), 'Tempo end-to-end'), 'migliorato');
-    assert.match(visibleText(card('Conclusione')), /Compromesso tra qualità e tempo/);
+    const summary = card('Confronto con la baseline');
+    assert.deepEqual([...summary.querySelectorAll('.comparison-axes h4')].map(h => h.textContent), [
+      'Qualità della soluzione verificata', 'Riduzione delle variabili logiche libere', 'Tempo fase solver classico'
+    ]);
+    const thermometers = [...summary.querySelectorAll('.comparison-thermometer[role="img"]')];
+    assert.deepEqual(thermometers.map(track => track.title), [
+      'Scala termometro: -66,67%', 'Scala termometro: +50%', 'Scala termometro: -50%'
+    ]);
+    assert.ok(thermometers.every(track => track.getAttribute('aria-label').endsWith(track.title)));
+    assert.deepEqual([...summary.querySelectorAll('.comparison-axes .comparison-verdict')].map(result => result.className), [
+      'comparison-verdict is-negative', 'comparison-verdict is-positive', 'comparison-verdict is-negative'
+    ]);
+    assert.equal(summary.querySelector('h4:last-of-type + .comparison-verdict.is-neutral').textContent,
+      'Modello più piccolo, obiettivo peggiore e fase solver più lunga.');
+    assert.match(visibleText(summary), /Modello più piccolo, obiettivo peggiore e fase solver più lunga/);
+    assert.match(visibleText(summary), /0,125 s.*0,25 s/);
+    assert.doesNotMatch(visibleText(summary), /end-to-end/i);
+    assert.doesNotMatch(summary.textContent, /zero al centro|scala delle barre|effetto causale/i);
     assert.match(visibleText(card('Avvisi')), /traccia.*incompleta/i);
-    const thermometer = card('Termometro finale');
-    assert.equal(fact(card('Indicatori'), 'Variazione dell’obiettivo'), '0.2 (66,67% rispetto al valore assoluto della baseline)');
-    assert.equal(fact(thermometer, 'Variazione'), '66,67%');
-    assert.match(visibleText(thermometer), /Limite temporale solver Baseline 60 s Confronto illimitato/);
-    assert.match(visibleText(thermometer), /Limite temporale pipeline end-to-end Baseline Dato non registrato Confronto Dato non registrato/);
-    assert.match(visibleText(thermometer), /Tempo end-to-end migliorato Baseline 11 s Confronto 5 s/);
     const technical = report.querySelector('.comparison-technical');
-    assert.equal(fact(technical, 'Variazione dell’obiettivo'), '0.2 (66,67%)');
+    assert.match(technical.textContent, /Limite tempo solver configuratoillimitato120 s/);
+    assert.match(technical.textContent, /Limite temporale solver effettivo60 s60 s/);
+    assert.equal(fact(summary, 'Solver'), 'scip');
+    assert.doesNotMatch(summary.textContent, /Esecuzione baseline|Esecuzione confronto|Solver eseguito/);
     technical.open = true;
     const trace = side => [...technical.querySelectorAll('details')]
       .find(d => d.querySelector('summary').textContent === 'Traccia per round - ' + side);
@@ -175,18 +186,14 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     assert.deepEqual([...endToEnd.parentElement.querySelectorAll('td')].map(td => td.textContent), ['11', '5', '-6']);
     assert.doesNotMatch(visibleText(report), /modello di confronto non fornisce ancora/i, 'verdict uses the actual dashboard model');
     swap.click();
-    assert.equal(fact(card('Conclusione'), 'Baseline'), 'second-id');
+    assert.equal(fact(card('Confronto con la baseline'), 'Run baseline'), 'second-id');
     assert.equal(a.value, 'second-id');
     assert.equal(b.value, baseline);
     assert.match(report.textContent, /-0[.,]1/);
-    assert.equal(fact(card('Conclusione'), 'Qualità'), 'migliorato');
-    assert.equal(fact(card('Conclusione'), 'Tempo end-to-end'), 'peggiorato');
-    assert.match(visibleText(card('Conclusione')), /Giudizio complessivo non disponibile.*baseline senza riduzione non verificata.*riduzione del confronto non verificata/i);
-    assert.equal(fact(card('Indicatori'), 'Posizioni della baseline escluse'), '0');
+    assert.match(visibleText(card('Confronto con la baseline')), /Giudizio complessivo non disponibile.*baseline senza riduzione non verificata.*ruolo del run con riduzione non verificato/i);
     swap.click();
     select(b, 'unknown-domain');
     await waitFor(() => status.textContent === 'Confronto pronto.');
-    assert.equal(fact(card('Indicatori'), 'Posizioni della baseline escluse'), 'Non verificabile');
     assert.match(visibleText(card('Destinazione delle posizioni della baseline')), /Stato sconosciuto: 1/);
     select(a, '');
     assert.ok(swap.disabled);

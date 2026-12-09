@@ -94,6 +94,7 @@ def comparison_record(artifacts: ExperimentRunArtifacts) -> dict:
     formulation = metadata.get("formulation")
     status = result.get("run_result") or {}
     postcheck = result.get("postcheck_result") or {}
+    classical = result.get("classical_result") or {}
     valid = (
         artifacts.manifest["run_status"] in {"success", "partial_success"}
         and status.get("run_status") == artifacts.manifest["run_status"]
@@ -106,11 +107,24 @@ def comparison_record(artifacts: ExperimentRunArtifacts) -> dict:
         "instance_hash": input_hash if isinstance(input_hash, str) and re.fullmatch(r"[a-f0-9]{64}", input_hash) else None,
         "formulation": formulation if isinstance(formulation, str) and formulation.strip() else None,
         "postcheck_passed": valid,
+        "objective_sense": result.get("objective_sense"),
         "objective": _metric(postcheck.get("objective_recomputed")) if valid else None,
         "reference": _metric(reference.get("objective")) if isinstance(reference, dict) else None,
         "open_facilities": None,
+        "configured_solver_time_limit_seconds": _metric(
+            (artifacts.config.get("classical_solve") or {}).get("time_limit_seconds"),
+        ),
         "end_to_end_seconds": _metric((result.get("metrics") or {}).get("end_to_end_runtime_seconds")),
+        "classical_result": {
+            key: classical[key] for key in (
+                "effective_solver_id", "classical_solver_status", "terminal_reason",
+                "is_time_limited", "solution_determined_by_preparation", "effective_solver_parameters",
+            ) if key in classical
+        },
     }
+    for key in ("runtime_seconds", "gap"):
+        if key in classical:
+            record["classical_result"][key] = _metric(classical[key])
     if valid:
         record["open_facilities"] = next((
             _metric(metric.get("value"), count=True)
@@ -118,7 +132,7 @@ def comparison_record(artifacts: ExperimentRunArtifacts) -> dict:
             if metric.get("metric_id") == "open_facilities"
         ), None)
     variable_counts = []
-    for kind in ("binary_free", "continuous_free"):
+    for kind in ("binary_free", "integer_free", "continuous_free"):
         for stage in ("original", "residual"):
             counts = result.get(f"{stage}_variable_counts") or {}
             record[f"{stage}_{kind}"] = _metric(counts.get(kind), count=True)
@@ -127,8 +141,8 @@ def comparison_record(artifacts: ExperimentRunArtifacts) -> dict:
         record["role"] = "baseline"
     elif artifacts.has_reduction:
         proven = (
-            all(before is not None and after is not None and after <= before for before, after in variable_counts)
-            and any(after < before for before, after in variable_counts)
+            all(before is not None and after is not None for before, after in variable_counts)
+            and sum(after for _, after in variable_counts) < sum(before for before, _ in variable_counts)
         )
         record["role"] = "reduced" if proven else "attempted"
     else:

@@ -12,10 +12,59 @@ non dal modello classico residuo. Il grado medio include i nodi isolati. Per
 la baseline il grafo non è applicabile; se il grafo del round è assente o non
 valido, le metriche non sono disponibili.
 
-Nei report di confronto UIX, le durate e le relative differenze sono mostrate
-in secondi interi. Densità, grado medio e variazione percentuale dell'obiettivo
-sono mostrati con al massimo due decimali. L'arrotondamento è solo di
-presentazione: calcoli e giudizi usano i valori non arrotondati.
+I report UIX di Portfolio SR, Portfolio MV e Facility Location presentano tre
+assi separati, senza punteggio aggregato. I delta si calcolano solo per una
+coppia con identità dell'istanza, metrica, verso e ruoli verificabili (baseline
+senza riduzione e run con riduzione almeno tentata).
+
+I cataloghi dei run validano solo le cartelle visibili e non simboliche al
+primo livello della root dell'esperimento che contengono `run_manifest.json`.
+Non scansionano i contenitori annidati. I punti degli studi MV possono stare
+in `stability/`, mentre baseline e run ridotto di riferimento restano alla root.
+
+- **Qualità della soluzione verificata**: Sharpe registrato da massimizzare
+  (adimensionale), obiettivo MV ricalcolato nel verso dichiarato (unità
+  dell'obiettivo) o costo Facility Location ricalcolato da minimizzare (unità
+  di costo dell'istanza). Servono due post-check superati. Il delta è
+  confronto meno baseline; l'equivalenza numerica usa la stessa tolleranza
+  relativa `1e-6` e assoluta `1e-8` per le tre metriche, senza soglie di degrado.
+  La soglia è il massimo fra la tolleranza assoluta e quella relativa
+  moltiplicata per il maggiore dei valori assoluti. Il delta percentuale usa
+  il valore assoluto della baseline e non compare se questo è entro la soglia.
+- **Riduzione delle variabili logiche libere**: dai conteggi originali e
+  residui finali del run ridotto. Il totale somma binarie, intere e continue
+  libere, tutte obbligatorie e intere non negative. La percentuale è la
+  differenza tra totale originale e residuo divisa per il totale originale
+  positivo. Un totale invariato dà `0%`; un totale maggiore è un aumento.
+- **Tempo fase solver classico**: `classical_result.runtime_seconds` finale,
+  in secondi, incluso il tempo di preparazione e costruzione in SCIP e CPLEX.
+  Il rapporto baseline/confronto richiede due durate positive. Solo un delta
+  esattamente nullo indica la stessa durata registrata. Se i solver effettivi
+  differiscono o almeno una fase raggiunge un limite temporale, l'asse riporta
+  «Tempi non confrontabili», senza barra, durate affiancate, delta o rapporto.
+  Quando i solver effettivi coincidono, il nome compare una sola volta.
+  Limiti effettivi o impostazioni differenti, senza timeout, consentono di
+  riassumere le durate osservate senza mostrare una nota dedicata nella scheda.
+  Anche fasi non completate, condizioni classiche non documentate o percorsi
+  di esecuzione diversi impediscono il giudizio complessivo.
+  I dettagli distinguono limite configurato, limite effettivo e durata:
+  lo zero configurato significa «illimitato», lo zero effettivo numerico
+  resta `0 s`, e un limite non registrato non è inferito.
+
+Barra e giudizio del singolo asse usano verde per un miglioramento e arancione
+per un peggioramento; equivalenze, esiti non valutabili e conclusioni miste
+sono neutri. Le barre partono da 0% e vanno da −100% a sinistra a +100% a
+destra, senza cambiare il segno dei delta numerici. Il tooltip mostra la
+percentuale rappresentata sulla scala: qualità normalizzata sul maggiore
+valore assoluto (con la tolleranza assoluta come minimo, e 0% entro la soglia
+di equivalenza), riduzione rispetto al totale originale e differenza di
+durata normalizzata sulla durata più lunga. Oltre il fondoscala la barra si
+ferma al 100% per lato; il dato numerico resta intero. La conclusione richiede
+tre assi valutabili, riduzione effettiva e nessuna condizione bloccante.
+L'end-to-end resta nei dettagli e non partecipa al giudizio. I calcoli usano
+i dati non arrotondati; la fase classica conserva la
+precisione sotto il secondo, mentre end-to-end e MIS sono mostrati in secondi
+interi. I dati storici mancanti non vengono inferiti.
 
 QReduce riduce il dominio combinatorio di grandi problemi di ottimizzazione mista. Il core termina con una proposta, non con una soluzione finale. Il workflow end-to-end del repository appartiene agli esperimenti.
 

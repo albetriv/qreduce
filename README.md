@@ -221,9 +221,20 @@ valle. La baseline classica mostra **Non applicabile**; un round senza grafo
 registrato mostra **Non disponibile**. Non occorre rieseguire i round che hanno
 già un grafo registrato.
 
-Nei tre report **Confronto**, le durate sono mostrate in secondi interi;
-densità, grado medio e variazione percentuale dell'obiettivo hanno al massimo
-due decimali. I calcoli mantengono la precisione originale.
+Nei tre report, la scheda **Confronto con la baseline** mostra tre termometri:
+qualità della soluzione verificata, riduzione delle variabili logiche libere
+(binarie, intere e continue) e tempo della fase solver classico finale. Il
+timer di SCIP e CPLEX include preparazione e costruzione del modello, non
+solo la chiamata nativa; la vista conserva le durate sotto il secondo.
+Le barre indicano gli esiti migliori in verde a destra e quelli peggiori in
+arancione a sinistra, con zero al centro e fondoscala ±100%. Il tooltip
+mostra il valore sulla scala della singola barra, non un punteggio complessivo.
+L'end-to-end rimane nei dettagli e non entra nella conclusione. Con solver
+classici diversi o un timeout, la scheda mostra «Tempi non confrontabili» e
+omette il confronto temporale. Quando il solver coincide, la scheda ne mostra
+il nome una sola volta. Limiti o impostazioni differenti, senza timeout, non
+impediscono di riassumere le durate osservate. I calcoli usano la precisione
+originale.
 
 Per creare il catalogo locale o aggiornarlo dopo aver aggiunto, rimosso o
 rigenerato dei run, eseguire dalla root del repository con l'ambiente del progetto
@@ -235,6 +246,11 @@ python -m qreduce.experiments.portfolio_mv.run_catalog
 
 Il comando legge gli output già pubblicati in `outputs/portfolio_mv` e genera
 `outputs/portfolio_mv/run_catalog.js`, uno snapshot locale non tracciato da Git.
+Per MV, SR e Facility Location, il catalogo dei run include solo cartelle
+valide direttamente sotto la root dell'esperimento. Non entra nei contenitori:
+ad esempio `outputs/portfolio_mv/stability/` conserva i punti degli studi
+senza mostrarli nel confronto. Rigenerare il catalogo dopo aver spostato dei run;
+non occorre rieseguire i solver.
 
 ## Notebook di visualizzazione
 

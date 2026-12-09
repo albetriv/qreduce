@@ -51,6 +51,19 @@ def _publish(root, run_id, threshold, *, objective=-1.0, residual=4, status="suc
         (directory / name).write_text(json.dumps(contents), encoding="utf-8")
 
 
+def test_study_reads_nested_points_and_keeps_references_at_root(tmp_path):
+    _publish(tmp_path, stability.BASELINE_ID, 0.9, residual=10)
+    _publish(tmp_path, stability.CENTER_ID, stability.CENTER_THRESHOLD)
+    points = tmp_path / stability.POINTS_DIRECTORY
+    points.mkdir()
+    threshold, run_id = stability.SWEEP_POINTS[0]
+    _publish(points, run_id, threshold)
+    _, rows = stability.load_stability_results(tmp_path)
+    assert rows[0]["run_id"] == run_id
+    assert rows[0]["run_status"] == "success"
+    assert stability._point_root(tmp_path, "new-point", (stability.BASELINE_ID, stability.CENTER_ID)) == points
+
+
 def test_runner_rejects_incompatible_anchor_without_writing(tmp_path, monkeypatch, capsys):
     from qreduce.experiments.portfolio_mv.__main__ import (
         _build_parser,

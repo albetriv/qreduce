@@ -163,6 +163,13 @@ da un incumbent misura la qualità entro il budget, non la distanza dall'ottimo.
 
 Il notebook non esegue solver. I punti mancanti,
 falliti o senza postcheck valido non ricevono un delta numerico fittizio.
-Gli artifact sono locali e ignorati da Git. I risultati si riferiscono a
+Gli artifact sono locali e ignorati da Git. I runner MV per 250 e 500 asset
+scrivono i nuovi punti degli sweep in `stability/` sotto la radice scelta con
+`--output-root`; baseline e ridotto di riferimento restano nella radice.
+I loader dei notebook leggono entrambi i livelli e, per compatibilità,
+accettano anche punti storici ancora nella radice. I punti nella sottocartella
+non entrano nel catalogo di confronto UIX.
+
+I risultati si riferiscono a
 queste istanze e non dimostrano né robustezza generale né un vantaggio
 temporale o quantistico.

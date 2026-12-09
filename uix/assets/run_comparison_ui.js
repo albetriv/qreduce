@@ -11,7 +11,6 @@
   const missing = 'Dato non registrato';
   const fmt = v => v == null ? missing : typeof v === 'number' ? (Number.isFinite(v) ? String(Number(v.toFixed(8))) : missing) : typeof v === 'boolean' ? (v ? 'Sì' : 'No') : String(v);
   const wholeSeconds = value => Number.isFinite(value) ? String(Math.round(value)) : fmt(value);
-  const seconds = value => Number.isFinite(value) ? wholeSeconds(value) + ' s' : fmt(value);
   function el(parent, tag, text) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; parent.appendChild(e); return e; }
   function facts(parent, rows) {
     const list = el(parent, 'dl'); list.className = 'comparison-facts';
@@ -23,31 +22,11 @@
   }
   function note(parent, text) { el(parent, 'p', text).className = 'comparison-note'; }
   function dashboard(parent, r) {
-    const d = r.dashboard, t = d.thermometer;
-    const qualityPercent = QReduceCommon.formatObjectivePercent(t.quality.percent);
+    const d = r.dashboard;
     const card = (host, title) => { const section = el(host, 'section'); section.className = 'card comparison-card'; el(section, 'h3', title); return section; };
     const grid = el(parent, 'div'); grid.className = 'comparison-grid';
-    const verdicts = {favorable: 'Confronto favorevole', partially_favorable: 'Confronto parzialmente favorevole', tradeoff: 'Compromesso tra qualità e tempo', no_overall_advantage: 'Nessun vantaggio complessivo osservato', unchanged: 'Qualità e tempo invariati'};
-    const reasons = {instance_unverified: 'identità dell’istanza non verificata', invalid_solution: 'soluzione non valida o assente', baseline_not_verified_unreduced: 'baseline senza riduzione non verificata (la baseline potrebbe essere ridotta)', comparison_not_verified_reduced: 'riduzione del confronto non verificata (il confronto potrebbe essere senza riduzione)', insufficient_metrics: 'metriche insufficienti'};
-    const directions = {improved: 'migliorato', worsened: 'peggiorato', unchanged: 'invariato', unknown: 'non valutabile'};
-    const summary = card(grid, 'Conclusione');
-    summary.classList.add('comparison-wide');
-    el(summary, 'p', d.verdict.value ? verdicts[d.verdict.value] || d.verdict.value : 'Giudizio complessivo non disponibile').className = 'comparison-verdict';
-    if (!d.verdict.value && d.verdict.reasons.length) {
-      const list = el(summary, 'ul');
-      d.verdict.reasons.forEach(reason => el(list, 'li', reasons[reason] || reason));
-    }
-    facts(summary, [['Baseline', fmt(r.baseline.id)], ['Confronto', fmt(r.comparison.id)],
-      ['Qualità', directions[d.verdict.quality] || d.verdict.quality],
-      ['Tempo end-to-end', directions[d.verdict.endToEnd] || d.verdict.endToEnd]]);
-    note(summary, 'I risultati descrivono i run osservati e non dimostrano un effetto causale.');
+    QReduceComparisonSummary.render(grid, d.summary);
     if (r.warnings.length) { const warnings = card(grid, 'Avvisi'); const list = el(warnings, 'ul'); r.warnings.forEach(w => el(list, 'li', w)); }
-    const indicators = card(grid, 'Indicatori');
-    facts(indicators, [
-      ['Dominio finale', fmt(d.domain.final) + ' su ' + fmt(d.domain.initial) + ' asset'],
-      ['Variazione dell’obiettivo', fmt(t.quality.delta) + (qualityPercent == null ? '' : ' (' + qualityPercent + ' rispetto al valore assoluto della baseline)')],
-      ['Posizioni della baseline escluse', r.baselineExcludedCount == null ? 'Non verificabile' : fmt(r.baselineExcludedCount)]
-    ]);
     function bar(host, parts, total) {
       if (total == null || total < 0 || parts.some(p => p.value == null || p.value < 0)) { el(host, 'p', 'Dati del grafico non disponibili.'); return; }
       const chart = el(host, 'div'); chart.className = 'comparison-bar'; chart.setAttribute('role', 'img'); chart.setAttribute('aria-label', parts.map(p => p.label + ': ' + fmt(p.value)).join('; '));
@@ -94,36 +73,6 @@
     const labels = {selected_both: 'Scelto in entrambi', available_not_selected: 'Disponibile ma non scelto', excluded_from_domain: 'Escluso dal dominio', domain_unknown: 'Stato sconosciuto'};
     if (!d.positions) el(positions, 'p', 'Composizione confrontabile non disponibile.');
     else { const parts = d.positions.map(x => ({label: labels[x.status] || x.status, value: x.count})); bar(positions, parts, parts.reduce((sum, x) => sum + x.value, 0)); }
-    const thermometer = card(grid, 'Termometro finale');
-    const percent = x => x == null ? 'non disponibile' : fmt(x) + '%';
-    thermometer.classList.add('comparison-wide');
-    const axes = el(thermometer, 'div'); axes.className = 'comparison-axes';
-    function axis(title, direction, rows) {
-      const section = el(axes, 'section');
-      el(section, 'h4', title);
-      if (direction) el(section, 'p', directions[direction] || direction).className = 'comparison-verdict';
-      facts(section, rows);
-    }
-    axis('Qualità della soluzione', t.quality.direction, [
-      ['Baseline', fmt(t.quality.baseline)], ['Confronto', fmt(t.quality.comparison)],
-      ['Differenza', fmt(t.quality.delta)], ['Variazione', qualityPercent ?? 'non disponibile']
-    ]);
-    axis('Tempo solver', t.solverTime.direction, [
-      ['Baseline', seconds(t.solverTime.baseline)], ['Confronto', seconds(t.solverTime.comparison)], ['Variazione', percent(t.solverTime.percent)]
-    ]);
-    axis('Tempo end-to-end', t.endToEnd.direction, [
-      ['Baseline', seconds(t.endToEnd.baseline)], ['Confronto', seconds(t.endToEnd.comparison)],
-      ['Rapporto', t.endToEnd.ratio == null ? missing : t.endToEnd.ratio.toFixed(2) + '×']
-    ]);
-    axis('Dimensione del dominio', null, [
-      ['Asset iniziali', fmt(t.domain.initial)], ['Asset finali', fmt(t.domain.final)], ['Riduzione', percent(t.domain.reductionPercent)]
-    ]);
-    const timeLimitText = b => b?.state === 'unlimited' ? 'illimitato' : b?.state === 'numeric' ? seconds(b.seconds) : missing;
-    for (const [label, pair] of [['solver', t.timeLimits.solver], ['pipeline end-to-end', t.timeLimits.pipeline]]) {
-      el(thermometer, 'h4', 'Limite temporale ' + label);
-      facts(thermometer, [['Baseline', timeLimitText(pair?.baseline)], ['Confronto', timeLimitText(pair?.comparison)]]);
-    }
-    note(thermometer, 'Durate e limiti temporali arrotondati al secondo; i calcoli usano i valori originali.');
   }
 
   function render(r) {
@@ -162,15 +111,8 @@
     paragraph(r.sameInstance ? 'Istanza identica: problem.json coincide byte per byte.' : 'Identità dell’istanza non verificata: i file possono differire anche solo nella serializzazione.');
     facts(section, [
       ['Dominio del confronto', fmt(count(b)) + ' asset su ' + fmt(b.originalCount)],
-      ['Posizioni baseline escluse', r.baselineExcludedCount == null ? 'Non verificabile' : fmt(r.baselineExcludedCount)],
-      ['Variazione dell’obiettivo', r.objective.comparable ? fmt(r.objective.delta) + ' (' + (QReduceCommon.formatObjectivePercent(r.objective.percent) ?? 'percentuale non disponibile') + ')' : 'Non confrontabile']
+      ['Posizioni baseline escluse', r.baselineExcludedCount == null ? 'Non verificabile' : fmt(r.baselineExcludedCount)]
     ]);
-    if (r.objective.comparable) {
-      const sense = String(a.sense).toLowerCase();
-      const direction = sense === 'minimize' || sense === 'min' ? -1 : sense === 'maximize' || sense === 'max' ? 1 : 0;
-      const change = r.objective.delta * direction;
-      paragraph(!direction ? 'Verso dell’obiettivo non riconosciuto: variazione non interpretata.' : change === 0 ? 'Obiettivo invariato al valore registrato.' : 'Nel confronto l’obiettivo è ' + (change > 0 ? 'migliore' : 'peggiore') + ' secondo il verso di ottimizzazione (' + fmt(a.sense) + '). La percentuale usa il valore assoluto della baseline come denominatore.');
-    }
     heading('Come ha operato la riduzione');
     const state = x => x.reduction.state === 'not_applicable' ? 'Riduzione non applicata' : x.reduction.state === 'available' ? 'Traccia disponibile' : missing;
     const na = 'Non applicabile';
@@ -249,7 +191,8 @@
       const changes = fields.filter(([, key]) => get(a.config, key) !== get(b.config, key));
       if (changes.length) table(['Configurazione', 'Baseline', 'Confronto'], changes.map(([label, key]) => {
         const values = [get(a.config, key), get(b.config, key)];
-        return key === 'classical_solve.time_limit_seconds' ? [label, ...values.map(seconds)] : [label, ...values];
+        return key === 'classical_solve.time_limit_seconds' ?
+          [label, ...values.map(value => QReduceComparisonSummary.limit(value, {zeroIsUnlimited: true}))] : [label, ...values];
       }), parent);
       else { el(parent, 'p', 'Nessuna differenza registrata nei campi esaminati.'); }
     });
@@ -291,12 +234,14 @@
         });
       });
     });
+    const scope = value => ({full: 'Problema completo', reduced: 'Residuo'})[value] ?? missing;
     heading('Effetto sulla soluzione');
     table(['Indicatore', 'Baseline', 'Confronto', 'Differenza'], [
-      row('Obiettivo ricalcolato', a.solution?.objective, b.solution?.objective, r.objective.comparable),
+      row('Obiettivo ricalcolato', a.solution?.objective, b.solution?.objective, r.dashboard.summary.quality.outcome !== null),
       row('Rendimento atteso', a.solution?.expectedReturn, b.solution?.expectedReturn, r.sameInstance),
       row('Volatilità', a.solution?.volatility, b.solution?.volatility, r.sameInstance),
-      row('Gap solver', a.solver.gap, b.solver.gap, false), ['Modello risolto', a.solver.scope, b.solver.scope, 'Non applicabile'],
+      ['Status solver', a.classicalPhase.status, b.classicalPhase.status, 'Non applicabile'],
+      row('Gap solver', a.solver.gap, b.solver.gap, false), ['Modello risolto (status e gap)', scope(a.solver.scope), scope(b.solver.scope), 'Non applicabile'],
       ['Ottimalità problema originale', a.solver.originalClaim, b.solver.originalClaim, 'Non applicabile'],
       ['Ottimalità problema residuo', a.solver.residualClaim, b.solver.residualClaim, 'Non applicabile']
     ]);
@@ -305,10 +250,13 @@
     if (r.composition.length) table(['Asset', 'Peso baseline', 'Peso confronto', 'Stato'], r.composition.map(c => [c.id, c.baselineWeight, c.comparisonWeight, labels[c.status] || c.status]));
     else paragraph('Composizione confrontabile non disponibile.');
     heading('Dettagli sui tempi');
-    note(section, 'Durate, limiti temporali e differenze sono arrotondati al secondo dopo il calcolo.');
+    note(section, 'End-to-end e MIS sono arrotondati al secondo dopo il calcolo.');
+    const limits = r.dashboard.timeLimits;
+    const limitText = x => QReduceComparisonSummary.limit(x.state === 'unlimited' ? 'unlimited' : x.seconds);
     details('Tempi e timeout effettivo (secondi)', parent => table(['Indicatore', 'Baseline', 'Confronto', 'Differenza'], [
-      timeRow('End-to-end', a.timings.endToEnd, b.timings.endToEnd), timeRow('Solver classico', a.timings.classical, b.timings.classical),
-      timeRow('MIS', a.timings.mis, b.timings.mis), timeRow('Timeout solver', a.timings.timeLimit, b.timings.timeLimit)
+      timeRow('End-to-end', a.timings.endToEnd, b.timings.endToEnd), timeRow('MIS', a.timings.mis, b.timings.mis),
+      ['Limite temporale solver effettivo', limitText(limits.solver.baseline), limitText(limits.solver.comparison), 'Non applicabile'],
+      ['Limite temporale pipeline end-to-end', limitText(limits.pipeline.baseline), limitText(limits.pipeline.comparison), 'Non applicabile']
     ], parent));
   }
   function update() {

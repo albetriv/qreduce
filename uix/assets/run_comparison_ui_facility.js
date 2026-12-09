@@ -6,7 +6,6 @@
 
   const runs = Array.isArray(window.QReduceFacilityLocationRuns) ? window.QReduceFacilityLocationRuns : [];
   const format = new Intl.NumberFormat("it-IT", { maximumFractionDigits: 3 });
-  const number = value => Number.isFinite(value) && value >= 0;
   const display = (value, suffix = "") => Number.isFinite(value) ? format.format(value) + suffix : "—";
   const seconds = value => Number.isFinite(value) ? display(Math.round(value) || 0, " s") : "—";
   const hash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -19,44 +18,20 @@
     return node;
   }
 
-  function counts(run, kind) {
-    const before = run[`original_${kind}`];
-    const after = run[`residual_${kind}`];
-    return Number.isInteger(before) && Number.isInteger(after) && after >= 0 && before >= after ? [before, after] : null;
+  function normalize(run) {
+    const counts = stage => Object.fromEntries(["binary_free", "integer_free", "continuous_free"].map(kind => [kind, run[`${stage}_${kind}`]]));
+    return {id: run.id, role: run.role, metric: "cost",
+      // Historic catalogs only projected a verified cost for minimization.
+      sense: Object.hasOwn(run, "objective_sense") ? run.objective_sense : "minimize",
+      quality: Number.isFinite(run.objective) && run.objective >= 0 && run.postcheck_passed === true ? run.objective : null,
+      verified: run.postcheck_passed === true, original: counts("original"), residual: counts("residual"),
+      solver: QReduceComparisonMetrics.classicalPhase(run.classical_result)};
   }
 
-  function reduction(run, kind) {
-    const pair = counts(run, kind);
-    if (!pair) return "—";
-    const [before, after] = pair;
-    return `${before} → ${after}${before ? ` (${display(100 * (after - before) / before, "%")})` : ""}`;
-  }
-
-  function judgment(baseline, reduced) {
-    const unavailable = reason => `Giudizio non disponibile: ${reason}.`;
-    if (reduced.role === "attempted") return unavailable("riduzione tentata, ma nessuna riduzione effettiva verificata");
-    if (baseline.role !== "baseline" || reduced.role !== "reduced") return unavailable("ruoli dei run non confermati");
-    if (!hash(baseline.instance_hash) || baseline.instance_hash !== reduced.instance_hash) return unavailable("istanze diverse o hash mancante");
-    if (typeof baseline.formulation !== "string" || !baseline.formulation.trim() || baseline.formulation !== reduced.formulation) return unavailable("formulazioni diverse o mancanti");
-    if (baseline.postcheck_passed !== true || reduced.postcheck_passed !== true) return unavailable("post-check non superato da entrambi i run");
-    if (![baseline, reduced].every(run => number(run.objective) && number(run.end_to_end_seconds) &&
-        Number.isInteger(run.open_facilities) && run.open_facilities >= 0 &&
-        counts(run, "binary_free") && counts(run, "continuous_free"))) return unavailable("metriche mancanti o non valide");
-    if (!["binary_free", "continuous_free"].some(kind => {
-      const [before, after] = counts(reduced, kind);
-      return after < before;
-    })) return unavailable("nessuna riduzione effettiva verificata");
-
-    const objectiveDelta = reduced.objective - baseline.objective;
-    const objectivePercent = QReduceCommon.formatObjectivePercent(
-      baseline.objective === 0 ? null : objectiveDelta / Math.abs(baseline.objective) * 100,
-    ) ?? "percentuale non disponibile";
-    const timeDelta = reduced.end_to_end_seconds - baseline.end_to_end_seconds;
-    const tolerance = 1e-6 * Math.max(1, baseline.objective, reduced.objective);
-    const cost = Math.abs(objectiveDelta) <= tolerance ? "costo equivalente entro la tolleranza" :
-      objectiveDelta > 0 ? "costo maggiore" : "costo minore";
-    return `Rispetto alla baseline: ${cost} (variazione ${display(objectiveDelta)}; ${objectivePercent}); ` +
-      `variazione del tempo end-to-end ${seconds(timeDelta)}.`;
+  function identityReason(baseline, reduced) {
+    if (!hash(baseline.instance_hash) || baseline.instance_hash !== reduced.instance_hash) return "facility_hash";
+    if (typeof baseline.formulation !== "string" || !baseline.formulation.trim() || baseline.formulation !== reduced.formulation) return "facility_formulation";
+    return null;
   }
 
   const heading = append(panel, "div");
@@ -127,19 +102,37 @@
       append(result, "p", runs.length ? "Seleziona una baseline e un run con riduzione." : "Catalogo dei run mancante o vuoto.");
       return;
     }
-    const wrap = append(result, "div");
+    const a = normalize(baseline), b = normalize(reduced);
+    QReduceComparisonSummary.render(result, QReduceComparisonMetrics.compare(a, b, identityReason(baseline, reduced)));
+    const details = append(result, "details");
+    details.className = "card comparison-technical";
+    append(details, "summary", "Dettagli tecnici");
+    const wrap = append(details, "div");
+    wrap.tabIndex = 0;
+    wrap.setAttribute("role", "region");
+    wrap.setAttribute("aria-label", "Metriche dei run Facility Location");
     wrap.className = "comparison-table-wrap";
     const table = append(wrap, "table");
     const header = append(append(table, "thead"), "tr");
     for (const label of ["Metrica", baseline.id, reduced.id]) append(header, "th", label).scope = "col";
     const body = append(table, "tbody");
+    const countsText = (run, kind) => [run[`original_${kind}`], run[`residual_${kind}`]].map(displayCount).join(" → ");
+    const displayCount = value => display(Number.isInteger(value) && value >= 0 ? value : null);
+    const limit = run => run.classical_result?.effective_solver_parameters?.time_limit_seconds;
     const rows = [
       ["Post-check", run => run.postcheck_passed ? "Superato" : "Non superato"],
       ["Costo verificato", run => display(run.postcheck_passed === true ? run.objective : null)],
       ["Sedi aperte", run => display(run.postcheck_passed === true ? run.open_facilities : null)],
-      ["Binarie libere", run => reduction(run, "binary_free")],
-      ["Continue libere", run => reduction(run, "continuous_free")],
+      ["Binarie libere", run => countsText(run, "binary_free")],
+      ["Intere libere", run => countsText(run, "integer_free")],
+      ["Continue libere", run => countsText(run, "continuous_free")],
       ["Tempo end-to-end della pipeline", run => seconds(run.end_to_end_seconds)],
+      ["Status solver", run => run.classical_result?.classical_solver_status ?? "—"],
+      ["Gap solver", run => QReduceComparisonSummary.number(run.classical_result?.gap)],
+      ["Modello risolto (status e gap)", run => run.role === "baseline" ? "Problema completo" :
+        run.role === "reduced" ? "Residuo" : "Modello finale non verificabile"],
+      ["Limite temporale solver configurato", run => QReduceComparisonSummary.limit(run.configured_solver_time_limit_seconds, {zeroIsUnlimited: true})],
+      ["Limite temporale solver effettivo", run => QReduceComparisonSummary.limit(limit(run))],
       ["Riferimento OR-Library", run => display(run.reference)],
     ];
     for (const [label, value] of rows) {
@@ -147,8 +140,7 @@
       append(row, "th", label).scope = "row";
       for (const run of [baseline, reduced]) append(row, "td", value(run));
     }
-    append(result, "p", judgment(baseline, reduced));
-    append(result, "p", "Durate e differenze sono arrotondate al secondo dopo il calcolo.").className = "help";
+    append(details, "p", "Il tempo end-to-end è arrotondato al secondo. Il gap riguarda il modello risolto, non certifica il problema originale.").className = "help";
     renderGraphRounds(result, reduced);
   }
 

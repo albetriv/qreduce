@@ -62,16 +62,16 @@ def main() -> None:
     root = args.output_root.resolve()
     names = tuple(dict.fromkeys(args.axis)) if args.axis else tuple(AXES)
     planned = _plan(names)
+    anchors = (BASELINE_ID, CENTER_ID)
     try:
-        mv._check_configs_before_write(root, planned, point_args=_point_args, sweep_points=(), check_inputs=True)
+        mv._check_configs_before_write(root, planned, point_args=_point_args, sweep_points=(), check_inputs=True, anchors=anchors)
     except ValueError as exc:
         parser.error(str(exc))
 
     def run(run_id):
         threshold, override = planned[run_id]
-        mv._run_missing(root, run_id, threshold, override=override, point_args=_point_args)
+        mv._run_missing(mv._point_root(root, run_id, anchors), run_id, threshold, override=override, point_args=_point_args)
 
-    anchors = (BASELINE_ID, CENTER_ID)
     with ThreadPoolExecutor(max_workers=args.jobs) as executor:
         list(executor.map(run, anchors))
         load_stability_axes(root, names)

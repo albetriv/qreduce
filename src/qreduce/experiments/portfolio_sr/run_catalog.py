@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from qreduce.experiments.artifacts import ExperimentArtifactError, load_experiment_run
+from qreduce.experiments.catalog_paths import direct_run_directories
 
 SHARPE_EXPERIMENT_ID = "sharpe_portfolio"
 
@@ -23,9 +24,7 @@ def write_catalog(output_root: Path, destination: Path) -> tuple[int, list[str]]
     """Write a catalog atomically and report directories that could not be indexed."""
     entries = []
     skipped = []
-    for directory in sorted(output_root.iterdir(), key=lambda item: item.name):
-        if not directory.is_dir() or directory.name.startswith("."):
-            continue
+    for directory in direct_run_directories(output_root):
         try:
             artifacts = load_experiment_run(directory)
             if artifacts.manifest["experiment_id"] != SHARPE_EXPERIMENT_ID:

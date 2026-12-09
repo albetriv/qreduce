@@ -89,11 +89,11 @@
 
     const a = baseline.solver ?? {}, b = comparison.solver ?? {};
     const conditions = timingConditions(a, b);
-    const timedOut = conditions.reasons.includes('timeout');
+    const incomparable = conditions.reasons.filter(reason => reason === 'timeout' || reason === 'different_backend');
     const solverTime = {baseline: duration(a.seconds), comparison: duration(b.seconds), delta: null, ratio: null,
       unit: 's', baselineSolver: a, comparisonSolver: b, outcome: null,
-      reasons: timedOut ? [...pairReasons, 'timeout'] : [...pairReasons], conditions};
-    if (!timedOut && (solverTime.baseline === null || solverTime.comparison === null)) solverTime.reasons.push('time_missing');
+      reasons: [...pairReasons, ...incomparable], conditions};
+    if (!incomparable.length && (solverTime.baseline === null || solverTime.comparison === null)) solverTime.reasons.push('time_missing');
     if (!solverTime.reasons.length) {
       solverTime.delta = solverTime.comparison - solverTime.baseline;
       if (solverTime.baseline > 0 && solverTime.comparison > 0) solverTime.ratio = finite(solverTime.baseline / solverTime.comparison);

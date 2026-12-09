@@ -31,13 +31,15 @@ def _run(path, *, seed=42, cap=250, baseline=False):
 @pytest.fixture
 def study_runs(tmp_path, monkeypatch):
     runs = {}
+    points = tmp_path / study.mv.POINTS_DIRECTORY
+    points.mkdir()
     for path, kwargs in (
         (tmp_path / study.BASELINE_ID, {"baseline": True}),
         (tmp_path / study.CENTER_ID, {}),
-        (tmp_path / "ptf_500_stability_reduce_cap_150", {"cap": 150}),
-        (tmp_path / "ptf_500_stability_classic_seed_40", {"seed": 40, "baseline": True}),
-        (tmp_path / "ptf_500_stability_reduce_seed_40", {"seed": 40}),
-        (tmp_path / "ptf_500_stability_reduce_seed_41", {"seed": 41}),
+        (points / "ptf_500_stability_reduce_cap_150", {"cap": 150}),
+        (points / "ptf_500_stability_classic_seed_40", {"seed": 40, "baseline": True}),
+        (points / "ptf_500_stability_reduce_seed_40", {"seed": 40}),
+        (points / "ptf_500_stability_reduce_seed_41", {"seed": 41}),
     ):
         path.mkdir()
         runs[path] = _run(path, **kwargs)
@@ -64,7 +66,7 @@ def test_seed_uses_its_own_baseline_without_fallback(tmp_path, study_runs):
 
 
 def test_seed_rejects_mismatched_data(tmp_path, study_runs):
-    path = tmp_path / "ptf_500_stability_reduce_seed_40"
+    path = tmp_path / study.mv.POINTS_DIRECTORY / "ptf_500_stability_reduce_seed_40"
     run = study_runs[path]
     study_runs[path] = replace(run, problem={**run.problem, "expected_returns": [900]})
     with pytest.raises(ValueError, match="original problem"):
@@ -99,7 +101,7 @@ def test_study_plan_reuses_only_common_references_and_changes_one_flag():
 
 
 def test_cap_rejects_noncenter_correlation(tmp_path, study_runs):
-    path = tmp_path / "ptf_500_stability_reduce_cap_150"
+    path = tmp_path / study.mv.POINTS_DIRECTORY / "ptf_500_stability_reduce_cap_150"
     point = study_runs[path]
     graph = point.experiment_metadata["portfolio_graph_policy"]
     study_runs[path] = replace(point, experiment_metadata={**point.experiment_metadata,
