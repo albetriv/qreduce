@@ -7,7 +7,6 @@
   const runs = Array.isArray(window.QReduceFacilityLocationRuns) ? window.QReduceFacilityLocationRuns : [];
   const format = new Intl.NumberFormat("it-IT", { maximumFractionDigits: 3 });
   const display = (value, suffix = "") => Number.isFinite(value) ? format.format(value) + suffix : "—";
-  const seconds = value => Number.isFinite(value) ? display(Math.round(value) || 0, " s") : "—";
   const hash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
   const refreshCommand = "poetry run python -m qreduce.experiments.facility_location.catalog runs";
 
@@ -126,7 +125,7 @@
       ["Binarie libere", run => countsText(run, "binary_free")],
       ["Intere libere", run => countsText(run, "integer_free")],
       ["Continue libere", run => countsText(run, "continuous_free")],
-      ["Tempo end-to-end della pipeline", run => seconds(run.end_to_end_seconds)],
+      ["Tempo end-to-end della pipeline", run => Number.isFinite(run.end_to_end_seconds) ? QReduceComparisonSummary.timeNumber(run.end_to_end_seconds) : "—"],
       ["Status solver", run => run.classical_result?.classical_solver_status ?? "—"],
       ["Gap solver", run => QReduceComparisonSummary.number(run.classical_result?.gap)],
       ["Modello risolto (status e gap)", run => run.role === "baseline" ? "Problema completo" :
@@ -140,7 +139,7 @@
       append(row, "th", label).scope = "row";
       for (const run of [baseline, reduced]) append(row, "td", value(run));
     }
-    append(details, "p", "Il tempo end-to-end è arrotondato al secondo. Il gap riguarda il modello risolto, non certifica il problema originale.").className = "help";
+    append(details, "p", "Il gap riguarda il modello risolto, non certifica il problema originale.").className = "help";
     renderGraphRounds(result, reduced);
   }
 

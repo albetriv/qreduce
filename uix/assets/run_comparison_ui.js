@@ -10,7 +10,6 @@
   const catalog = new Map();
   const missing = 'Dato non registrato';
   const fmt = v => v == null ? missing : typeof v === 'number' ? (Number.isFinite(v) ? String(Number(v.toFixed(8))) : missing) : typeof v === 'boolean' ? (v ? 'Sì' : 'No') : String(v);
-  const wholeSeconds = value => Number.isFinite(value) ? String(Math.round(value)) : fmt(value);
   function el(parent, tag, text) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; parent.appendChild(e); return e; }
   function facts(parent, rows) {
     const list = el(parent, 'dl'); list.className = 'comparison-facts';
@@ -65,7 +64,7 @@
           donut.style.background = 'conic-gradient(' + stops.join(', ') + ')';
         }
         const list = el(content, 'ul'); list.className = 'comparison-legend';
-        round.reasons.forEach((item, i) => { const li = el(list, 'li'); const swatch = el(li, 'span'); swatch.className = 'comparison-swatch comparison-color-' + (i % 5); el(li, 'span', (names[item.reason] || 'Altro motivo registrato: ' + fmt(item.reason)) + ': ' + fmt(item.count) + (item.percent == null ? '' : ' (' + fmt(item.percent) + '%)')); });
+        round.reasons.forEach((item, i) => { const li = el(list, 'li'); const swatch = el(li, 'span'); swatch.className = 'comparison-swatch comparison-color-' + (i % 5); const percent = QReduceCommon.formatObjectivePercent(item.percent); el(li, 'span', (names[item.reason] || 'Altro motivo registrato: ' + fmt(item.reason)) + ': ' + fmt(item.count) + (percent === null ? '' : ' (' + percent + ')')); });
       }
       select.addEventListener('change', showRound); showRound();
     }
@@ -105,7 +104,8 @@
     const count = x => x.retained ? x.retained.length : x.reduction.state === 'not_applicable' ? x.originalCount : null;
     const diff = (x, y) => typeof x === 'number' && typeof y === 'number' ? y - x : null;
     const row = (label, x, y, comparable = true) => [label, x, y, comparable ? diff(x, y) : null];
-    const timeRow = (label, x, y) => row(label, x, y).map((value, index) => index ? wholeSeconds(value) : value);
+    const timeRow = (label, x, y) => [label, ...[x, y, diff(x, y)].map(value =>
+      Number.isFinite(value) ? QReduceComparisonSummary.timeNumber(value, '') : fmt(value))];
     heading('Sintesi');
     facts(section, [['Baseline', fmt(a.id)], ['Confronto', fmt(b.id)]]);
     paragraph(r.sameInstance ? 'Istanza identica: problem.json coincide byte per byte.' : 'Identità dell’istanza non verificata: i file possono differire anche solo nella serializzazione.');
@@ -250,7 +250,6 @@
     if (r.composition.length) table(['Asset', 'Peso baseline', 'Peso confronto', 'Stato'], r.composition.map(c => [c.id, c.baselineWeight, c.comparisonWeight, labels[c.status] || c.status]));
     else paragraph('Composizione confrontabile non disponibile.');
     heading('Dettagli sui tempi');
-    note(section, 'End-to-end e MIS sono arrotondati al secondo dopo il calcolo.');
     const limits = r.dashboard.timeLimits;
     const limitText = x => QReduceComparisonSummary.limit(x.state === 'unlimited' ? 'unlimited' : x.seconds);
     details('Tempi e timeout effettivo (secondi)', parent => table(['Indicatore', 'Baseline', 'Confronto', 'Differenza'], [

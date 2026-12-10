@@ -22,7 +22,10 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
       selected_mis_samples: [{raw_sample_id: 'sample:0000', num_selected: 1}],
       metrics: {effective_mis_reads: 88, received_distinct_sample_count: 7, processed_unique_sample_count: 3, aggregated_candidate_count: 1},
       candidate_domain_item_records: [{item_id: 'a', decision: 'retained', reason: 'selected_candidate_aggregation'}, {item_id: 'b', decision: 'excluded', reason: 'not_present_in_selected_candidates'}]
-    }, {round_index: 1, retained_item_ids: ['a'], mis_compilation_result: {compiled_job: {compiled_problem: {graph: {node_ids: ['a'], edges: []}}}}, candidate_domain_item_records: []}, {round_index: 2}, null] : [], metrics: {end_to_end_runtime_seconds: reduced ? 5.123456 : 10.654321}},
+    }, {round_index: 1, retained_item_ids: ['a'], mis_compilation_result: {compiled_job: {compiled_problem: {graph: {node_ids: ['a', 'b', 'c', 'd'], edges: []}}}}, candidate_domain_item_records: [
+      {item_id: 'b', decision: 'excluded', reason: 'candidate_domain_cap'},
+      ...['c', 'd'].map(item_id => ({item_id, decision: 'excluded', reason: 'not_present_in_selected_candidates'}))
+    ]}, {round_index: 2}, null] : [], metrics: {end_to_end_runtime_seconds: reduced ? 5.123456 : 10.654321}},
     'config_used.json': {run_identity: {run_id: id}, classical_solve: {time_limit_seconds: reduced ? 120 : 0}, reduction: {candidate_domain_max_items: 1, max_reduction_rounds: reduced ? 3 : 0, target_binary_variables: 1}, mis_solver_id: reduced ? 'dwave_simulated_annealing' : null}, 'experiment_metadata.json': {portfolio_graph_policy: {policy_id: 'correlation'}}
   };
   if (omitFinalDomain) delete docs['run_result.json'].final_retained_item_ids;
@@ -130,7 +133,9 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     assert.match(visibleText(roundCard), /Struttura del grafo MWIS Nodi 2 Archi 1 Densità 100% Grado medio 1 Grado massimo 1/);
     roundSelect.value = '1';
     roundSelect.dispatchEvent(new Event('change'));
-    assert.match(visibleText(roundCard), /Struttura del grafo MWIS Nodi 1 Archi 0 Densità 0% Grado medio 0 Grado massimo 0/);
+    assert.match(visibleText(roundCard), /Struttura del grafo MWIS Nodi 4 Archi 0 Densità 0% Grado medio 0 Grado massimo 0/);
+    assert.match(visibleText(roundCard), /Tetto del dominio: 1 \(33,3%\)/);
+    assert.match(visibleText(roundCard), /Assenza dai candidati selezionati: 2 \(66,7%\)/);
     roundSelect.value = '2';
     roundSelect.dispatchEvent(new Event('change'));
     assert.match(visibleText(roundCard), /Struttura del grafo MWIS Non disponibile/);
@@ -154,7 +159,7 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     ]);
     const thermometers = [...summary.querySelectorAll('.comparison-thermometer[role="img"]')];
     assert.deepEqual(thermometers.map(track => track.title), [
-      'Scala termometro: -66,67%', 'Scala termometro: +50%', 'Scala termometro: -50%'
+      'Scala termometro: -66,7%', 'Scala termometro: +50%', 'Scala termometro: -50%'
     ]);
     assert.ok(thermometers.every(track => track.getAttribute('aria-label').endsWith(track.title)));
     assert.deepEqual([...summary.querySelectorAll('.comparison-axes .comparison-verdict')].map(result => result.className), [
@@ -163,7 +168,11 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     assert.equal(summary.querySelector('h4:last-of-type + .comparison-verdict.is-neutral').textContent,
       'Modello più piccolo, obiettivo peggiore e fase solver più lunga.');
     assert.match(visibleText(summary), /Modello più piccolo, obiettivo peggiore e fase solver più lunga/);
-    assert.match(visibleText(summary), /0,125 s.*0,25 s/);
+    const timeAxis = summary.querySelector('.comparison-axes > section:last-child');
+    assert.equal(fact(timeAxis, 'Baseline'), '0,1 s');
+    assert.equal(fact(timeAxis, 'Run di confronto'), '0,3 s');
+    assert.equal(fact(timeAxis, 'Delta'), '+0,1 s');
+    assert.equal(fact(summary, 'Delta percentuale'), '+66,7%');
     assert.doesNotMatch(visibleText(summary), /end-to-end/i);
     assert.doesNotMatch(summary.textContent, /zero al centro|scala delle barre|effetto causale/i);
     assert.match(visibleText(card('Avvisi')), /traccia.*incompleta/i);
@@ -179,11 +188,11 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     assert.match(visibleText(trace('Baseline')), /Struttura del grafo MWIS Non applicabile/);
     trace('Confronto').open = true;
     assert.match(visibleText(trace('Confronto')), /Round 0 Struttura del grafo MWIS Nodi 2 Archi 1 Densità 100% Grado medio 1 Grado massimo 1/);
-    assert.match(visibleText(trace('Confronto')), /Round 1 Struttura del grafo MWIS Nodi 1 Archi 0 Densità 0% Grado medio 0 Grado massimo 0/);
+    assert.match(visibleText(trace('Confronto')), /Round 1 Struttura del grafo MWIS Nodi 4 Archi 0 Densità 0% Grado medio 0 Grado massimo 0/);
     assert.match(visibleText(trace('Confronto')), /Round 2 Struttura del grafo MWIS Non disponibile/);
     assert.deepEqual([...technical.querySelectorAll('h3')].map(h => h.textContent), ['Sintesi', 'Come ha operato la riduzione', 'Effetto sulla soluzione', 'Dettagli sui tempi']);
     const endToEnd = [...technical.querySelectorAll('th[scope="row"]')].find(th => th.textContent === 'End-to-end');
-    assert.deepEqual([...endToEnd.parentElement.querySelectorAll('td')].map(td => td.textContent), ['11', '5', '-6']);
+    assert.deepEqual([...endToEnd.parentElement.querySelectorAll('td')].map(td => td.textContent), ['10,7', '5,1', '-5,5']);
     assert.doesNotMatch(visibleText(report), /modello di confronto non fornisce ancora/i, 'verdict uses the actual dashboard model');
     swap.click();
     assert.equal(fact(card('Confronto con la baseline'), 'Run baseline'), 'second-id');

@@ -65,7 +65,7 @@ function render(runs, roundIndex = 0, pairIndex = 1) {
       const track = axes[1].querySelector('.comparison-thermometer');
       assert.equal(track.title, 'Scala termometro: -100% (fondoscala)');
       assert.equal(track.firstElementChild.style.width, '50%');
-      assert.match(axes[1].textContent, /Aumento134,09090909%/);
+      assert.match(axes[1].textContent, /Aumento134,1%/);
     }
     if (runs[0] === baseline && runs[1] === reduced) {
       assert.deepEqual(axes.map(axis => axis.querySelector('.comparison-thermometer span').classList.contains('is-negative')),
@@ -86,20 +86,26 @@ for (const label of ["Costo maggiore", "Sedi aperte", "Riferimento OR-Library", 
   assert.ok(valid.includes(label), valid);
 }
 assert.match(valid, /Modello più piccolo, costo maggiore e fase solver più lunga/);
-assert.match(valid, /0,321 s.*1,401 s/);
-assert.match(valid, /Tempo end-to-end della pipeline11 s5 s/);
+assert.match(valid, /Baseline0,3 sRun di confronto1,4 sDelta\+1,1 sRapporto baseline \/ confronto0,2×/);
+assert.match(valid, /Tempo end-to-end della pipeline10,5 s5,5 s/);
 assert.match(valid, /Baseline: non applicabile/);
-assert.match(valid, /Struttura del grafo MWISNodi7Archi4Densità19,05%Grado medio1,14Grado massimo2/);
+assert.match(valid, /Struttura del grafo MWISNodi7Archi4Densità19%Grado medio1,14Grado massimo2/);
+assert.match(render([baseline, {...reduced, residual_continuous_free: 61}]), /Riduzione23,9%/);
 const faster = render([baseline, {...reduced, objective: 100, classical_result: {...phase, runtime_seconds: 0.125}}]);
 assert.match(faster, /Modello più piccolo, qualità equivalente entro la tolleranza e fase solver più breve/);
 render([baseline, {...reduced, role: 'attempted', residual_continuous_free: 200}]);
 const changedEndToEnd = render([baseline, {...reduced, end_to_end_seconds: 50}]);
-assert.equal(changedEndToEnd, valid.replace('Tempo end-to-end della pipeline11 s5 s', 'Tempo end-to-end della pipeline11 s50 s'));
+assert.equal(changedEndToEnd, valid.replace('Tempo end-to-end della pipeline10,5 s5,5 s', 'Tempo end-to-end della pipeline10,5 s50 s'));
+const fractionalTimes = render([baseline, {...reduced, configured_solver_time_limit_seconds: 69.56554588,
+  classical_result: {...phase, runtime_seconds: 0.001, effective_solver_parameters: {time_limit_seconds: 69.55555}}}]);
+assert.match(fractionalTimes, /Run di confronto<0,1 s/);
+assert.match(fractionalTimes, /Limite temporale solver configuratoDato non disponibile69,6 s/);
+assert.match(fractionalTimes, /Limite temporale solver effettivoillimitato69,6 s/);
 assert.doesNotMatch(render([{ ...baseline, objective: 0 }, reduced]), /Delta percentuale/);
 assert.match(render([baseline, reduced], 1), /Nodi1Archi0Densità0%Grado medio0Grado massimo0/);
 assert.match(render([baseline, reduced], 2), /Struttura del grafo MWISNon disponibile/);
 assert.match(render([baseline, { ...reduced, graph_rounds: undefined }]), /Struttura del grafo MWISNon disponibile/);
-assert.match(render([baseline, { ...reduced, role: "attempted" }]), /Densità19,05%/);
+assert.match(render([baseline, { ...reduced, role: "attempted" }]), /Densità19%/);
 for (const [changes, reason] of [
   [{ instance_hash: "e".repeat(64) }, "Istanze diverse"],
   [{ formulation: "different" }, "Formulazioni diverse"],

@@ -1252,9 +1252,14 @@ var QReduceCommon = (function () {
   }
 
   const comparisonNumber = new Intl.NumberFormat('it-IT', {maximumFractionDigits: 2, useGrouping: false});
+  const comparisonPercent = new Intl.NumberFormat('it-IT', {maximumFractionDigits: 1, useGrouping: false});
 
-  function formatObjectivePercent(value) {
-    return Number.isFinite(value) ? comparisonNumber.format(value) + '%' : null;
+  function formatObjectivePercent(value, signed = false) {
+    if (!Number.isFinite(value)) return null;
+    if (value !== 0 && Math.abs(value) < 0.05) {
+      return (value < 0 ? '>−' : '<') + comparisonPercent.format(0.1) + '%';
+    }
+    return (signed && value > 0 ? '+' : '') + comparisonPercent.format(value || 0) + '%';
   }
 
   function renderMwisGraph(parent, graph, {headingTag = 'h5', notApplicable = false} = {}) {
@@ -1274,7 +1279,7 @@ var QReduceCommon = (function () {
     list.className = 'comparison-facts';
     for (const [label, value] of [
       ['Nodi', format.format(graph.nodes)], ['Archi', format.format(graph.edges)],
-      ['Densità', format.format(graph.densityPercent) + '%'],
+      ['Densità', formatObjectivePercent(graph.densityPercent)],
       ['Grado medio', format.format(graph.meanDegree)], ['Grado massimo', format.format(graph.maxDegree)],
     ]) {
       const pair = append(list, 'div');

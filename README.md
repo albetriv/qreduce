@@ -225,7 +225,7 @@ Nei tre report, la scheda **Confronto con la baseline** mostra tre termometri:
 qualità della soluzione verificata, riduzione delle variabili logiche libere
 (binarie, intere e continue) e tempo della fase solver classico finale. Il
 timer di SCIP e CPLEX include preparazione e costruzione del modello, non
-solo la chiamata nativa; la vista conserva le durate sotto il secondo.
+solo la chiamata nativa; la vista mostra tempi e percentuali con al massimo un decimale.
 Le barre indicano gli esiti migliori in verde a destra e quelli peggiori in
 arancione a sinistra, con zero al centro e fondoscala ±100%. Il tooltip
 mostra il valore sulla scala della singola barra, non un punteggio complessivo.

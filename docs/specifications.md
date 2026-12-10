@@ -61,10 +61,13 @@ di equivalenza), riduzione rispetto al totale originale e differenza di
 durata normalizzata sulla durata più lunga. Oltre il fondoscala la barra si
 ferma al 100% per lato; il dato numerico resta intero. La conclusione richiede
 tre assi valutabili, riduzione effettiva e nessuna condizione bloccante.
-L'end-to-end resta nei dettagli e non partecipa al giudizio. I calcoli usano
-i dati non arrotondati; la fase classica conserva la
-precisione sotto il secondo, mentre end-to-end e MIS sono mostrati in secondi
-interi. I dati storici mancanti non vengono inferiti.
+L'end-to-end resta nei dettagli e non partecipa al giudizio. Durate, delta,
+limiti temporali e rapporti tra durate sono mostrati con al massimo un decimale.
+Anche le percentuali dei confronti, comprese le legende dei motivi di
+esclusione e i tooltip, sono mostrate con al massimo un decimale. Una durata
+o percentuale positiva che si arrotonderebbe a zero appare come `<0,1 s`
+o `<0,1%`, rispettivamente.
+I calcoli usano i dati non arrotondati; i dati storici mancanti non vengono inferiti.
 
 QReduce riduce il dominio combinatorio di grandi problemi di ottimizzazione mista. Il core termina con una proposta, non con una soluzione finale. Il workflow end-to-end del repository appartiene agli esperimenti.
 

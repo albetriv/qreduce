@@ -3,16 +3,25 @@
   'use strict';
   const missing = 'Dato non disponibile';
   const decimal = new Intl.NumberFormat('it-IT', {maximumFractionDigits: 8});
+  const tenths = new Intl.NumberFormat('it-IT', {maximumFractionDigits: 1});
   const scientific = new Intl.NumberFormat('it-IT', {notation: 'scientific', maximumSignificantDigits: 6});
-  const scalePercent = new Intl.NumberFormat('it-IT', {style: 'percent', maximumFractionDigits: 2, signDisplay: 'exceptZero'});
+  const percentText = (value, signed = false) => QReduceCommon.formatObjectivePercent(value, signed) ?? missing;
   function number(value, suffix = '', signed = false) {
     if (!Number.isFinite(value)) return missing;
     const format = value && Math.abs(value) < 1e-6 ? scientific : decimal;
     return (signed && value > 0 ? '+' : '') + format.format(value) + suffix;
   }
+  function timeNumber(value, suffix = ' s', signed = false) {
+    if (!Number.isFinite(value)) return missing;
+    const sign = signed && value > 0 ? '+' : '';
+    if (value !== 0 && Math.abs(value) < 0.05) {
+      return (value < 0 ? '>−' : '<') + tenths.format(0.1) + suffix;
+    }
+    return sign + tenths.format(value || 0) + suffix;
+  }
   function limit(value, {zeroIsUnlimited = false} = {}) {
     if (value === 'unlimited' || (zeroIsUnlimited && value === 0)) return 'illimitato';
-    return number(Number.isFinite(value) && value >= 0 ? value : null, ' s');
+    return timeNumber(Number.isFinite(value) && value >= 0 ? value : null);
   }
   const labels = {
     sharpe: ['Sharpe ratio', 'Sharpe ratio migliore', 'Sharpe ratio peggiore'],
@@ -73,8 +82,7 @@
       if (Number.isFinite(barValue)) {
         const track = el(section, 'div', undefined, 'comparison-bar comparison-thermometer');
         const displayed = Math.max(-1, Math.min(1, barValue));
-        const percent = displayed !== 0 && Math.abs(displayed) < 0.00005 ?
-          number(displayed * 100, '%', true) : scalePercent.format(displayed);
+        const percent = percentText(displayed * 100, true);
         track.title = `Scala termometro: ${percent}${displayed !== barValue ? ' (fondoscala)' : ''}`;
         track.setAttribute('role', 'img');
         track.setAttribute('aria-label', `${title} — ${track.title}`);
@@ -95,7 +103,7 @@
     axis('Qualità della soluzione verificata', quality, qualityBar, [
       ['Metrica', `${metric}${q.unit ? ` · ${q.unit}` : ''}${q.sense === 'maximize' ? ' · da massimizzare' : q.sense === 'minimize' ? ' · da minimizzare' : ''}`],
       ['Baseline', number(q.baseline)], ['Run di confronto', number(q.comparison)], ['Delta', number(q.delta, '', true)],
-      ...(q.percent === null ? [] : [['Delta percentuale', number(q.percent, '%', true)]])
+      ...(q.percent === null ? [] : [['Delta percentuale', percentText(q.percent, true)]])
     ], q.reasons);
 
     const reduction = {smaller: 'Modello più piccolo', larger: 'Modello più grande', unchanged: 'Totale invariato'}[r.outcome];
@@ -103,7 +111,7 @@
     axis('Riduzione delle variabili logiche libere', reduction, r.percent === null ? null : r.percent / 100, [
       ['Totale originale → residuo', pair(r.original, r.residual)],
       ...r.counts.map(({kind, original, residual}) => [types[kind], pair(original, residual)]),
-      [r.outcome === 'larger' ? 'Aumento' : 'Riduzione', number(r.percent === null ? null : Math.abs(r.percent), '%')]
+      [r.outcome === 'larger' ? 'Aumento' : 'Riduzione', percentText(r.percent === null ? null : Math.abs(r.percent))]
     ], r.reasons);
 
     const time = {shorter: 'Fase solver più breve', longer: 'Fase solver più lunga', unchanged: 'Stessa durata registrata'}[t.outcome];
@@ -116,8 +124,8 @@
     axis('Tempo fase solver classico', incomparable ? 'Tempi non confrontabili' : observedTime,
       timeBar, incomparable ? [] : [
         ...(commonBackend ? [['Solver', backend]] : []),
-        ['Baseline', number(t.baseline, ' s')], ['Run di confronto', number(t.comparison, ' s')],
-        ['Delta', number(t.delta, ' s', true)], ['Rapporto baseline / confronto', number(t.ratio, '×')],
+        ['Baseline', timeNumber(t.baseline)], ['Run di confronto', timeNumber(t.comparison)],
+        ['Delta', timeNumber(t.delta, ' s', true)], ['Rapporto baseline / confronto', timeNumber(t.ratio, '×')],
       ], [...t.reasons, ...t.conditions.reasons, ...t.conditions.warnings.filter(reason => reason !== 'different_settings')]);
 
     el(card, 'h4', 'Conclusione');
@@ -131,5 +139,5 @@
     if (!verdict.available) messages(card, verdict.reasons);
     return card;
   }
-  window.QReduceComparisonSummary = {render, number, limit};
+  window.QReduceComparisonSummary = {render, number, timeNumber, limit};
 })();

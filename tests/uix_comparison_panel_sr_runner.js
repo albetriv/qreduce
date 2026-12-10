@@ -148,7 +148,7 @@ function entry(id, classical, sharpe) {
     assert.deepEqual([...summary().querySelectorAll('.comparison-axes h4')].map(h => h.textContent), [
       'Qualità della soluzione verificata', 'Riduzione delle variabili logiche libere', 'Tempo fase solver classico'
     ]);
-    assert.match(valuesFor('End-to-end'), /^End-to-end11\s*5\s*-5$/);
+    assert.match(valuesFor('End-to-end'), /^End-to-end10,5\s*5,5\s*-5$/);
     assert.ok(!swap.disabled);
     swap.click();
     assert.deepEqual([a.value, b.value], ['reduced', 'baseline']);
