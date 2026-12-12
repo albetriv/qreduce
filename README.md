@@ -3,35 +3,48 @@
 QReduce propone come ridurre il dominio combinatorio di grandi problemi di
 ottimizzazione mista.
 
-**QReduce usa la QUBO per scegliere dove cercare, non per ridefinire cosa
-rende buona una soluzione.** Il problema ausiliario di **Maximum Weight
-Independent Set (MWIS)** propone quali decisioni binarie lasciare disponibili.
-Le penalità della sua QUBO restano nel MWIS: non vengono sommate all'obiettivo
-di dominio e non sostituiscono i vincoli del modello originale.
+Per farlo, QReduce formula un problema ausiliario di **Maximum Weight
+Independent Set (MWIS)** e lo traduce in una **QUBO** (*Quadratic Unconstrained
+Binary Optimization*). Il backend configurato elabora il problema nel formato
+che supporta: può usare la QUBO direttamente, richiedere una conversione
+(ad esempio in Ising) oppure lavorare sul grafo MWIS. A seconda del backend,
+l'elaborazione avviene su una QPU, su un simulatore locale o remoto, oppure
+con un solver classico. Dai risultati QReduce ricava una proposta su quali
+decisioni binarie lasciare disponibili.
 
-L'applicazione può applicare i fissaggi proposti e risolvere il residuo con lo
-stesso obiettivo e nel rispetto dei vincoli originali. Cambia lo spazio di
-ricerca, non il criterio con cui si valuta una soluzione. Un fissaggio
-euristico può però escludere tutte le soluzioni ottime del problema originale:
-un ottimo sul residuo non certifica l'ottimo globale.
+**QReduce usa il MWIS per scegliere dove cercare, non per ridefinire cosa
+rende buona una soluzione.** La QUBO codifica il MWIS, non il problema
+originale: le sue penalità non vengono sommate all'obiettivo originale e non
+sostituiscono i suoi vincoli.
+
+Il core si ferma alla proposta di fissaggi. L'applicazione può applicarli e
+risolvere il residuo con un metodo scelto indipendentemente dal backend MWIS.
+QReduce non fornisce né impone un solver per questa fase. Nel residuo restano
+validi lo stesso obiettivo e gli stessi vincoli: cambia lo spazio di ricerca,
+non il criterio con cui si valuta una soluzione. I fissaggi euristici possono
+però escludere tutte le soluzioni ottime originali: un ottimo sul residuo non
+certifica l'ottimo globale.
 
 ## Punti di forza
 
-- **Le euristiche non diventano obiettivi o vincoli.** Per esempio, la
-  correlazione tra titoli può guidare la scelta degli asset candidati senza
-  introdurre una nuova penalità nella funzione obiettivo del portafoglio.
-- **Il MWIS propone, il solver decide.** Lasciare disponibile un asset non
-  obbliga a includerlo: il solver può ancora decidere se selezionarlo e quanto
-  investirvi, nel rispetto del modello originale.
+- **Il MWIS propone dove cercare, non la soluzione finale.** Se la riduzione
+  usa una QPU, questa elabora solo il MWIS ausiliario, senza dover codificare
+  l'intero problema originale in QUBO/Ising. Le decisioni mantenute restano
+  disponibili, non obbligatorie; l'applicazione sceglie come risolvere il
+  residuo.
+- **Obiettivo e vincoli originali restano invariati.** La riduzione non
+  richiede di trasformare i vincoli originali in penalità né di calibrarle
+  rispetto all'obiettivo. Per esempio, la correlazione tra titoli può guidare
+  la scelta degli asset candidati senza diventare una nuova penalità
+  nell'obiettivo del portafoglio.
 - **La riduzione è tracciabile e confrontabile.** Il manifest elenca i
   fissaggi proposti e l'applicazione decide se adottarli. Negli esperimenti,
   il post-check verifica la soluzione rispetto ai fissaggi e ai vincoli
   originali; una baseline senza riduzione permette di confrontare la qualità
-  della soluzione e le dimensioni del problema. Un residuo più piccolo non
-  implica da solo un risparmio di tempo.
+  della soluzione e le dimensioni del problema.
 - **Il backend MWIS è sostituibile.** Si può usare un backend classico, un
   simulatore o una QPU, secondo le capacità disponibili, senza cambiare il
-  modello di dominio né il solver del residuo.
+  modello di dominio né il metodo scelto dall'applicazione per il residuo.
 
 ## Core di riduzione
 
@@ -48,8 +61,9 @@ applicazione esterna
 ```text
 problema di dominio con variabili binarie riducibili
   -> grafo di conflitto/ridondanza
-  -> MWIS canonico (QUBO e/o BQM/Ising)
-  -> esecuzione del MIS solver
+  -> formulazione del MWIS e traduzione in QUBO canonica
+  -> preparazione del formato richiesto dal backend
+  -> esecuzione del backend MWIS (QPU, simulatore locale/remoto o solver classico)
   -> validazione, repair e candidate domain
   -> manifest validato con i fissaggi proposti
 ```
@@ -83,33 +97,12 @@ se una quantità intera non negativa può essere positiva solo quando la binaria
 «produrre» vale 1, fissare quella binaria a zero impone di non produrre.
 Lasciarla disponibile consente al solver di decidere se produrre e quanto.
 
-L'entry point `qreduce.reduction.run_reduction` esegue un round con un
-`ReductionAdapter` e una `ReductionConfig`. Non richiede un solver del
-residuo. L'esempio assume che le funzioni applicative e la configurazione
-del backend MWIS siano già definite:
-
-```python
-from qreduce.reduction import run_reduction
-
-proposta = run_reduction(problema, adapter, config)
-if proposta.is_usable and proposta.fixing_manifest is not None:
-    residuo = applica_fissaggi(problema, proposta.fixing_manifest)
-    soluzione = risolvi(residuo)
-    if soluzione is not None and verifica(problema, soluzione, proposta.fixing_manifest):
-        valuta_adozione(soluzione)
-```
-
 Una proposta utilizzabile non implica che il residuo sia ammissibile o che
 l'ottimo originale sia preservato. Il backend MWIS può essere classico, un
 simulatore o una QPU, secondo le capability del backend. Il backend restituisce
 tutte le bitstring logiche distinte osservate nel campionamento finale, con le
 occorrenze. Il core elabora tutte le bitstring distinte ricevute. La policy di
 riduzione decide poi quante candidate usare per costruire il dominio residuo.
-
-Negli esperimenti, `max_reduction_rounds` determina la modalità di esecuzione:
-- `0`: classical-only baseline, senza riduzione;
-- `1`: single-pass, un solo round di riduzione;
-- `>1`: multi-round, arresto al primo successo o successo parziale.
 
 ## Garanzie e limiti
 
@@ -147,9 +140,11 @@ poetry install --without experiments,notebooks
 ## Workflow end-to-end degli esperimenti
 
 Portfolio MV, Portfolio SR e Facility Location formulano il problema,
-applicano i fissaggi, scelgono il solver del residuo (CPLEX o SCIP, dove
-previsto) e verificano la soluzione contro i vincoli originali e i fissaggi.
-Negli esperimenti le QPU sono backend per il **MWIS**, non per il residuo.
+applicano i fissaggi, risolvono il residuo con un solver classico (CPLEX o
+SCIP, secondo l'esperimento e la configurazione) e verificano la soluzione
+contro i vincoli originali e i fissaggi. Nei workflow inclusi, le QPU sono
+backend per il **MWIS**, non per il residuo. Questa è una scelta degli
+esperimenti, non un requisito del core.
 L'orchestratore sperimentale gestisce round e recovery; la baseline non
 chiama il core né richiede un backend MWIS. I dettagli sul residuo sono nella
 [guida agli esperimenti](docs/experiments/README.md).
@@ -216,14 +211,14 @@ i solver. Le differenze descrivono i run osservati e non provano causalita`.
 In **Portfolio MV**, **Portfolio SR** e **Facility Location**, la sezione **Struttura del grafo MWIS**
 mostra per ogni round nodi, archi, densità percentuale, grado medio (inclusi i
 nodi isolati) e grado massimo, calcolati dal grafo registrato negli artefatti.
-Le metriche riguardano il grafo della riduzione, non il modello classico risolto a
-valle. La baseline classica mostra **Non applicabile**; un round senza grafo
+Le metriche riguardano il grafo della riduzione, non il modello risolto a
+valle. La baseline senza riduzione mostra **Non applicabile**; un round senza grafo
 registrato mostra **Non disponibile**. Non occorre rieseguire i round che hanno
 già un grafo registrato.
 
 Nei tre report, la scheda **Confronto con la baseline** mostra tre termometri:
 qualità della soluzione verificata, riduzione delle variabili logiche libere
-(binarie, intere e continue) e tempo della fase solver classico finale. Il
+(binarie, intere e continue) e tempo del solve finale degli esperimenti. Il
 timer di SCIP e CPLEX include preparazione e costruzione del modello, non
 solo la chiamata nativa; la vista mostra tempi e percentuali con al massimo un decimale.
 Le barre indicano gli esiti migliori in verde a destra e quelli peggiori in
@@ -260,6 +255,11 @@ esperimenti utilizzando la logica dei moduli Python del progetto.
 ```bash
 poetry install --with notebooks
 ```
+
+I notebook dei rendimenti sintetici MV a [250 asset](./notebooks/experiments/portfolio_mv/ptf_250_data.ipynb)
+e a [500 asset](./notebooks/experiments/portfolio_mv/ptf_500_data.ipynb)
+rigenerano e visualizzano i dati di `ptf_250_classic` e `ptf_500_classic`
+usando la politica salvata negli artefatti, senza rieseguire il solver.
 
 Per il [notebook MV da 250 asset](./notebooks/experiments/portfolio_mv/ptf_250_stability.ipynb), la guida allo
 [sweep di stabilità](./docs/experiments/portfolio-stability.md#notebook-mv-da-250-asset)

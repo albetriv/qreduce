@@ -62,6 +62,17 @@ $$
 Dalla stessa matrice si ricavano i rendimenti attesi $\mu_i$ come medie per
 colonna e la covarianza campionaria $\Sigma$ con denominatore $T-1$.
 
+I notebook dei rendimenti sintetici usano come riferimento due run locali:
+
+- [250 asset](../../notebooks/experiments/portfolio_mv/ptf_250_data.ipynb):
+  `outputs/portfolio_mv/ptf_250_classic` (2.500 osservazioni, 50 cluster, seed 42).
+- [500 asset](../../notebooks/experiments/portfolio_mv/ptf_500_data.ipynb):
+  `outputs/portfolio_mv/ptf_500_classic` (5.000 osservazioni, 100 cluster, seed 42).
+
+Entrambi leggono la politica salvata, rigenerano la matrice con lo stesso
+generatore e verificano medie e covarianza contro `problem.json`, senza eseguire
+il solver. Richiedono gli artefatti del rispettivo run e il gruppo Poetry `notebooks`.
+
 Il generatore NumPy `PCG64` è inizializzato con `--generation-seed`. Per
 rigenerare gli stessi dati con la stessa politica, si mantengono invariati
 il seed, `--asset-count` e `--observation-count` (vedere [§ 5.1](#51-generali-e-generazione)).
