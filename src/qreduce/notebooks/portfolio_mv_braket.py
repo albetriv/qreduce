@@ -598,7 +598,7 @@ def comparison_rows(
 
 def braket_qpu_comparison_rows(output_root, run, *, baseline_id=BASELINE_RUN):
     """Compare a validated QPU run with its recorded SV1 and canonical peers."""
-    from qreduce.experiments.portfolio_mv.braket_ptf12 import PTF12_REDUCED_RUNS
+    from qreduce.experiments.portfolio_mv.braket_ptf12 import ptf12_reference_runs
 
     if run.view is not None and run.metadata["device_type"] != "QPU":
         return []
@@ -611,7 +611,7 @@ def braket_qpu_comparison_rows(output_root, run, *, baseline_id=BASELINE_RUN):
     reference_root = reference_path.parent if reference_path and reference_path.is_dir() else output_root
     return comparison_rows(
         output_root, run, sv1_id=reference_path.name if reference_path else SV1_RUN,
-        include_sv1=True, baseline_id=baseline_id, reduced_ids=PTF12_REDUCED_RUNS,
+        include_sv1=True, baseline_id=baseline_id, reduced_ids=ptf12_reference_runs(output_root),
         sv1_root=reference_root,
     )
 

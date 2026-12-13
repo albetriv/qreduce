@@ -17,6 +17,10 @@ assi separati, senza punteggio aggregato. I delta si calcolano solo per una
 coppia con identità dell'istanza, metrica, verso e ruoli verificabili (baseline
 senza riduzione e run con riduzione almeno tentata).
 
+La tabella dei dettagli di Portfolio MV mostra, accanto alla cardinalità,
+i limiti di investimento per asset selezionato letti da `problem.json`.
+La differenza tra run è numerica solo per limiti uniformi registrati in entrambi.
+
 I cataloghi dei run validano solo le cartelle visibili e non simboliche al
 primo livello della root dell'esperimento che contengono `run_manifest.json`.
 Non scansionano i contenitori annidati. I punti degli studi MV possono stare
@@ -1475,11 +1479,31 @@ del solo core MWIS sono distinti dagli esperimenti end-to-end.
 Notebook e directory di output predefinite degli esperimenti sono organizzati
 per famiglia; il runner generico continua a rispettare `output_root` esplicito.
 
-Per visualizzare i rendimenti sintetici non persistiti di Portfolio MV, il
-notebook dei dati può richiamare il generatore con la politica registrata
-negli artefatti. Prima della visualizzazione confronta le medie per asset e
-la covarianza campionaria con il problema salvato. Questa diagnostica non
-riesegue la pipeline di ottimizzazione e non modifica gli artefatti.
+Portfolio MV usa un unico generatore sintetico giornaliero deterministico:
+drift per titolo, fattore gaussiano di mercato, fattore gaussiano di gruppo e
+rumore gaussiano specifico. Ogni riga è una seduta simulata. Medie, covarianza
+campionaria e volatilità non sono annualizzate. Gli shock gaussiani non
+garantiscono il limite teorico di −100% per i rendimenti semplici. La CLI
+locale e Braket configurabile rifiutano il selettore rimosso; API e UIX non lo
+espongono. I nuovi preferiti non salvano il campo e quelli storici che lo
+contengono restano visibili ed esportabili, ma non caricabili. Negli archivi
+misti le voci compatibili possono continuare a essere caricate e salvate;
+le voci storiche non vengono convertite o sovrascritte da un salvataggio.
+
+La `generation_policy` dei nuovi artefatti registra seed, dimensioni e
+costanti effettive, senza un campo che selezioni l'algoritmo. I notebook
+Portfolio MV rigenerano i rendimenti non persistiti solo se la configurazione
+salvata descrive il generatore corrente. Il replay non legge dataset e
+verifica medie e covarianza campionaria (denominatore `T - 1`) contro il
+problema salvato, senza rieseguire la pipeline né modificare gli artefatti.
+Gli sweep giornalieri non riusano i run storici come punti. Il caso speciale
+Braket PTF12 riusa problema, grafo e QUBO congelati, non il generatore.
+
+Per Portfolio SR, il notebook dei rendimenti storici ricalcola le serie dal
+CSV locale con il preprocessing registrato. Verifica SHA-256 del CSV,
+ordine dei ticker e statistiche annualizzate contro gli artefatti. La serie
+giornaliera è distinta dalle statistiche annualizzate del modello. Il replay
+non riesegue l'ottimizzazione e non modifica gli artefatti.
 
 La diagnostica di presentazione dei campioni raw del portfolio MV distingue
 l'indipendenza nel grafo di riduzione dalla fattibilità del portafoglio

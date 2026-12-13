@@ -117,6 +117,20 @@ def test_preflight_validates_the_actual_problem(invoke, transport, tmp_path, cap
     assert not submissions
 
 
+@pytest.mark.parametrize("action", ["preflight", "submit", "recover"])
+def test_configurable_braket_rejects_removed_generator_option(invoke, monkeypatch, capsys, action):
+    def unexpected_call(*args, **kwargs):
+        pytest.fail("Generation or Braket backend invoked for a removed option")
+
+    monkeypatch.setattr(braket, "BraketJobClient", unexpected_call)
+    monkeypatch.setattr(braket, "build_synthetic_portfolio_inputs", unexpected_call)
+    with pytest.raises(SystemExit) as exc:
+        invoke(action, "--data-generator-version", "3")
+    assert exc.value.code == 2
+    error = capsys.readouterr().err
+    assert "unrecognized arguments: --data-generator-version 3" in error
+
+
 def test_submit_and_recover_use_configured_inputs(invoke, transport, tmp_path, capsys):
     pytest.importorskip("pyscipopt")
     pytest.importorskip("braket")
@@ -132,6 +146,10 @@ def test_submit_and_recover_use_configured_inputs(invoke, transport, tmp_path, c
     assert entry["fields"]["braketDevice"] == "sv1"
     assert "braketBudgetConfirmed" not in entry["fields"]
     assert len(saved.problem["asset_ids"]) == 20
+    from qreduce.experiments.portfolio_mv.generator import default_generation_policy
+
+    expected_generation = default_generation_policy(20, random_seed=41, observation_count=240)
+    assert saved.experiment_metadata["generation_policy"] == expected_generation.to_dict()
     assert saved.problem["risk_aversion"] == 0.25
     assert saved.problem["min_selected_assets"] == 3
     assert saved.problem["max_selected_assets"] == 7

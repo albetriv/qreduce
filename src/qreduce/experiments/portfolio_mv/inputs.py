@@ -1,7 +1,6 @@
 """Shared synthetic portfolio inputs and experiment configuration."""
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
 
 from qreduce.config import validate_chain_strength, validate_timeout_value
 from qreduce.experiments.configuration import (
@@ -21,6 +20,7 @@ from qreduce.experiments.portfolio_mv.adapter import MeanVariancePortfolioAdapte
 from qreduce.experiments.portfolio_mv.models import (
     PortfolioGraphPolicy,
     PortfolioProblem,
+    SyntheticPortfolioGenerationPolicy,
 )
 from qreduce.experiments.portfolio_mv.validation import validate_risk_aversion
 from qreduce.models import (
@@ -30,11 +30,6 @@ from qreduce.models import (
     RunIdentity,
 )
 from qreduce.status import PostcheckMode
-
-if TYPE_CHECKING:
-    from qreduce.experiments.portfolio_mv.models import (
-        SyntheticPortfolioGenerationPolicy,
-    )
 
 SYNTHETIC_PORTFOLIO_EXPERIMENT_ID = "synthetic-portfolio-single-pass"
 DEFAULT_PORTFOLIO_OUTPUT_ROOT = "outputs/portfolio_mv"
@@ -135,7 +130,7 @@ class SyntheticPortfolioInputs:
     graph_policy: PortfolioGraphPolicy
     adapter: MeanVariancePortfolioAdapter
     config: ExperimentConfig
-    generation_policy: "SyntheticPortfolioGenerationPolicy | None" = None
+    generation_policy: SyntheticPortfolioGenerationPolicy | None = None
 
 
 def build_synthetic_portfolio_inputs(
@@ -143,7 +138,7 @@ def build_synthetic_portfolio_inputs(
     *,
     asset_count: int = 30,
     risk_aversion: float = 1.0,
-    generation_policy: "SyntheticPortfolioGenerationPolicy | None" = None,
+    generation_policy: SyntheticPortfolioGenerationPolicy | None = None,
     graph_policy: PortfolioGraphPolicy | None = None,
     reduction_policy: ExperimentReductionPolicy | None = None,
     mis_solver_id: str | None = None,
@@ -175,7 +170,7 @@ def build_synthetic_portfolio_inputs(
         risk_aversion: Risk aversion coefficient for the mean-variance objective.
             Controls the trade-off between expected return and variance.
             Must be finite and strictly positive. Default is 1.0.
-        generation_policy: Optional generation policy. If None, uses default_generation_policy().
+        generation_policy: Optional seed and dimensions for the fixed daily generator.
         graph_policy: Optional graph policy. If None, uses default_graph_policy() with near_duplicate.
         reduction_policy: Optional reduction policy; defaults to a single round.
         mis_solver_id: Explicit MIS solver ID when reduction is active.

@@ -382,6 +382,11 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         seen.add(flag)
         if flag == "confirm-budget" and braket_action == "submit" and not separator:
             continue  # Consent is never part of a reusable favorite, even as command text.
+        if family == "portfolio_mv" and flag == "data-generator-version":
+            raise ValueError(
+                "Removed option --data-generator-version: this command cannot be reproduced "
+                "with the current generator. Recreate it before running."
+            )
         favorite_options.append(token)
         if flag == "pasqal-emulator-service" and family == "portfolio_mv":
             target = None

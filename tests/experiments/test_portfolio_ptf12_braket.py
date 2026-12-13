@@ -86,7 +86,8 @@ def test_saved_references_preserve_historical_braket_identity():
     )
     assert resolved.reduction.candidate_domain_max_items == 7
     assert resolved.classical_solve.classical_solver_id == "cplex"
-    assert metadata["generation_policy"]["random_seed"] == 42
+    assert metadata["braket_reference_runs"][-1] == "ptf_12_classic"
+    assert "generation_policy" not in metadata  # This is a replay, not a generated instance.
     assert identity.problem_sha256 == "6b6809864511b4d5f562af9d0b0b4fbf124640243c2c36e663e50bf4c391df37"
     assert identity.graph_sha256 == "cb5c00431e8c548ae77a97c3a6f8ec406bad6b2a67dba99026d95f93b4a2f530"
     assert identity.qubo_sha256 == "7ae0291ab3ea4678220b0fd2ef7cf9f06bd16f25b0fe0e29b58780218ef3c415"

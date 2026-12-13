@@ -15,7 +15,6 @@ is used (single-pass with `max_reduction_rounds=1`).
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from qreduce.experiments.configuration import ExperimentReductionPolicy
 from qreduce.experiments.portfolio_mv.inputs import (
@@ -23,14 +22,11 @@ from qreduce.experiments.portfolio_mv.inputs import (
     build_synthetic_portfolio_inputs,
     default_graph_policy,
 )
-from qreduce.experiments.portfolio_mv.models import PortfolioGraphPolicy
+from qreduce.experiments.portfolio_mv.models import (
+    PortfolioGraphPolicy,
+    SyntheticPortfolioGenerationPolicy,
+)
 from qreduce.experiments.runner import ExperimentRun, run_experiment
-
-if TYPE_CHECKING:
-    from qreduce.experiments.portfolio_mv.models import (
-        SyntheticPortfolioGenerationPolicy,
-    )
-
 
 UNIFIED_EXPERIMENT_ID = "synthetic-portfolio"
 
@@ -41,7 +37,7 @@ def run_portfolio_experiment(
     output_root: str | Path = DEFAULT_PORTFOLIO_OUTPUT_ROOT,
     asset_count: int = 30,
     risk_aversion: float = 1.0,
-    generation_policy: "SyntheticPortfolioGenerationPolicy | None" = None,
+    generation_policy: SyntheticPortfolioGenerationPolicy | None = None,
     graph_policy: PortfolioGraphPolicy | None = None,
     reduction_policy: ExperimentReductionPolicy | None = None,
     mis_solver_id: str | None = None,
@@ -96,7 +92,8 @@ def run_portfolio_experiment(
         risk_aversion: Risk aversion coefficient for the mean-variance objective.
             Controls the trade-off between expected return and variance.
             Must be finite and strictly positive. Default is 1.0.
-        generation_policy: Optional generation policy. If None, uses default.
+        generation_policy: Optional seed and dimensions for the fixed daily generator.
+            Defaults to seed 42 and max(100, 10 * asset_count) simulated sessions.
         graph_policy: Optional graph policy. If None, uses near_duplicate default.
         reduction_policy: Optional reduction policy controlling max rounds, domain
             limits, target variables, and recovery behavior. If None, uses the

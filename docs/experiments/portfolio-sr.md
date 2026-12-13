@@ -110,6 +110,14 @@ predefinita. Il modello ammette solo i titoli con rendimento medio campionario
 annualizzato superiore a `1e-12`: la positività riguarda la stima storica,
 non il rendimento futuro.
 
+I notebook dei rendimenti storici a [250 titoli](../../notebooks/experiments/portfolio_sr/ptf_250_data.ipynb)
+e a [473 titoli](../../notebooks/experiments/portfolio_sr/ptf_473_data.ipynb)
+riusano il preprocessing di `ptf_250_classic` e `ptf_473_classic` sul CSV locale
+`data/yahoo/SP500.csv`. Il run a 473 titoli usa la finestra prezzi dal 1° aprile
+2020 al 31 dicembre 2021. Entrambi verificano lo SHA-256 del CSV, l'ordine dei
+ticker e le statistiche annualizzate in `problem.json`. Mostrano separatamente
+i rendimenti giornalieri e le statistiche del modello, senza avviare il solver.
+
 ## 3. Costruzione del grafo di riduzione
 
 ### Nodi e pesi
@@ -269,6 +277,16 @@ Le opzioni specifiche sono:
 | `pasqal_local` | Shot; richiede `--max-end-to-end-runtime-seconds 0` (in Python, impostarlo nella policy di riduzione), perché l'emulatore locale non applica deadline. |
 | `pasqal_cloud_emulator` | Shot e `--pasqal-emulator-service emu_free` esplicito. I riferimenti persistono in `.pasqal-cloud-jobs/`. |
 | `aws_braket_hybrid` | Richiede target, regione e budget espliciti. Il preflight non invia job. |
+
+| Opzione Braket | Significato |
+| --- | --- |
+| `--braket-action` | `preflight` per la verifica preliminare, `submit` per l'invio. |
+| `--confirm-budget` | Conferma del budget, obbligatoria per `submit`. |
+| `--device-arn`, `--region` | Dispositivo e regione AWS, obbligatori. |
+| `--remote-runtime-seconds`, `--local-wait-seconds` | Limiti obbligatori per esecuzione remota e attesa locale. |
+| `--reps`, `--max-evaluations` | Profondità QAOA e limite delle valutazioni, obbligatori. |
+| `--evaluation-shots`, `--final-shots` | Shot per valutazione e campionamento finale, obbligatori. |
+| `--profile`, `--instance-type`, `--s3-prefix` | Profilo AWS, tipo di istanza e prefisso S3 facoltativi. |
 
 ## 6. Directory degli artifact
 

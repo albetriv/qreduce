@@ -909,6 +909,12 @@ var QReduceCommon = (function () {
     function message(text) { $("favoritesMessage").textContent = text; }
     function storageStatus(text) { $("favoritesStorage").textContent = text; }
     function normalized(name) { return name.trim().toLocaleLowerCase("it"); }
+    function hasRemovedGeneratorSelector(savedFields, command) {
+      if (Object.prototype.hasOwnProperty.call(savedFields, "dataGeneratorVersion")) return true;
+      // Check the original snapshot too, without matching text inside a quoted value.
+      var words = command.match(/(?:[^\s'"\\]+|'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[^\r\n])+/g) || [];
+      return words.some(function (word) { return /^['"]?--data-generator-version(?:=|['"]?$)/.test(word); });
+    }
     function envelope(items) {
       return { application: "qreduce-uix-favorites", version: 1, family: family,
         entries: items.slice().sort(function (a, b) { return a.name.localeCompare(b.name, "it", { sensitivity: "base", numeric: true }); }).map(function (item) {
@@ -937,6 +943,10 @@ var QReduceCommon = (function () {
           savedFields.misSolver = sharpeUiSolver;
         }
         if (family === "portfolio_mv") {
+          if (hasRemovedGeneratorSelector(savedFields, item.command)) {
+            return { name: item.name.trim(), format: item.format, command: item.command,
+              fields: savedFields, archived: true };
+          }
           delete savedFields.braketRoleArn;
           delete savedFields.braketBucket;
           delete savedFields.braketSv1Run;
@@ -977,7 +987,7 @@ var QReduceCommon = (function () {
       entries.forEach(function (entry) {
         var option = document.createElement("option");
         option.value = entry.name;
-        option.textContent = entry.name;
+        option.textContent = entry.name + (entry.archived ? " (storico, non caricabile)" : "");
         list.appendChild(option);
       });
       if (!entries.length) {
@@ -992,8 +1002,8 @@ var QReduceCommon = (function () {
       syncSave();
     }
     function selectionChanged() {
-      var selected = entries.some(function (entry) { return entry.name === list.value; });
-      $("loadFavorite").disabled = !selected;
+      var selected = entries.find(function (entry) { return entry.name === list.value; });
+      $("loadFavorite").disabled = !selected || selected.archived === true;
       $("deleteFavorite").disabled = !selected;
     }
     function syncSave() {
@@ -1075,6 +1085,10 @@ var QReduceCommon = (function () {
       if ($("saveFavorite").disabled) return;
       var name = nameInput.value.trim();
       var existing = entries.find(function (item) { return normalized(item.name) === normalized(name); });
+      if (existing && existing.archived) {
+        message("Il nome appartiene a un preferito storico. Usa un altro nome per conservarlo.");
+        return;
+      }
       if (existing && !window.confirm('Sovrascrivere il preferito "' + existing.name + '"?')) return;
       var values = Object.create(null);
       fields.forEach(function (field) { values[field.id] = field.type === "checkbox" ? field.checked : field.value; });
@@ -1085,7 +1099,7 @@ var QReduceCommon = (function () {
     });
     $("loadFavorite").addEventListener("click", function () {
       var entry = entries.find(function (item) { return item.name === list.value; });
-      if (!entry) return;
+      if (!entry || entry.archived) return;
       entry = validateArchive(envelope([entry]))[0];
       // Legacy MV favorites predate this optional field. Do not inherit the
       // previous configuration's candidate count when restoring them.
@@ -1160,7 +1174,9 @@ var QReduceCommon = (function () {
             next.push(entry);
           });
           if (next.length > 1000) throw new Error("Limite di 1000 preferiti.");
-          commit(next, "Importati " + imported.length + " preferiti.");
+          var archivedCount = imported.filter(function (entry) { return entry.archived; }).length;
+          commit(next, "Importati " + imported.length + " preferiti." +
+            (archivedCount ? " Storici non caricabili: " + archivedCount + "." : ""));
         } catch (error) {
           message("Importazione rifiutata: " + error.message);
         }

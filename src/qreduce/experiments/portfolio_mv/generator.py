@@ -2,7 +2,7 @@
 
 This module provides a shared generator for creating synthetic portfolio problems
 with deterministic, reproducible data derived from a single source: a synthetic
-historical returns matrix generated using a factorial model.
+daily returns matrix generated using a factorial model.
 
 The factorial model:
     R[t, i] = alpha_i + beta_market_i * market_factor[t]
@@ -27,7 +27,6 @@ subjected to a separate factorization. Identical policies produce identical data
 
 import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.random import PCG64, Generator
@@ -35,18 +34,14 @@ from numpy.random import PCG64, Generator
 from qreduce.experiments.portfolio_mv.models import (
     _GENERATED_COVARIANCE,
     PortfolioProblem,
+    SyntheticPortfolioGenerationPolicy,
 )
 from qreduce.experiments.portfolio_mv.validation import validate_risk_aversion
-
-if TYPE_CHECKING:
-    from qreduce.experiments.portfolio_mv.models import (
-        SyntheticPortfolioGenerationPolicy,
-    )
 
 
 @dataclass(frozen=True, slots=True)
 class GeneratedPortfolioData:
-    """Generated portfolio data with all problem inputs and provenance."""
+    """Generated portfolio data with all problem inputs."""
 
     asset_ids: tuple[str, ...]
     expected_returns: dict[str, float]
@@ -58,9 +53,6 @@ class GeneratedPortfolioData:
     # Optional cardinality constraints
     min_selected_assets: int | None = None
     max_selected_assets: int | None = None
-    # Provenance for auditability
-    generation_policy_id: str = ""
-    generation_policy_version: str = ""
     _generated_covariance: object = field(default=None, repr=False, compare=False)
 
     def to_problem(self) -> PortfolioProblem:
@@ -82,7 +74,7 @@ class GeneratedPortfolioData:
 
 
 def generate_portfolio_data(
-    policy: "SyntheticPortfolioGenerationPolicy",
+    policy: SyntheticPortfolioGenerationPolicy,
     *,
     risk_aversion: float = 1.0,
     lower_bound: float = 0.0,
@@ -92,16 +84,8 @@ def generate_portfolio_data(
 ) -> GeneratedPortfolioData:
     """Generate deterministic synthetic portfolio data from a factorial model.
 
-    The generation process:
-    1. Create a deterministic RNG from the policy seed
-    2. Generate market factor time series
-    3. Generate cluster factor time series for each cluster
-    4. Compute asset-specific alpha and beta parameters
-    5. Generate idiosyncratic returns for each asset
-    6. Combine into full returns matrix R[t, i]
-    7. Derive expected_returns = mean(R, axis=0)
-    8. Derive covariance = cov(R)
-    9. Derive retention_scores from return/variance ratio
+    Derive expected returns, sample covariance and retention scores from the
+    generated daily matrix without annualizing its moments.
 
     Args:
         policy: Generation policy with all model parameters
@@ -112,7 +96,7 @@ def generate_portfolio_data(
         max_selected_assets: Optional maximum number of assets to select (cardinality constraint)
 
     Returns:
-        GeneratedPortfolioData with all problem inputs and provenance
+        GeneratedPortfolioData with all problem inputs
 
     Raises:
         TypeError: If risk_aversion is None, boolean, or non-numeric, or if
@@ -198,14 +182,16 @@ def generate_portfolio_data(
         risk_aversion=risk_aversion,
         min_selected_assets=min_selected_assets,
         max_selected_assets=max_selected_assets,
-        generation_policy_id=policy.policy_id,
-        generation_policy_version=policy.policy_version,
         _generated_covariance=covariance,
     )
 
 
-def generate_synthetic_returns(policy: "SyntheticPortfolioGenerationPolicy") -> np.ndarray:
-    """Generate the observation-by-asset matrix used by Portfolio MV in asset index order."""
+def generate_synthetic_returns(policy: SyntheticPortfolioGenerationPolicy) -> np.ndarray:
+    """Generate one simulated trading session per row, in asset index order.
+
+    Gaussian shocks are unbounded, so simple returns are not guaranteed to
+    stay above -100%.
+    """
     n_assets = policy.asset_count
     n_obs = policy.observation_count
     n_clusters = policy.cluster_count
@@ -297,36 +283,8 @@ def default_generation_policy(
     *,
     random_seed: int = 42,
     observation_count: int | None = None,
-    cluster_count: int | None = None,
-) -> "SyntheticPortfolioGenerationPolicy":
-    """Create a default generation policy with sensible parameters.
-
-    Args:
-        asset_count: Number of assets to generate
-        random_seed: Random seed for reproducibility
-        observation_count: Number of historical observations (default: 10 * asset_count)
-        cluster_count: Number of asset clusters (default: max(1, asset_count // 5))
-
-    Returns:
-        A SyntheticPortfolioGenerationPolicy with default parameters
-    """
-    from qreduce.experiments.portfolio_mv.models import (
-        SyntheticPortfolioGenerationPolicy,
-    )
-
+) -> SyntheticPortfolioGenerationPolicy:
+    """Configure the daily generator for the given seed and dimensions."""
     if observation_count is None:
         observation_count = max(100, 10 * asset_count)
-    if cluster_count is None:
-        cluster_count = max(1, asset_count // 5)
-
-    return SyntheticPortfolioGenerationPolicy(
-        policy_id="synthetic_factor_model",
-        policy_version="1",
-        random_seed=random_seed,
-        observation_count=observation_count,
-        asset_count=asset_count,
-        cluster_count=cluster_count,
-        market_factor_volatility=0.15,
-        cluster_factor_volatility=0.10,
-        idiosyncratic_volatility=0.05,
-    )
+    return SyntheticPortfolioGenerationPolicy(random_seed, observation_count, asset_count)

@@ -111,9 +111,9 @@ def display_axis(name: str, rows: list[dict], *, axes_config=AXES) -> None:
     display(frame[[*fields, "baseline_run_id"]].style.set_caption("Run ridotti e baseline abbinate").format(
         {"objective": "{:.11f}"}, na_rep="—"))
     overlap = [] if name == "seed" else ["domain_overlap_pct"]
-    display(frame[["original_counts", "residual_counts", "mis_assets", "retained_assets", *overlap,
+    display(frame[["original_counts", "residual_counts", "graph_edges", "mis_assets", "retained_assets", *overlap,
                    "reduction_pct", "objective_delta", "objective_delta_pct", "meets_criteria"]].style.format(
-        {"mis_assets": "{:.0f}", "retained_assets": "{:.0f}", "reduction_pct": "{:.1f}",
+        {"graph_edges": "{:.0f}", "mis_assets": "{:.0f}", "retained_assets": "{:.0f}", "reduction_pct": "{:.1f}",
          "domain_overlap_pct": "{:.1f}",
          "objective_delta": "{:+.3e}", "objective_delta_pct": "{:+.6f}"}, na_rep="—"))
     plot_axis(name, rows, axes_config=axes_config)

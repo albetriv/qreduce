@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Mapping
-from dataclasses import InitVar, dataclass
+from dataclasses import InitVar, dataclass, field
 from types import MappingProxyType
 from typing import Literal
 
@@ -26,76 +26,58 @@ EdgeMode = Literal["correlation_only", "near_duplicate"]
 
 @dataclass(frozen=True, slots=True)
 class SyntheticPortfolioGenerationPolicy:
-    """Versioned, explicit generation policy for synthetic portfolio data.
+    """Effective configuration of the fixed daily synthetic factor model."""
 
-    This policy defines a factorial model for generating synthetic historical returns:
-        R[t, i] = alpha_i + beta_market_i * market_factor[t]
-                  + beta_cluster_i * cluster_factor[cluster(i), t]
-                  + idiosyncratic_return[t, i]
-
-    From the generated returns matrix, the following are derived deterministically:
-        - expected_returns: mean_t(R[t, i])
-        - covariance: sample covariance matrix
-        - retention_scores: max(expected_return_i, 0) / variance_i, normalized
-    """
-
-    policy_id: str
-    policy_version: str
     random_seed: int
     observation_count: int
     asset_count: int
-    cluster_count: int
-    market_factor_volatility: float
-    cluster_factor_volatility: float
-    idiosyncratic_volatility: float
-    # Alpha (intercept) parameters: alpha_i = alpha_base + alpha_spread * (i / (n-1))
-    alpha_base: float = 0.05
-    alpha_spread: float = 0.10
-    # Beta market parameters: beta_market_i = beta_market_base + beta_market_spread * (i / (n-1))
-    beta_market_base: float = 0.8
-    beta_market_spread: float = 0.4
-    # Beta cluster parameters: beta_cluster_i = beta_cluster_base + beta_cluster_spread * (i % cluster_count / (cluster_count-1))
-    beta_cluster_base: float = 0.3
-    beta_cluster_spread: float = 0.4
-    # Minimum observations required relative to asset count
-    min_observations_per_asset: int = 10
+    cluster_count: int = field(init=False)
+    # Full precision of the calibration on data through 2023-10-05.
+    market_factor_volatility: float = field(init=False, default=0.012749093068259963)
+    cluster_factor_volatility: float = field(init=False, default=0.01)
+    idiosyncratic_volatility: float = field(init=False, default=0.01334533833657888)
+    alpha_base: float = field(init=False, default=-0.0013884121712793422)
+    alpha_spread: float = field(init=False, default=0.00276037619266042)
+    beta_market_base: float = field(init=False, default=0.36157562038616525)
+    beta_market_spread: float = field(init=False, default=1.353311511417026)
+    beta_cluster_base: float = field(init=False, default=0.40509857471333116)
+    beta_cluster_spread: float = field(init=False, default=0.7030747270792119)
 
     def __post_init__(self) -> None:
-        if not self.policy_id.strip() or not self.policy_version.strip():
-            raise ValueError("Generation policy ID and version cannot be blank.")
-        if not isinstance(self.random_seed, int):
+        if type(self.random_seed) is not int:
             raise TypeError("random_seed must be an integer.")
-        if self.asset_count < 2:
-            raise ValueError("asset_count must be at least 2.")
-        if self.cluster_count < 1:
-            raise ValueError("cluster_count must be at least 1.")
-        if self.cluster_count > self.asset_count:
-            raise ValueError("cluster_count cannot exceed asset_count.")
-        if self.observation_count < self.asset_count * self.min_observations_per_asset:
-            raise ValueError(
-                f"observation_count must be at least {self.min_observations_per_asset} * asset_count "
-                f"({self.asset_count * self.min_observations_per_asset})."
-            )
-        for name, value in [
-            ("market_factor_volatility", self.market_factor_volatility),
-            ("cluster_factor_volatility", self.cluster_factor_volatility),
-            ("idiosyncratic_volatility", self.idiosyncratic_volatility),
-        ]:
-            if not math.isfinite(value) or value <= 0:
-                raise ValueError(f"{name} must be finite and positive.")
-        for name, value in [
-            ("alpha_base", self.alpha_base),
-            ("alpha_spread", self.alpha_spread),
-            ("beta_market_base", self.beta_market_base),
-            ("beta_market_spread", self.beta_market_spread),
-            ("beta_cluster_base", self.beta_cluster_base),
-            ("beta_cluster_spread", self.beta_cluster_spread),
-        ]:
-            if not math.isfinite(value):
-                raise ValueError(f"{name} must be finite.")
+        if self.random_seed < 0:
+            raise ValueError("random_seed must be non-negative.")
+        if type(self.asset_count) is not int or self.asset_count < 2:
+            raise ValueError("asset_count must be an integer of at least 2.")
+        minimum = 10 * self.asset_count
+        if type(self.observation_count) is not int or self.observation_count < minimum:
+            raise ValueError(f"observation_count must be at least 10 * asset_count ({minimum}).")
+        object.__setattr__(self, "cluster_count", max(1, self.asset_count // 5))
 
     def to_dict(self) -> dict[str, object]:
-        return redact_metadata(to_primitive(self))  # type: ignore[return-value]
+        """Serialize the dimensions, seed and effective model constants."""
+        return to_primitive(self)
+
+
+def load_generation_policy(metadata: object) -> SyntheticPortfolioGenerationPolicy:
+    """Load only metadata that exactly describes the current daily generator."""
+    if isinstance(metadata, dict):
+        try:
+            policy = SyntheticPortfolioGenerationPolicy(
+                random_seed=metadata["random_seed"],
+                observation_count=metadata["observation_count"],
+                asset_count=metadata["asset_count"],
+            )
+        except (KeyError, TypeError, ValueError):
+            pass
+        else:
+            if policy.to_dict() == metadata:
+                return policy
+    raise ValueError(
+        "Configurazione di generazione assente o non supportata: "
+        "il run non è riproducibile con il generatore sintetico giornaliero."
+    )
 
 
 @dataclass(frozen=True, slots=True)

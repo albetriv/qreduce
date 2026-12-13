@@ -129,6 +129,17 @@
         manifest.has_reduction === true || hasRounds ? 'reduced' : attempted ? 'attempted' : null,
       classicalPhase: metrics.classicalPhase(result.classical_result)};
   }
+  function investmentRange(bounds, ids) {
+    if (!object(bounds) || Object.keys(bounds).length !== ids.length) return null;
+    let min = Infinity, max = -Infinity;
+    for (const id of ids) {
+      const value = Object.hasOwn(bounds, id) ? finite(bounds[id]) : null;
+      if (value === null || value < 0) return null;
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+    return {min, max};
+  }
   function adaptPortfolio(imported) {
     const d = imported.data, p = d['problem.json'] || {}, r = d['run_result.json'] || {}, m = d['run_manifest.json'] || {}, c = d['config_used.json'] || {}, meta = d['experiment_metadata.json'] || {};
     const issues = imported.errors.slice(), warnings = (imported.warnings || []).slice();
@@ -201,7 +212,13 @@
       for (const item of Array.isArray(records) ? records.filter(object) : []) { let group = reasons.find(x => x.reason === item.reason && x.decision === item.decision); if (!group) reasons.push(group = {reason: item.reason, decision: item.decision, itemIds: []}); group.itemIds.push(item.item_id); }
       return {index: round.round_index, chainStrength: recordedChainStrength(round), inputIds: Array.isArray(graph?.node_ids) ? graph.node_ids.slice() : null, graph: graphMetrics(graph), audit: job ? {presolve: job.provider_payload?.presolve_applied ?? (job.effective_backend_id === "presolve_exact" ? true : null), weightEncoding: job.provider_payload?.weight_encoding_mode ?? null, pulseStrategy: job.provider_payload?.pulse_strategy?.strategy_id ?? null, physicalIndependent: job.provider_payload?.physical_vs_canonical?.all_ground_states_independent ?? job.provider_payload?.physical_vs_canonical?.physical_is_independent ?? null} : null, backend: job ? {id: job.effective_backend_id, provider: job.effective_provider_id, mode: job.execution_mode, device: job.effective_device_id} : null, candidates: Array.isArray(round.candidate_records) ? round.candidate_records.filter(object) : null, usedSamples: Array.isArray(round.selected_mis_samples) ? round.selected_mis_samples : null, retained: round.retained_item_ids ?? null, reductionRatio: finite(round.round_reduction_ratio), reasons: Array.isArray(records) ? reasons : null, terminalReason: round.terminal_reason ?? null};
     }).map((round, index) => ({...round, sampling: recordedSampling(rounds[index])}));
-    return {...comparisonFields('mv', r, m, c, issues), id: m.run_id ?? null, issues, warnings, status: m.run_status ?? null, problemBytes: imported.problemBytes, sense: r.objective_sense ?? null, solution, retained, originalCount: validProblem ? ids.length : null, reduction: {state: classical ? 'not_applicable' : trace.length ? 'available' : 'not_recorded', applied: classical ? false : m.has_reduction === true ? true : null, rounds: trace, policy: meta.portfolio_graph_policy ?? null, maxCandidateItems: c.reduction?.candidate_domain_max_items ?? null, maxRounds: c.reduction?.max_reduction_rounds ?? null, targetBinary: c.reduction?.target_binary_variables ?? null, residualBinary: r.residual_variable_counts?.binary_free ?? null, roundCount: m.round_count ?? null, recovery: r.recovery_attempts ?? null, stopReason: r.run_result?.terminal_reason ?? null}, cardinality: {min: p.min_selected_assets ?? null, max: p.max_selected_assets ?? null}, solver: {gap: finite(r.classical_result?.gap), scope: classical ? 'full' : m.has_reduction === true ? 'reduced' : 'unknown', originalClaim: r.original_problem_optimality_claim ?? null, residualClaim: r.residual_problem_optimality_claim ?? null}, timings: {endToEnd: finite(r.metrics?.end_to_end_runtime_seconds), classical: finite(r.classical_result?.runtime_seconds), mis: finite(r.metrics?.mis_runtime_seconds), timeLimit: r.classical_result?.effective_solver_parameters?.time_limit_seconds ?? null}, config: c};
+    return {
+      investment: {
+        lower: validProblem ? investmentRange(p.lower_bounds, ids) : null,
+        upper: validProblem ? investmentRange(p.upper_bounds, ids) : null
+      },
+      ...comparisonFields('mv', r, m, c, issues), id: m.run_id ?? null, issues, warnings, status: m.run_status ?? null, problemBytes: imported.problemBytes, sense: r.objective_sense ?? null, solution, retained, originalCount: validProblem ? ids.length : null, reduction: {state: classical ? 'not_applicable' : trace.length ? 'available' : 'not_recorded', applied: classical ? false : m.has_reduction === true ? true : null, rounds: trace, policy: meta.portfolio_graph_policy ?? null, maxCandidateItems: c.reduction?.candidate_domain_max_items ?? null, maxRounds: c.reduction?.max_reduction_rounds ?? null, targetBinary: c.reduction?.target_binary_variables ?? null, residualBinary: r.residual_variable_counts?.binary_free ?? null, roundCount: m.round_count ?? null, recovery: r.recovery_attempts ?? null, stopReason: r.run_result?.terminal_reason ?? null}, cardinality: {min: p.min_selected_assets ?? null, max: p.max_selected_assets ?? null}, solver: {gap: finite(r.classical_result?.gap), scope: classical ? 'full' : m.has_reduction === true ? 'reduced' : 'unknown', originalClaim: r.original_problem_optimality_claim ?? null, residualClaim: r.residual_problem_optimality_claim ?? null}, timings: {endToEnd: finite(r.metrics?.end_to_end_runtime_seconds), classical: finite(r.classical_result?.runtime_seconds), mis: finite(r.metrics?.mis_runtime_seconds), timeLimit: r.classical_result?.effective_solver_parameters?.time_limit_seconds ?? null}, config: c
+    };
   }
   // Adapt SR (Sharpe Portfolio) artifacts to the common comparison model.
   // Uses tickers, mean_returns, scaled weights and Sharpe ratio as the quality metric.

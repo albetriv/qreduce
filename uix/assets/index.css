@@ -221,6 +221,72 @@
   border-radius: 16px;
 }
 
+.home-paths,
+.home-experiments {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.home-paths {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.home-experiments {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  margin-bottom: 0;
+}
+
+.home-path,
+.home-experiments > article {
+  padding: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.home-path h3,
+.home-experiments-title,
+.home-experiments h4 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.home-path ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-inline-start: 1.65rem;
+}
+
+.home-path li {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.home-path li::marker {
+  color: var(--muted);
+}
+
+.home-path .home-path-engine {
+  border-color: var(--accent);
+  background: #0a2b38;
+}
+
+.home-path .home-path-engine strong {
+  color: var(--accent);
+}
+
+.home-experiments a {
+  color: var(--blue);
+}
+
+.home-experiments p {
+  margin: 0;
+}
+
 .catalog-card--preview {
   border-color: var(--warning);
   border-inline-start-width: 4px;
@@ -231,9 +297,16 @@
 }
 
 .index-nav a:focus-visible,
-.home-controls button:focus-visible {
+.home-controls button:focus-visible,
+.home-experiments a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
+}
+
+@media (max-width: 740px) {
+  .home-paths {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 560px) {

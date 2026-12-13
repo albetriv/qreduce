@@ -9,16 +9,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from qreduce.experiments.artifacts import ExperimentRunArtifacts, load_experiment_run
+from qreduce.experiments.portfolio_mv.models import load_generation_policy
 
-STUDY_ID = "ptf_250_stability"
-BASELINE_ID = "ptf_250_classic"
-CENTER_ID = "ptf_250_reduce"
+STUDY_ID = "ptf_250_daily_graph_stability"
+BASELINE_ID = "ptf_250_daily_classic"
+CENTER_ID = "ptf_250_daily_graph_reduce"
 POINTS_DIRECTORY = "stability"
 _REDUCED_PREFIX = f"{STUDY_ID}_reduce"
-CENTER_THRESHOLD = 0.88
+CENTER_THRESHOLD = 0.65
 SWEEP_POINTS = tuple(
     (value, CENTER_ID if value == CENTER_THRESHOLD else f"{_REDUCED_PREFIX}_corr_{value:.2f}".replace(".", ""))
-    for value in (0.84, 0.86, CENTER_THRESHOLD, 0.90, 0.92)
+    for value in (0.61, 0.63, CENTER_THRESHOLD, 0.67, 0.69)
 )
 ABS_TOL = 1e-8
 MAX_RELATIVE_WORSENING = 0.01
@@ -97,6 +98,10 @@ def _load(root: Path, run_id: str) -> ExperimentRunArtifacts:
     run = load_experiment_run(root / run_id)
     if run.manifest["run_id"] != run_id or run.manifest["experiment_id"] != "synthetic-portfolio":
         raise ValueError(f"{run.run_directory}: run ID or experiment does not match the sweep.")
+    try:
+        load_generation_policy(run.experiment_metadata.get(_GENERATION))
+    except ValueError as exc:
+        raise ValueError(f"{run.run_directory}: {exc}") from exc
     return run
 
 
@@ -119,6 +124,7 @@ def _summary(run: ExperimentRunArtifacts) -> dict:
         "residual_counts": residual,
         "original_total": sum(original) if original is not None else None,
         "residual_total": sum(residual) if residual is not None else None,
+        "graph_edges": _graph_edges(run),
         "mis_assets": _mis_assets(run),
         "retained_assets": (len(result["final_retained_item_ids"])
                             if not run.is_classical_only and isinstance(result.get("final_retained_item_ids"), list)
@@ -127,6 +133,15 @@ def _summary(run: ExperimentRunArtifacts) -> dict:
         "diagnostic": (status.get("diagnostic_message") or status.get("terminal_reason")
                        or "; ".join(postcheck.get("failure_reasons") or ())),
     }
+
+
+def _graph_edges(run):
+    if len(run.round_results) != 1:
+        return None
+    compiled = (run.round_results[0].get("mis_compilation_result") or {}).get("compiled_job") or {}
+    graph = (compiled.get("compiled_problem") or {}).get("graph") or {}
+    edges = graph.get("edges")
+    return len(edges) if isinstance(edges, list) else None
 
 
 def _mis_assets(run):

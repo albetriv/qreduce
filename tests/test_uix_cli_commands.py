@@ -46,6 +46,7 @@ class TestPortfolioCLICommands:
         # These should match the JS defaults
         assert args.output_root == "outputs/portfolio_mv"
         assert args.asset_count == 30
+        assert not hasattr(args, "data_generator_version")
         assert args.generation_seed == 42
         assert args.observation_count is None
         assert args.graph_edge_mode == "near_duplicate"
@@ -56,6 +57,13 @@ class TestPortfolioCLICommands:
         assert args.classical_solver_id == "scip"
         assert args.max_reduction_rounds is None  # None means use default (1)
         assert args.model_export is False
+
+    @pytest.mark.parametrize("legacy_option", [["--data-generator-version", "1"], ["--data-generator-version=3"]])
+    def test_reject_removed_data_generator(self, parser, legacy_option, capsys):
+        with pytest.raises(SystemExit) as exc:
+            parser.parse_args(["--run-id", "test", *legacy_option])
+        assert exc.value.code == 2
+        assert "unrecognized arguments: --data-generator-version" in capsys.readouterr().err
 
     def test_baseline_command_rounds_zero(self, parser: argparse.ArgumentParser) -> None:
         """Test classical baseline command (rounds=0)."""
@@ -689,11 +697,14 @@ class TestUIXHtmlContent:
         assert parser.resources == [
             ["../docs/experiments/README.md", "Guida esperimenti"],
         ]
-        assert parser.links[:2] == [
+        assert parser.links == [
             ["#home", "Home"],
             ["#configuratore", "Configuratore"],
+            *(card[0] for card in parser.cards[:3]),
+            ["../README.md", "README progetto"],
+            *(link for card in parser.cards for link in card),
+            *parser.resources,
         ]
-        assert len(parser.links) == 14
         assert not parser.nested_links
         for href, _ in parser.links:
             if href.startswith("#"):

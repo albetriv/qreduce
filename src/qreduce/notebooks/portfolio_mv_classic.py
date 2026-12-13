@@ -41,17 +41,10 @@ def reconstruct_synthetic_returns(view: PortfolioRunView) -> "np.ndarray":
     import numpy as np
 
     from qreduce.experiments.portfolio_mv.generator import generate_synthetic_returns
-    from qreduce.experiments.portfolio_mv.models import (
-        SyntheticPortfolioGenerationPolicy,
-    )
+    from qreduce.experiments.portfolio_mv.models import load_generation_policy
 
     artifacts = view.analysis.artifacts
-    metadata = artifacts.experiment_metadata.get("generation_policy")
-    if not isinstance(metadata, dict) or (metadata.get("policy_id"), metadata.get("policy_version")) != (
-        "synthetic_factor_model", "1",
-    ):
-        raise ValueError("Politica di generazione assente o non supportata.")
-    policy = SyntheticPortfolioGenerationPolicy(**metadata)
+    policy = load_generation_policy(artifacts.experiment_metadata.get("generation_policy"))
     asset_ids = view.analysis.asset_ids
     if asset_ids != tuple(f"asset-{i:03d}" for i in range(policy.asset_count)):
         raise ValueError("L'ordine degli asset generati non coincide con quello salvato.")

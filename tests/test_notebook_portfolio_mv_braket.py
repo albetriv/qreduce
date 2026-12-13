@@ -454,7 +454,17 @@ def test_cancelled_qpu_trace_plots_only_historical_evaluations(tmp_path):
     rewrite(directory, "run_manifest.json", lambda row: row.update(run_status="failed"), rehash=False)
     run = load_braket_qpu_prefer_recovered(tmp_path, QPU_RUN)
     assert run.view is None
-    partial = braket_partial_trace(Path(__file__).resolve().parents[1], QPU_RUN, run)
+    from qreduce.notebooks.portfolio_mv_braket import QPU_HISTORICAL_REPORT
+
+    assert braket_partial_trace(tmp_path, QPU_RUN, run) is None
+    report_path = tmp_path / QPU_HISTORICAL_REPORT
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text(json.dumps({
+        "scope": "historical_partial_evaluations",
+        "summary": {"job_state": "CANCELLED"},
+        "evaluations": [{"evaluation": 1, "mean_qubo": -1}, {"evaluation": 2, "mean_qubo": -2}],
+    }), encoding="utf-8")
+    partial = braket_partial_trace(tmp_path, QPU_RUN, run)
     assert partial["summary"]["fonte"] == "Resoconto storico"
     figure, ax = plot_braket_partial_trace(partial)
     try:

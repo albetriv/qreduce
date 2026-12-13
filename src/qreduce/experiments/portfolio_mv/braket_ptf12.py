@@ -51,12 +51,22 @@ from qreduce.solving.mwis.registry import MISSolverRegistry
 from qreduce.status import PolicySelectionStatus, PostcheckMode, RunStatus
 
 PTF12_REDUCED_RUNS = ("ptf_12_reduce_aer", "ptf_12_reduce_qpu", "ptf_12_reduce_pulser")
+_PTF12_RENAMED_RUNS = ("ptf_12_reduce_ibm_aer", "ptf_12_reduce_ibm_fez", "ptf_12_reduce_pasqual_pulser")
 PTF12_BASELINE = "ptf_12_classic"
 PTF12_IDENTITY = PortfolioIdentity(
     "6b6809864511b4d5f562af9d0b0b4fbf124640243c2c36e663e50bf4c391df37",
     "cb5c00431e8c548ae77a97c3a6f8ec406bad6b2a67dba99026d95f93b4a2f530",
     "7ae0291ab3ea4678220b0fd2ef7cf9f06bd16f25b0fe0e29b58780218ef3c415",
 )
+
+
+def ptf12_reference_runs(root: str | Path) -> tuple[str, ...]:
+    """Resolve the frozen peer names without mixing the two directory layouts."""
+    root = Path(root)
+    for names in (PTF12_REDUCED_RUNS, _PTF12_RENAMED_RUNS):
+        if all((root / name).is_dir() for name in names):
+            return names
+    return PTF12_REDUCED_RUNS
 
 
 def build_braket_ptf12_inputs(
@@ -66,7 +76,8 @@ def build_braket_ptf12_inputs(
     """Replay the saved PTF12 problem and policy, failing closed before AWS."""
     _require_identifier(run_id, "run_id")
     root = Path(reference_root)
-    reference, *peers = [load_experiment_run(root / name) for name in PTF12_REDUCED_RUNS]
+    reference_ids = ptf12_reference_runs(root)
+    reference, *peers = [load_experiment_run(root / name) for name in reference_ids]
     for saved in (reference, *peers):
         require_matching_identity(PTF12_IDENTITY, loaded_portfolio_identity(saved))
         for key in ("reduction", "classical_solve", "lambda_edge", "lambda_edge_policy", "allow_noncertifying_penalty"):
@@ -125,9 +136,8 @@ def build_braket_ptf12_inputs(
     require_matching_identity(PTF12_IDENTITY, identity)
     metadata = {
         "execution_mode": "single_pass",
-        "generation_policy": reference.experiment_metadata.get("generation_policy"),
         "portfolio_graph_policy": asdict(graph_policy),
-        "braket_reference_runs": [*PTF12_REDUCED_RUNS, PTF12_BASELINE],
+        "braket_reference_runs": [*reference_ids, PTF12_BASELINE],
     }
     return problem, adapter, resolved, metadata, identity
 

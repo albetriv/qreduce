@@ -1,0 +1,24 @@
+#configForm .field > label {
+  margin-bottom: 3px;
+}
+
+@media (min-width: 681px) {
+  /* Align typical name + flag pairs, but let longer labels grow naturally. */
+  #configForm .form-grid > .field > label {
+    min-height: 2.2rem;
+  }
+
+  @supports (grid-template-rows: subgrid) {
+    #configForm .form-grid {
+      row-gap: 0;
+    }
+
+    #configForm .form-grid > .field:not([hidden]) {
+      display: grid;
+      grid-template-rows: subgrid;
+      /* Shared tracks: label, control, and up to three help/error messages. */
+      grid-row: span 5;
+      padding-block-end: 14px;
+    }
+  }
+}

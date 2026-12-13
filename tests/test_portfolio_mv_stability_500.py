@@ -16,7 +16,7 @@ def _run(path, *, seed=42, cap=250, baseline=False):
         config={"reduction": {"max_reduction_rounds": 0 if baseline else 1, "candidate_domain_max_items": cap},
                 "classical_solve": {"time_limit_seconds": 300 if baseline else 120}},
         experiment_metadata={"generation_policy": {"random_seed": seed},
-                             "portfolio_graph_policy": {"correlation_absolute_threshold": 0.88,
+                             "portfolio_graph_policy": {"correlation_absolute_threshold": 0.65,
                                                         "near_duplicate_max_relative_return_difference": 0.30,
                                                         "near_duplicate_max_relative_variance_difference": 0.30}},
         problem={"expected_returns": [seed], "risk_aversion": 1},
@@ -36,10 +36,10 @@ def study_runs(tmp_path, monkeypatch):
     for path, kwargs in (
         (tmp_path / study.BASELINE_ID, {"baseline": True}),
         (tmp_path / study.CENTER_ID, {}),
-        (points / "ptf_500_stability_reduce_cap_150", {"cap": 150}),
-        (points / "ptf_500_stability_classic_seed_40", {"seed": 40, "baseline": True}),
-        (points / "ptf_500_stability_reduce_seed_40", {"seed": 40}),
-        (points / "ptf_500_stability_reduce_seed_41", {"seed": 41}),
+        (points / "ptf_500_daily_graph_stability_reduce_cap_150", {"cap": 150}),
+        (points / "ptf_500_daily_graph_stability_classic_seed_40", {"seed": 40, "baseline": True}),
+        (points / "ptf_500_daily_graph_stability_reduce_seed_40", {"seed": 40}),
+        (points / "ptf_500_daily_graph_stability_reduce_seed_41", {"seed": 41}),
     ):
         path.mkdir()
         runs[path] = _run(path, **kwargs)
@@ -59,14 +59,14 @@ def test_cap_reuses_original_baseline_and_reports_overlap(tmp_path, study_runs):
 def test_seed_uses_its_own_baseline_without_fallback(tmp_path, study_runs):
     rows = study.load_stability_axes(tmp_path, ("seed",))["seed"]
     paired, unpaired, center, *_ = rows
-    assert paired["baseline_run_id"] == "ptf_500_stability_classic_seed_40"
+    assert paired["baseline_run_id"] == "ptf_500_daily_graph_stability_classic_seed_40"
     assert paired["objective_delta"] == 0 and paired["domain_overlap_pct"] is None
     assert unpaired["baseline_run_status"] == "missing" and unpaired["objective_delta"] is None
     assert center["baseline_run_id"] == study.BASELINE_ID
 
 
 def test_seed_rejects_mismatched_data(tmp_path, study_runs):
-    path = tmp_path / study.mv.POINTS_DIRECTORY / "ptf_500_stability_reduce_seed_40"
+    path = tmp_path / study.mv.POINTS_DIRECTORY / "ptf_500_daily_graph_stability_reduce_seed_40"
     run = study_runs[path]
     study_runs[path] = replace(run, problem={**run.problem, "expected_returns": [900]})
     with pytest.raises(ValueError, match="original problem"):
@@ -85,6 +85,7 @@ def test_study_plan_reuses_only_common_references_and_changes_one_flag():
 
     center = options(study.CENTER_ID)
     baseline = options(study.BASELINE_ID)
+    assert "--data-generator-version" not in center and "--data-generator-version" not in baseline
     assert center["--graph-edge-mode"] == "near_duplicate"
     assert center["--min-selected-assets"] == baseline["--min-selected-assets"] == "50"
     assert "--max-selected-assets" not in center and "--max-selected-assets" not in baseline
@@ -101,10 +102,10 @@ def test_study_plan_reuses_only_common_references_and_changes_one_flag():
 
 
 def test_cap_rejects_noncenter_correlation(tmp_path, study_runs):
-    path = tmp_path / study.mv.POINTS_DIRECTORY / "ptf_500_stability_reduce_cap_150"
+    path = tmp_path / study.mv.POINTS_DIRECTORY / "ptf_500_daily_graph_stability_reduce_cap_150"
     point = study_runs[path]
     graph = point.experiment_metadata["portfolio_graph_policy"]
     study_runs[path] = replace(point, experiment_metadata={**point.experiment_metadata,
-                              "portfolio_graph_policy": {**graph, "correlation_absolute_threshold": 0.90}})
+                              "portfolio_graph_policy": {**graph, "correlation_absolute_threshold": 0.67}})
     with pytest.raises(ValueError, match="differs from anchor"):
         study.load_stability_axes(tmp_path, ("cap",))

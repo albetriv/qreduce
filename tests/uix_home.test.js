@@ -103,9 +103,8 @@ test('catalog previews explicitly lack a configurator but retain their documenta
     assert.ok(readFileSync(new URL(links[0].href), 'utf8').trim());
   }
 
-  const facility = index.querySelector('a[href="experiment_facility_location.html"]').closest('.catalog-card');
-  assert.equal(facility.matches('.catalog-card--preview'), false);
-  assert.match(facility.textContent, /Configuratore disponibile/);
+  const facility = index.querySelector('#configuratore a.catalog-card-link[href="experiment_facility_location.html"]');
+  assert.ok(facility.closest('.catalog-card:not(.catalog-card--preview)'));
 });
 
 test('home introduces the project with bullet points before the workflow', () => {
@@ -176,6 +175,9 @@ test('home shows one slide at a time with button and keyboard navigation', () =>
   const previous = controls.querySelector('[data-home-step="-1"]');
   const next = controls.querySelector('[data-home-step="1"]');
   const status = controls.querySelector('[role="status"]');
+  assert.deepEqual(slides.map(slide => slide.getAttribute('aria-labelledby')), [
+    'home-title', 'mis-mwis-title', 'workflow-title', 'engine-experiments-title',
+  ]);
 
   assert.equal(controls.hidden, true);
   assert.ok(slides.every(slide => !slide.hidden));
@@ -183,9 +185,9 @@ test('home shows one slide at a time with button and keyboard navigation', () =>
 
   function assertSlide(position) {
     assert.deepEqual(slides.filter(slide => !slide.hidden), [slides[position - 1]]);
-    assert.ok(status.textContent.startsWith(`Slide ${position} di 3:`));
+    assert.equal(status.textContent, `Slide ${position} di ${slides.length}: ${slides[position - 1].querySelector('h2').textContent}`);
     assert.equal(previous.getAttribute('aria-disabled'), String(position === 1));
-    assert.equal(next.getAttribute('aria-disabled'), String(position === 3));
+    assert.equal(next.getAttribute('aria-disabled'), String(position === slides.length));
   }
 
   assert.equal(controls.hidden, false);
@@ -195,10 +197,34 @@ test('home shows one slide at a time with button and keyboard navigation', () =>
   assertSlide(2);
   next.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
   next.click();
-  assertSlide(3);
+  assertSlide(4);
+  next.click();
+  assertSlide(4);
   previous.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
-  assertSlide(2);
-  previous.click();
-  assertSlide(1);
+  assertSlide(3);
+  next.click();
+  assertSlide(4);
   assert.equal(window.location.href, indexUrl.href);
+});
+
+test('the alternate workflow highlights the engine only in the reduced path', () => {
+  const index = readPage(indexUrl);
+  const [baseline, reduced] = index.querySelectorAll('.home-path');
+  assert.match(baseline.querySelector('h3').textContent, /Senza riduzione/);
+  assert.equal(baseline.querySelector('.home-path-engine'), null);
+  assert.match(reduced.querySelector('h3').textContent, /^Con riduzione/);
+  assert.equal(reduced.querySelector('.home-path-engine').nextElementSibling.textContent,
+    'Risoluzione sul problema ridotto');
+});
+
+test('the final slide combines the workflow comparison with the three active experiments', () => {
+  const index = readPage(indexUrl);
+  const slide = [...index.querySelectorAll('#home [data-home-slide]')].at(-1);
+  assert.equal(slide.getAttribute('aria-labelledby'), 'engine-experiments-title');
+  assert.match(slide.textContent, /Un esperimento è un caso d’uso completo/);
+  assert.equal(slide.querySelectorAll('.home-path').length, 2);
+  assert.equal(slide.querySelector('.home-experiments-title').textContent, 'Tre esperimenti completati');
+  const hrefs = links => [...links].map(link => link.getAttribute('href'));
+  assert.deepEqual(hrefs(slide.querySelectorAll('.home-experiments a')),
+    hrefs(index.querySelectorAll('#configuratore a.catalog-card-link')));
 });

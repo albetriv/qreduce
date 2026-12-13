@@ -190,14 +190,20 @@ delle famiglie in [`docs/experiments/`](./docs/experiments/).
 La directory [`uix/`](./uix/) contiene configuratori HTML per generare comandi
 CLI. Le pagine sono statiche, apribili direttamente da filesystem senza server.
 La home [`uix/index.html`](./uix/index.html) presenta i fondamenti di QReduce,
-un confronto grafico tra MIS e MWIS e lo schema operativo. Le slide si sfogliano
-con **Precedente** e **Successiva**. La scheda
+un confronto grafico tra MIS e MWIS e lo schema operativo. La slide finale
+affianca i percorsi con e senza riduzione e presenta i tre esperimenti disponibili.
+Le slide si sfogliano con **Precedente** e **Successiva**. La scheda
 [Configuratore](./uix/index.html#configuratore) elenca i configuratori disponibili.
 
 I configuratori offrono informazioni sui parametri e
 comandi preferiti salvati nel browser, con import/export JSON. Non verificano
 la disponibilita` di SDK o licenze. Dettagli sui preferiti nella
 [guida agli esperimenti](docs/experiments/README.md#comandi-preferiti).
+
+Nei configuratori **Portfolio MV**, **Portfolio SR** e **Facility Location**,
+lo sfondo degli input e delle tendine distingue i parametri del **Core QReduce**
+(blu-verdino) da quelli dell'**Esperimento** (blu). Il colore non indica lo
+stato del campo; etichette, checkbox e controlli di confronto restano neutri.
 
 In **Portfolio SR** e **Portfolio MV**, con riduzione attiva e simulated annealing
 D-Wave su Pegasus o Zephyr, **Forza delle catene** usa **Auto bilanciato** per
@@ -207,6 +213,8 @@ default. Selezionare **Manuale** per emettere `--mis-chain-strength`. La scheda
 Nel configuratore **Portfolio Mean–Variance**, la scheda **05 · Confronto**
 mostra indicatori e dettagli di una baseline e di un altro run, senza rilanciare
 i solver. Le differenze descrivono i run osservati e non provano causalita`.
+In **Dettagli tecnici**, la tabella della cardinalità riporta anche i limiti
+di investimento minimo e massimo per asset selezionato.
 
 In **Portfolio MV**, **Portfolio SR** e **Facility Location**, la sezione **Struttura del grafo MWIS**
 mostra per ogni round nodi, archi, densità percentuale, grado medio (inclusi i
@@ -247,6 +255,19 @@ ad esempio `outputs/portfolio_mv/stability/` conserva i punti degli studi
 senza mostrarli nel confronto. Rigenerare il catalogo dopo aver spostato dei run;
 non occorre rieseguire i solver.
 
+### Portfolio MV: esempio con rendimenti giornalieri
+
+Portfolio MV usa un unico generatore sintetico giornaliero: ogni riga è una
+seduta simulata e le statistiche non sono annualizzate. Esempio senza riduzione:
+
+```bash
+poetry run python -m qreduce.experiments.portfolio_mv \
+  --run-id ptf_30_daily_classic --max-reduction-rounds 0
+```
+
+Vedi [Origine dei dati](./docs/experiments/portfolio-mv.md#origine-dei-dati)
+per il modello sintetico, le statistiche ricalcolate e gli esempi di rischio.
+
 ## Notebook di visualizzazione
 
 I notebook in `notebooks/experiments/` visualizzano gli artifact degli
@@ -258,8 +279,18 @@ poetry install --with notebooks
 
 I notebook dei rendimenti sintetici MV a [250 asset](./notebooks/experiments/portfolio_mv/ptf_250_data.ipynb)
 e a [500 asset](./notebooks/experiments/portfolio_mv/ptf_500_data.ipynb)
-rigenerano e visualizzano i dati di `ptf_250_classic` e `ptf_500_classic`
+rigenerano e visualizzano i dati di `ptf_250_daily_classic` e `ptf_500_daily_classic`
 usando la politica salvata negli artefatti, senza rieseguire il solver.
+Gli output MV precedenti restano consultabili come risultati salvati, ma non
+sono input dei nuovi studi di stabilità.
+Gli sweep giornalieri a soglia alta restano un controllo senza conflitti.
+I preset di studio del grafo usano ID distinti e soglie da `0.61` a `0.69`,
+con centro a `0.65` per entrambe le taglie.
+
+I notebook dei rendimenti storici SR a [250 titoli](./notebooks/experiments/portfolio_sr/ptf_250_data.ipynb)
+e a [473 titoli](./notebooks/experiments/portfolio_sr/ptf_473_data.ipynb)
+ricalcolano i rendimenti di `ptf_250_classic` e `ptf_473_classic` dal CSV
+locale S&P 500 e verificano le statistiche annualizzate con quelle dei rispettivi run.
 
 Per il [notebook MV da 250 asset](./notebooks/experiments/portfolio_mv/ptf_250_stability.ipynb), la guida allo
 [sweep di stabilità](./docs/experiments/portfolio-stability.md#notebook-mv-da-250-asset)

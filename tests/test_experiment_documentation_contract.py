@@ -25,10 +25,10 @@ FLAG = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")
 
 @pytest.mark.parametrize(("name", "url"), [
     ("portfolio-mv", "https://arxiv.org/abs/2607.01037"),
-    ("portfolio-sr", "https://arxiv.org/abs/2302.12291"),
+    ("portfolio-sr", "https://doi.org/10.3390/quantum6020018"),
 ])
 def test_required_paper_reference_in_source(name, url):
-    assert url in section(source(name), 7)
+    assert url in section(source(name), "Riferimenti")
 
 
 def source(name):
@@ -36,7 +36,8 @@ def source(name):
 
 
 def section(text, number):
-    match = re.search(rf"(?ms)^## {number}\. [^\n]+\n(.*?)(?=^## |\Z)", text)
+    heading = rf"{number}\. [^\n]+" if isinstance(number, int) else rf"\d+\. {re.escape(number)}"
+    match = re.search(rf"(?ms)^## {heading}\n(.*?)(?=^## |\Z)", text)
     assert match, f"missing section {number}"
     return match.group(1)
 
@@ -100,28 +101,31 @@ def test_section_structure_and_formulation(name):
     text = source(name)
     assert len(re.findall(r"(?m)^# .+", text)) == 1
     headings = re.findall(r"(?m)^## (.+)$", text)
-    expected = ["1. Descrizione del problema", "2. Formulazione matematica",
-                "3. CLI unificata", "4. Parametri", "5. Directory degli artifact"]
+    expected = ["Descrizione del problema", "Formulazione matematica"]
+    if name in EXECUTABLE:
+        expected.append("Costruzione del grafo di riduzione")
+    expected.extend(("CLI unificata", "Parametri", "Directory degli artifact"))
+    assert [int(heading.split(". ", 1)[0]) for heading in headings] == list(range(1, len(headings) + 1))
+    headings = [heading.split(". ", 1)[1] for heading in headings]
     assert headings[:len(expected)] == expected
-    assert headings[len(expected):] in (["6. Riferimenti"], ["6. Note specifiche", "7. Riferimenti"])
+    assert headings[len(expected):] in (["Riferimenti"], ["Note specifiche", "Riferimenti"])
     math = section(text, 2)
     validate_math_delimiters(text, name)
     validate_math_delimiters(math, name, require_block=True)
-    assert not re.search(r"(?m)^```", math)
-    subsections = re.findall(r"(?m)^### (\d+)\.(\d+)\b", text)
-    assert all(int(major) == 4 and int(minor) == i
+    assert not re.search(r"(?m)^```", math.split("\n### ", 1)[0])
+    subsections = re.findall(r"(?m)^### (\d+)\.(\d+)\b", section(text, "Parametri"))
+    assert all(int(major) == headings.index("Parametri") + 1 and int(minor) == i
                for i, (major, minor) in enumerate(subsections, 1))
 
 
 @pytest.mark.parametrize("name", NAMES)
 def test_cli_and_artifact_contract(name):
     text = source(name)
-    cli = section(text, 3).strip()
-    artifacts = section(text, 5)
+    cli = section(text, "CLI unificata").strip()
+    artifacts = section(text, "Directory degli artifact")
     if name in EXECUTABLE:
-        assert cli == f"```bash\npoetry run python -m {EXECUTABLE[name]} --help\n```"
-        # Additional fenced budget formulas are valid documentation; keep the
-        # CLI example exact and require balanced fences rather than one block.
+        assert cli.startswith(f"```bash\npoetry run python -m {EXECUTABLE[name]} --help\n```")
+        # Additional examples are allowed after the canonical help command.
         assert text.count("```") >= 2 and text.count("```") % 2 == 0
         assert "--output-root" in artifacts
         root = {"portfolio-mv": "portfolio_mv", "portfolio-sr": "portfolio_sr",
@@ -144,7 +148,7 @@ def test_documented_options_match_executed_help(name, module):
     assert result.returncode == 0, result.stderr
     help_flags = set(FLAG.findall(result.stdout))
     # Table names, not prose mentions: the latter cannot hide omissions.
-    names = re.findall(r"(?m)^\|\s*([^|]+)\|", section(source(name), 4))
+    names = re.findall(r"(?m)^\|\s*([^|]+)\|", section(source(name), "Parametri"))
     documented = set(FLAG.findall("\n".join(names)))
     assert help_flags == documented, (
         f"{name}: missing from guide: {sorted(help_flags - documented)}; "
@@ -158,13 +162,11 @@ def test_documented_options_match_executed_help(name, module):
 @pytest.mark.parametrize("name", NAMES)
 def test_pragmatic_editorial_exclusions(name):
     text = source(name)
-    # Solver names are legitimate parameter descriptions, not installation advice.
-    forbidden = [r"\bUIX\b", r"\bconfigurator[ei]\b", r"\.ipynb\b",
-                 r"\bpip install\b", r"\bpoetry install\b", r"\bpython -m\b"]
-    without_cli = text.replace(section(text, 3), "")
+    # Experiment guides may link notebooks and include commands for specific tasks.
+    forbidden = [r"\bpip install\b", r"\bpoetry install\b"]
     for pattern in forbidden:
-        assert not re.search(pattern, without_cli, re.IGNORECASE), (name, pattern)
-    assert not re.search(r"(?m)^\s*[├└│]", section(text, 5))
+        assert not re.search(pattern, text, re.IGNORECASE), (name, pattern)
+    assert not re.search(r"(?m)^\s*[├└│]", section(text, "Directory degli artifact"))
 
 
 @pytest.mark.parametrize("name", NAMES)

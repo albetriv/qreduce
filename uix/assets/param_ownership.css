@@ -1,0 +1,12 @@
+/* Responsibility colors from the QReduce workflow slide. */
+[data-param-owner="experiment"] {
+  --owner-bg: #1d3048;
+}
+
+[data-param-owner="core"] {
+  --owner-bg: #213e50;
+}
+
+#configForm[data-param-owner] .field > :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) {
+  background-color: var(--owner-bg);
+}

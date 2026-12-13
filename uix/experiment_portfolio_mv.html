@@ -6,6 +6,8 @@
   <meta name="description" content="Configuratore per esperimenti portfolio media-varianza QReduce.">
   <title>QReduce | Portfolio Media-Varianza</title>
   <link rel="stylesheet" href="assets/common.css">
+  <link rel="stylesheet" href="assets/param_ownership.css">
+  <link rel="stylesheet" href="assets/portfolio_mv.css">
 </head>
 <body>
   <main class="shell">
@@ -33,7 +35,7 @@
           <button class="tab" type="button" data-tab="comparison" aria-controls="comparison">05 · Confronto</button>
         </nav>
 
-        <form id="configForm" novalidate>
+        <form id="configForm" novalidate data-param-owner="experiment">
           <!-- Tab 1: Experiment -->
           <section class="tab-content active" id="experiment">
             <div class="section-head">
@@ -80,17 +82,17 @@
                 <p class="help">Coefficiente λ: valori maggiori riducono la varianza. Default: 1.0.</p>
                 <p class="error"></p>
               </div>
-              <!-- PARAM_DESC: Seed per la generazione deterministica del portfolio sintetico. Lo stesso seed produce sempre gli stessi dati (rendimenti, correlazioni). Utile per esperimenti riproducibili. -->
+              <!-- PARAM_DESC: Seed del generatore sintetico giornaliero. A parità di impostazioni, lo stesso seed produce gli stessi dati. -->
               <div class="field">
                 <label for="generationSeed">Seed generazione <span class="param">--generation-seed</span></label>
                 <input id="generationSeed" type="number" value="42" step="1">
                 <p class="help">Default: 42</p>
               </div>
-              <!-- PARAM_DESC: Numero di osservazioni storiche per la stima della matrice di covarianza. Se omesso, default: max(100, 10 × asset_count). Più osservazioni migliorano la stima ma rallentano la generazione. -->
+              <!-- PARAM_DESC: Numero di sedute giornaliere simulate per la stima della matrice di covarianza. -->
               <div class="field">
-                <label for="observationCount">Osservazioni storiche <span class="param">--observation-count</span></label>
-                <input id="observationCount" type="number" placeholder="Default: 10 × asset_count">
-                <p class="help">Se omesso: max(100, 10 × asset_count)</p>
+                <label for="observationCount">Osservazioni simulate <span class="param">--observation-count</span></label>
+                <input id="observationCount" type="number" placeholder="Default: max(100, 10 × asset_count)">
+                <p class="help">Ogni osservazione è una seduta simulata, senza annualizzazione. Se omesso: max(100, 10 × asset_count).</p>
                 <p class="error"></p>
               </div>
             </div>
@@ -206,18 +208,24 @@
               <h3>Dominio candidato e criteri di arresto</h3>
               <div class="form-grid three">
                 <!-- PARAM_DESC: Soglia minima di item nel dominio candidato. Se il dominio risultante è inferiore a questa soglia, la riduzione fallisce o attiva il recovery (se configurato). Non è una garanzia: il processo può produrre un dominio insufficiente. Default: 1. Attivo solo con riduzione (rounds > 0). -->
-                <div class="field">
+                <div class="field" data-param-owner="core">
                   <label for="minItems">Min item dominio <span class="param">--candidate-domain-min-items</span></label>
                   <input id="minItems" type="number" min="0" step="1" placeholder="Default: 1">
                   <p class="error"></p>
                 </div>
                 <!-- PARAM_DESC: Numero massimo di item nel dominio candidato. Limita superiormente la dimensione del dominio ridotto. Default: 60% del numero di asset. Attivo solo con riduzione (rounds > 0). -->
-                <div class="field">
+                <div class="field" data-param-owner="core">
                   <label for="maxItems">Max item dominio <span class="param">--candidate-domain-max-items</span></label>
                   <input id="maxItems" type="number" min="0" step="1" placeholder="Default: 60% asset">
                   <p class="error"></p>
                 </div>
-                <!-- PARAM_DESC: Numero target di variabili binarie nel problema residuo dopo la riduzione. La pipeline cerca di raggiungere questo obiettivo. Default: 3. Attivo solo con riduzione (rounds > 0). -->
+                <!-- PARAM_DESC: Numero massimo di candidati MIS validi e distinti da selezionare e aggregare tra quelli disponibili. La selezione segue il ranking MWIS e il filtro di diversità: non coincide necessariamente con i campioni più frequenti. Gli asset dei candidati selezionati vengono uniti prima di applicare protezioni e cap del dominio. "Max item dominio" è un limite separato. I candidati effettivamente selezionati possono essere meno di quelli richiesti. Campo vuoto: default effettivo 1. Attivo solo con riduzione (rounds > 0). -->
+                <div class="field" data-param-owner="core">
+                  <label for="numSourceMisCandidates">Candidati MIS da aggregare <span class="param">--num-source-mis-candidates</span></label>
+                  <input id="numSourceMisCandidates" type="number" min="1" step="1" placeholder="Default: 1">
+                  <p class="error"></p>
+                </div>
+                <!-- PARAM_DESC: Numero target di variabili binarie nel problema residuo. La pipeline cerca di raggiungere questo obiettivo. Default: 3. Attivo solo con riduzione (rounds > 0). -->
                 <div class="field">
                   <label for="targetBinary">Variabili binarie target <span class="param">--target-binary-variables</span></label>
                   <input id="targetBinary" type="number" min="0" step="1" placeholder="Default: 3">
@@ -226,12 +234,6 @@
                 <div class="field">
                   <label for="minReductionRatio">Riduzione minima <span class="param">--min-reduction-ratio</span></label>
                   <input id="minReductionRatio" type="number" min="0" max="1" step="0.01" placeholder="Default: 0.1">
-                </div>
-                <!-- PARAM_DESC: Numero massimo di candidati MIS validi e distinti da selezionare e aggregare tra quelli disponibili. La selezione segue il ranking MWIS e il filtro di diversità: non coincide necessariamente con i campioni più frequenti. Gli asset dei candidati selezionati vengono uniti prima di applicare protezioni e cap del dominio. "Max item dominio" è un limite separato. I candidati effettivamente selezionati possono essere meno di quelli richiesti. Campo vuoto: default effettivo 1. Attivo solo con riduzione (rounds > 0). -->
-                <div class="field">
-                  <label for="numSourceMisCandidates">Candidati MIS da aggregare <span class="param">--num-source-mis-candidates</span></label>
-                  <input id="numSourceMisCandidates" type="number" min="1" step="1" placeholder="Default: 1">
-                  <p class="error"></p>
                 </div>
                 <!-- PARAM_DESC: Tempo massimo in secondi per l'intera esecuzione end-to-end, inclusi tutti i round di riduzione e il solve classico. Se superato, l'esecuzione termina con timeout. Un valore di 0 significa nessun limite globale. Default: 60 secondi. Attivo sempre (anche in baseline). -->
                 <div class="field">
@@ -288,7 +290,7 @@
 
             <div class="form-grid three">
               <!-- PARAM_DESC: Backend MWIS. La scelta è obbligatoria solo con riduzione attiva. -->
-              <div class="field">
+              <div class="field" data-param-owner="core">
                 <label for="misSolver">Backend MIS <span class="param">--mis-solver-id</span></label>
                 <select id="misSolver" data-mis-family="portfolio_mv"></select>
                 <p class="error" role="status"></p>
@@ -311,7 +313,7 @@
             </div>
 
             <!-- MIS Backend Parameters Card -->
-            <div class="card" id="misParamsCard" style="margin-top:20px">
+            <div class="card" id="misParamsCard" data-param-owner="core" style="margin-top:20px">
               <h3>Parametri backend MIS</h3>
 
               <!-- D-Wave specific parameters -->
@@ -461,18 +463,18 @@
                     <p class="error"></p>
                   </div>
                   <!-- PARAM_DESC: Il preset IonQ Forte Enterprise 1 fissa la regione AWS a us-east-1. -->
-                  <div class="field" id="braketIonqRegionField" hidden>
+                  <div class="field" id="braketIonqRegionField" data-param-owner="experiment" hidden>
                     <label for="braketIonqRegion">Regione del preset</label>
                     <input id="braketIonqRegion" type="text" value="us-east-1" readonly data-favorite-ignore>
                   </div>
                   <!-- PARAM_DESC: Regione AWS del job. Deve corrispondere alla regione dell’ARN quando presente. -->
-                  <div class="field" id="braketRegionField">
+                  <div class="field" id="braketRegionField" data-param-owner="experiment">
                     <label for="braketRegion">Regione AWS</label>
                     <input id="braketRegion" type="text" data-favorite-default="">
                     <p class="error"></p>
                   </div>
                   <!-- PARAM_DESC: Nome del profilo AWS già configurato nel terminale. Se omesso, la CLI usa la configurazione predefinita. -->
-                  <div class="field">
+                  <div class="field" data-param-owner="experiment">
                     <label for="braketProfile">Profilo AWS locale (opzionale)</label>
                     <input id="braketProfile" type="text" data-favorite-default="">
                     <p class="error"></p>
@@ -509,14 +511,14 @@
                     <p class="error"></p>
                   </div>
                   <!-- PARAM_DESC: Limite di durata dell’Hybrid Job nel container, distinto dall’attesa locale. -->
-                  <div class="field">
+                  <div class="field" data-param-owner="experiment">
                     <label for="braketRemoteRuntimeSeconds">Durata massima remota (s)</label>
                     <input id="braketRemoteRuntimeSeconds" type="number" min="1" step="1" value="600" data-favorite-default="600">
                     <p class="error"></p>
                   </div>
                 </div>
                 <!-- PARAM_DESC: Consenso locale e non persistente. Mostra il comando di invio, senza contattare AWS. -->
-                <div class="field">
+                <div class="field" data-param-owner="experiment">
                   <label for="braketBudgetConfirmed">
                     Ho esaminato il preflight e approvo il budget per questo comando. Mostra il comando di invio.
                   </label>

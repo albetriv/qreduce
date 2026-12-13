@@ -10,13 +10,23 @@ esplorativo e non è esteso a un secondo asse.
 
 ## Configurazioni e criteri
 
-Le tabelle riportano gli artefatti pubblicati. Entrambi gli studi MV sono
-stati ricalcolati con D-Wave locale.
+Le tabelle riportano gli artefatti pubblicati. Entrambi gli studi MV usano
+il [generatore sintetico giornaliero](portfolio-mv.md#origine-dei-dati) e
+D-Wave locale. I precedenti sweep giornalieri MV da `0.84` a `0.92` avevano
+zero archi e restano disponibili come controllo senza conflitti. I nuovi
+studi usano ID distinti e riutilizzano soltanto le baseline centrali a
+problema identico; non sovrascrivono i run di controllo. Le soglie dei preset
+di stabilità non cambiano il default della CLI generale.
+
+Nei 42 run ridotti di controllo il numero di archi è sempre zero. Per il
+seed centrale, le correlazioni assolute massime sono `0.7577` (250 asset) e
+`0.7494` (500 asset), entrambe sotto `0.84`. Raggiungere il tetto di asset
+in quei run non dimostra che il MIS abbia risolto conflitti.
 
 | Caso | Istanza e vincoli | Configurazione ridotta al centro | Soglie |
 | --- | --- | --- | --- |
-| MV 500 | 5000 osservazioni sintetiche, seed 42, avversione al rischio 1, pesi condizionati 0.01–0.25, almeno 50 asset selezionati, nessun massimo esplicito | `dwave_simulated_annealing` locale, 1000 letture e 1000 sweep, `near_duplicate`, tolleranze relative 0.30 per rendimento e varianza, cap 250 | 0.84, 0.86, **0.88**, 0.90, 0.92 |
-| MV 250 | 2500 osservazioni sintetiche, seed 42, avversione al rischio 2.5, pesi condizionati 0.02–0.20, cardinalità 10–20 | `dwave_simulated_annealing` locale, 1000 letture e 1000 sweep, `near_duplicate`, tolleranze relative 0.30 per rendimento e varianza, cap 125 | 0.84, 0.86, **0.88**, 0.90, 0.92 |
+| MV 500 | 5000 sedute simulate, seed 42, avversione al rischio 1, pesi condizionati 0.01–0.25, almeno 50 asset selezionati, nessun massimo esplicito | `dwave_simulated_annealing` locale, 1000 letture e 1000 sweep, `near_duplicate`, tolleranze relative 0.30 per rendimento e varianza, cap 250 | 0.61, 0.63, **0.65**, 0.67, 0.69 |
+| MV 250 | 2500 sedute simulate, seed 42, avversione al rischio 2.5, pesi condizionati 0.02–0.20, cardinalità 10–20 | `dwave_simulated_annealing` locale, 1000 letture e 1000 sweep, `near_duplicate`, tolleranze relative 0.30 per rendimento e varianza, cap 125 | 0.61, 0.63, **0.65**, 0.67, 0.69 |
 | SR 250 (esplorativo) | `data/yahoo/SP500.csv`, 250 asset selezionati casualmente (seed 42), pesi condizionati 0.01–0.20, cardinalità 11–25, quote settoriali 0.02–0.25, rendimenti log annualizzati a 252, tasso privo di rischio 0 | `dwave_simulated_annealing` locale, 1000 letture e 1000 sweep, `near_duplicate`, tolleranze 0.70 per rendimento e 0.30 per varianza, cap 250 | 0.51, 0.52, **0.53**, 0.54, 0.55 |
 
 I casi usano SCIP (seed configurato 7, un thread), un round di riduzione e
@@ -33,7 +43,9 @@ variabili logiche libere binarie, intere e continue. Passano soltanto i punti
 con postcheck ammissibile, almeno il 50% di riduzione e peggioramento non
 superiore all'1% del valore assoluto della baseline più `1e-8`; se la baseline
 ha valore assoluto non superiore a `1e-8`, si usa solo `1e-8`. Il delta in
-tabella è firmato; un valore negativo molto piccolo non prova un miglioramento.
+tabella è firmato. In particolare, SCIP dichiara lo stato sul modello nativo
+risolto: un piccolo delta negativo tra obiettivi ricalcolati non è prova di
+un miglioramento dell'ottimo originale.
 
 ## Baseline e casi centrali
 
@@ -45,15 +57,26 @@ run; il gap del residuo non certifica l'ottimalità sul problema originale.
 
 | Caso | Obiettivo baseline | Obiettivo ridotto | Variabili originali → residue (B/I/C) | Riduzione | Delta relativo | Passa |
 | --- | ---: | ---: | --- | ---: | ---: | :---: |
-| MV 500 | -0.11209853545 | -0.11094392738 | (500/0/500) → (234/0/234) | 53.20% | +1.029994% | No |
-| MV 250 | -0.05921403889 | -0.05844221244 | (250/0/250) → (120/0/120) | 52.00% | +1.303452% | No |
+| MV 500 | -0.00064134929 | -0.00063661630 | (500/0/500) → (250/0/250) | 50.00% | +0.737973% | Sì |
+| MV 250 | 0.00037804549 | 0.00037865424 | (250/0/250) → (125/0/125) | 50.00% | +0.161025% | Sì |
 | SR 250 | 0.38913704936 | 0.39492435897 | (250/0/251) → (130/0/131) | 47.90% | +1.487216% | No |
 
-In MV 500 passa solo 0.90 nello sweep di correlazione. Nessun punto del
-tetto passa entrambi i criteri: la riduzione va dal 53.2% al 70%, ma il
-peggioramento è di circa l'1.03% in tutti e cinque i punti.
-In MV 250 passano 0.90 e 0.92; a 0.84, 0.86 e 0.88 la riduzione supera
-il 50%, ma il peggioramento supera l'1%. In SR nessun punto passa entrambi i criteri:
+Negli studi MV passano i punti `0.65`, `0.67` e `0.69` per entrambe le taglie.
+I punti `0.61` e `0.63` rendono i grafi più densi e superano il limite di
+peggioramento dell'obiettivo. Gli archi, nello stesso ordine delle soglie in
+tabella, sono 180, 99, 18, 6 e 3 a 250 asset e 2.281, 1.164, 32, 11 e 7 a
+500 asset. Sono punti di taratura sulle stesse istanze, non repliche
+indipendenti. Gli esiti degli altri assi si leggono dai notebook, che
+distinguono il numero di archi dal numero di asset proposti e trattenuti.
+
+Prima di fissare il preset, il costruttore del grafo ha verificato tutte le
+cinque soglie sui seed 40–44 con tolleranze `0.30`, senza risolvere i
+portafogli. Tutti i grafi sono non vuoti. Al centro `0.65` risultano
+156, 19, 18, 41 e 45 archi a 250 asset e 27, 11, 32, 19 e 143 a 500 asset,
+nell'ordine dei seed. Questa verifica riguarda la presenza di conflitti,
+non il rispetto dei criteri di qualità su ogni seed.
+
+In SR nessun punto passa entrambi i criteri:
 a 0.51 e 0.52 la riduzione supera il 50%, ma il peggioramento è rispettivamente
 del 2.73% e del 3.77%. Il centro è il punto con il minor peggioramento nello
 sweep. Due precedenti tentativi SR con embedding Pegasus e Zephyr, entrambi
@@ -97,23 +120,20 @@ poetry run python -m qreduce.experiments.portfolio_mv.stability --axis cap --axi
 ```
 
 Il percorso predefinito è `outputs/portfolio_mv`. Lo studio completo pubblica
-26 manifest: cinque baseline SCIP senza riduzione né MIS (`ptf_250_classic`
-e `ptf_250_stability_classic_seed_<seed>`) e 21 run ridotti (`ptf_250_reduce`
-e `ptf_250_stability_reduce_<asse>_<valore>`). I ridotti usano `dwave_simulated_annealing`
+26 manifest: cinque baseline SCIP senza riduzione né MIS (`ptf_250_daily_classic`
+e `ptf_250_daily_graph_stability_classic_seed_<seed>`) e 21 run ridotti (`ptf_250_daily_graph_reduce`
+e `ptf_250_daily_graph_stability_reduce_<asse>_<valore>`). I ridotti usano `dwave_simulated_annealing`
 in locale, con 1.000 letture, 1.000 sweep e seed MIS 17, senza embedding,
 QPU o Leap. Il budget di pipeline è di 120 secondi; nei ridotti il singolo
 solve SCIP ha un limite di 60 secondi.
 
 `corr`, `cap`, `return` e `variance` modificano un solo parametro di riduzione
-sulla stessa istanza (avversione al rischio 2.5) rispetto a `ptf_250_reduce`.
-Il centro usa correlazione 0.88, tolleranze relative 0.30 e tetto 125.
-Lo sweep del tetto prova 75, 90, 100, 110 e 125 a correlazione 0.88 e riusa
+sulla stessa istanza (avversione al rischio 2.5) rispetto a `ptf_250_daily_graph_reduce`.
+Il centro usa correlazione 0.65, tolleranze relative 0.30 e tetto 125.
+Lo sweep del tetto prova 75, 90, 100, 110 e 125 a correlazione 0.65 e riusa
 il centro a 125. Gli assi modificano il grafo di riduzione o il tetto
 post-MIS, non i parametri del sampler. La qualità è confrontata con
-`ptf_250_classic` nei quattro sweep.
-Nel nuovo sweep del tetto tutti i punti sono ammissibili e riducono le
-variabili libere dal 52% al 70%, ma nessuno supera entrambi i criteri:
-il peggioramento dell'obiettivo è di circa l'1.303% per tutti e cinque.
+`ptf_250_daily_classic` nei quattro sweep.
 L'appendice `seed` cambia i dati sintetici e associa a ogni seed la sua
 baseline; per il seed 42 riusa la coppia centrale.
 
@@ -130,21 +150,21 @@ preset corrente, anche quando non mancano punti.
 
 Aprire [`ptf_500_stability.ipynb`](../../notebooks/experiments/portfolio_mv/ptf_500_stability.ipynb)
 per tabelle e grafici. I quattro sweep a problema fisso condividono il
-riferimento ridotto `ptf_500_reduce` e la baseline SCIP `ptf_500_classic`.
+riferimento ridotto `ptf_500_daily_graph_reduce` e la baseline SCIP `ptf_500_daily_classic`.
 Il grafo `near_duplicate` rende attive entrambe le tolleranze relative.
 Cambiano soltanto i parametri del grafo o il tetto post-MIS, non il sampler:
 
-- **Correlazione:** 0.84, 0.86, 0.88, 0.90 e 0.92.
-- **Tetto del dominio residuo:** 150, 180, 200, 220 e 250, a correlazione 0.88.
+- **Correlazione:** 0.61, 0.63, 0.65, 0.67 e 0.69.
+- **Tetto del dominio residuo:** 150, 180, 200, 220 e 250, a correlazione 0.65.
   Sono le stesse proporzioni rispetto all'universo iniziale dello studio MV 250.
 - **Rendimenti e varianze:** 0.10, 0.20, 0.30, 0.40 e 0.50, in due sweep distinti.
 
 L'appendice usa i seed 40, 41, 42, 43 e 44 e abbina ciascuna istanza alla
-sua baseline. Il seed 42 riusa la coppia comune. Dei 26 run pubblicati,
+sua baseline. Il seed 42 riusa la coppia comune. Dei 26 run dello studio completo,
 cinque sono baseline SCIP senza MIS e 21 usano D-Wave locale (1.000 letture,
 1.000 sweep, seed MIS 17), senza embedding, QPU o Leap. Gli ID non centrali
-seguono `ptf_500_stability_classic_seed_<seed>` e
-`ptf_500_stability_reduce_<asse>_<valore>`.
+seguono `ptf_500_daily_graph_stability_classic_seed_<seed>` e
+`ptf_500_daily_graph_stability_reduce_<asse>_<valore>`.
 
 Dalla radice del repository, per eseguire tutti gli assi o un sottoinsieme:
 
@@ -166,9 +186,9 @@ falliti o senza postcheck valido non ricevono un delta numerico fittizio.
 Gli artifact sono locali e ignorati da Git. I runner MV per 250 e 500 asset
 scrivono i nuovi punti degli sweep in `stability/` sotto la radice scelta con
 `--output-root`; baseline e ridotto di riferimento restano nella radice.
-I loader dei notebook leggono entrambi i livelli e, per compatibilità,
-accettano anche punti storici ancora nella radice. I punti nella sottocartella
-non entrano nel catalogo di confronto UIX.
+I loader dei notebook accettano solo punti degli studi giornalieri con
+configurazione di generazione coerente. I punti nella sottocartella non
+entrano nel catalogo di confronto UIX.
 
 I risultati si riferiscono a
 queste istanze e non dimostrano né robustezza generale né un vantaggio

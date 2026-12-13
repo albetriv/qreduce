@@ -384,6 +384,22 @@ class ReturnStatistics:
         }
 
 
+def compute_daily_returns(
+    dataset: SP500Dataset, *, return_convention: ReturnType = "log",
+) -> np.ndarray:
+    """Compute consecutive adjusted-close returns in dataset ticker order."""
+    if return_convention not in ("simple", "log"):
+        raise ValueError(f"Invalid return_convention: {return_convention}")
+
+    prices = np.zeros((dataset.date_count, dataset.ticker_count))
+    for i, ticker in enumerate(dataset.tickers):
+        prices[:, i] = dataset.adjusted_close[ticker]
+
+    if return_convention == "simple":
+        return (prices[1:] - prices[:-1]) / prices[:-1]
+    return np.log(prices[1:] / prices[:-1])
+
+
 def compute_return_statistics(
     dataset: SP500Dataset,
     *,
@@ -410,28 +426,10 @@ def compute_return_statistics(
         raise ValueError("annualization_factor must be at least 1.")
     if positive_mean_tolerance < 0:
         raise ValueError("positive_mean_tolerance must be non-negative.")
-    if return_convention not in ("simple", "log"):
-        raise ValueError(f"Invalid return_convention: {return_convention}")
-
-    tickers = list(dataset.tickers)
-    n_tickers = len(tickers)
-    n_dates = dataset.date_count
-
-    if n_dates < 3:
+    if dataset.date_count < 3:
         raise DatasetValidationError("Need at least 3 dates to compute sample covariance.")
 
-    # Build price matrix (n_dates x n_tickers)
-    prices = np.zeros((n_dates, n_tickers))
-    for i, ticker in enumerate(tickers):
-        prices[:, i] = dataset.adjusted_close[ticker]
-
-    # Compute returns
-    if return_convention == "simple":
-        returns = (prices[1:] - prices[:-1]) / prices[:-1]
-    else:  # log
-        returns = np.log(prices[1:] / prices[:-1])
-
-    returns.shape[0]
+    returns = compute_daily_returns(dataset, return_convention=return_convention)
 
     # Compute sample statistics
     mean_daily = np.mean(returns, axis=0)
@@ -451,7 +449,7 @@ def compute_return_statistics(
     excluded_tickers: list[str] = []
     exclusion_reasons: dict[str, str] = {}
 
-    for i, ticker in enumerate(tickers):
+    for i, ticker in enumerate(dataset.tickers):
         mu = mean_annual[i]
         if mu > positive_mean_tolerance:
             eligible_tickers.append(ticker)

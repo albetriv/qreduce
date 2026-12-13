@@ -8,7 +8,10 @@ import numpy as np
 
 from qreduce.experiments.artifacts import load_experiment_run
 from qreduce.experiments.portfolio_mv.generator import generate_synthetic_returns
-from qreduce.experiments.portfolio_mv.models import SyntheticPortfolioGenerationPolicy
+from qreduce.experiments.portfolio_mv.models import (
+    SyntheticPortfolioGenerationPolicy,
+    load_generation_policy,
+)
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -31,11 +34,13 @@ def load_portfolio_returns_view(run_directory: str | Path) -> PortfolioReturnsVi
     import pandas as pd
 
     run = load_experiment_run(run_directory)
-    policy = SyntheticPortfolioGenerationPolicy(**run.experiment_metadata["generation_policy"])
+    policy = load_generation_policy(run.experiment_metadata.get("generation_policy"))
     values = generate_synthetic_returns(policy)
     asset_ids = pd.Index(run.problem["asset_ids"], name="asset")
     if len(asset_ids) != values.shape[1]:
         raise ValueError("La policy di generazione e problem.json indicano numeri di asset diversi.")
+    if tuple(asset_ids) != tuple(f"asset-{i:03d}" for i in range(policy.asset_count)):
+        raise ValueError("L'ordine degli asset generati non coincide con quello salvato.")
 
     means = values.mean(axis=0)
     covariance = np.cov(values, rowvar=False, ddof=1)
@@ -47,7 +52,7 @@ def load_portfolio_returns_view(run_directory: str | Path) -> PortfolioReturnsVi
         np.testing.assert_allclose(actual, saved, rtol=0, atol=1e-12, err_msg=f"{name} non coincide con problem.json")
         differences[name] = float(np.max(np.abs(actual - np.asarray(saved))))
 
-    returns = pd.DataFrame(values, columns=asset_ids).rename_axis("osservazione")
+    returns = pd.DataFrame(values, columns=asset_ids).rename_axis("seduta")
     summary = pd.DataFrame(
         {
             "rendimento medio": means,

@@ -135,6 +135,48 @@
                alt="Quattro fasi: problema originale, riduzione del dominio, problema ridotto e risoluzione del residuo. La colonna laterale distingue il core QReduce (fase 2) dall’applicazione (fasi 1, 3 e 4). Il core restituisce dominio candidato, manifest dei fissaggi e diagnostica. L’applicazione applica i fissaggi, risolve il residuo, verifica e decide se adottare la soluzione. Per il residuo l’applicazione può scegliere anche una QPU se il modello è compatibile. Negli esperimenti il solver del residuo è classico; le QPU sono usate solo per il MWIS.">
         </figure>
       </section>
+      <section class="home-slide" data-home-slide aria-labelledby="engine-experiments-title">
+        <p class="eyebrow">Un motore riutilizzabile, più casi d’uso</p>
+        <h2 id="engine-experiments-title">QReduce e gli esperimenti</h2>
+        <p><strong>QReduce propone dove cercare. Gli esperimenti verificano se conviene cercare lì.</strong></p>
+        <p>
+          <strong>Un esperimento è un caso d’uso completo:</strong> risolve lo stesso problema con e senza
+          riduzione, verifica le soluzioni e confronta dimensione del problema, qualità e tempi di calcolo.
+          L’obiettivo e i vincoli originali non cambiano.
+        </p>
+        <div class="home-paths">
+          <div class="home-path">
+            <h3>Senza riduzione · riferimento (baseline)</h3>
+            <ol>
+              <li>Problema originale</li>
+              <li>Risoluzione sul problema completo</li>
+            </ol>
+          </div>
+          <div class="home-path">
+            <h3>Con riduzione</h3>
+            <ol>
+              <li>Stesso problema originale</li>
+              <li class="home-path-engine"><strong>Motore QReduce</strong> · propone quali opzioni lasciare disponibili</li>
+              <li>Risoluzione sul problema ridotto</li>
+            </ol>
+          </div>
+        </div>
+        <h3 class="home-experiments-title">Tre esperimenti completati</h3>
+        <div class="home-experiments">
+          <article>
+            <h4><a href="experiment_portfolio_mv.html">Portfolio Media-Varianza</a></h4>
+            <p>Sceglie titoli e pesi bilanciando rendimento atteso e rischio.</p>
+          </article>
+          <article>
+            <h4><a href="experiment_portfolio_sr.html">Portfolio Sharpe Ratio</a></h4>
+            <p>Sceglie titoli e pesi per massimizzare il rendimento atteso per unità di volatilità.</p>
+          </article>
+          <article>
+            <h4><a href="experiment_facility_location.html">Facility Location</a></h4>
+            <p>Sceglie quali sedi aprire e come servire i clienti, minimizzando i costi nel rispetto delle capacità.</p>
+          </article>
+        </div>
+      </section>
       <p class="home-project-link"><a href="../README.md">README progetto</a></p>
     </section>
 

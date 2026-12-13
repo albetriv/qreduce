@@ -37,73 +37,64 @@ $$
 
 ### Origine dei dati
 
-La CLI genera dati sintetici e non usa dati di mercato storici. Il generatore
-costruisce una matrice $R$ con $T$ osservazioni (righe) e $n$ asset (colonne).
-Per l'asset $i$ all'osservazione $t$, il rendimento è:
+Portfolio MV usa un unico **generatore sintetico giornaliero**. La matrice
+$R$ contiene $T$ sedute simulate (righe) e $n$ asset (colonne). Per il titolo
+$i$ alla seduta $t$, il rendimento semplice in unità decimali è:
 
 $$
 R_{ti} = \alpha_i + \beta_i^{\mathrm{m}} M_t
-         + \beta_i^{\mathrm{c}} C_{g(i),t} + \varepsilon_{ti}.
+         + \beta_{g(i)}^{\mathrm{c}} C_{g(i),t} + \varepsilon_{ti}.
 $$
 
-- $M_t$ è il fattore di mercato, condiviso da tutti gli asset;
-  $C_{g(i),t}$ è il fattore del gruppo a cui appartiene l'asset $i$;
-  $\varepsilon_{ti}$ è il rumore specifico dell'asset (rumore idiosincratico). Le tre componenti
-  sono campionate da distribuzioni normali a media zero, con deviazioni
-  standard predefinite rispettivamente pari a `0.15`, `0.10` e `0.05`.
-  I fattori condivisi introducono correlazione tra gli asset.
-- Il numero di gruppi è `max(1, n // 5)` e gli asset vi sono assegnati
-  ciclicamente, in ordine di indice. L'intercetta $\alpha_i$ e l'esposizione
-  al mercato $\beta_i^{\mathrm{m}}$ variano linearmente con l'indice dell'asset,
-  rispettivamente da `0.05` a `0.15` e da `0.8` a `1.2`. L'esposizione al
-  gruppo $\beta_i^{\mathrm{c}}$ varia da `0.3` a `0.7` con l'indice del gruppo
-  ed è `0.5` quando c'è un solo gruppo.
+**Termini della formula.** Gli indici dei titoli e dei gruppi partono da zero.
+Con $G$ gruppi, la posizione relativa del titolo è $p_i=i/(n-1)$ e quella
+del gruppo è $q_g=g/(G-1)$, sostituita da $1/2$ quando $G=1$.
+Il drift e le deviazioni standard sono giornalieri e in unità decimali;
+i beta sono adimensionali. I valori sono arrotondati a un massimo di quattro
+decimali per leggibilità; il generatore usa la precisione originale.
 
-Dalla stessa matrice si ricavano i rendimenti attesi $\mu_i$ come medie per
-colonna e la covarianza campionaria $\Sigma$ con denominatore $T-1$.
+| Termine | Valore o distribuzione | Frequenza o condivisione |
+|---|---|---|
+| $G$ — numero di gruppi | `max(1, n // 5)`, dove `//` è la divisione intera: **20** gruppi con 100 asset, **50** con 250, **100** con 500 | Fisso per istanza |
+| $g(i)$ — gruppo del titolo | Assegnazione ciclica: resto di $i$ diviso per $G$ | Fisso per titolo |
+| $\alpha_i$ — drift | $-0.0014 + 0.0028\,p_i$ | Fisso per titolo |
+| $\beta_i^{\mathrm{m}}$ — beta di mercato | $0.3616 + 1.3533\,p_i$ | Fisso per titolo |
+| $M_t$ — fattore di mercato | Normale: media $0$, deviazione standard $0.0127$ | Una estrazione per seduta, comune a tutti i titoli |
+| $\beta_{g(i)}^{\mathrm{c}}$ — beta di gruppo | $0.4051 + 0.7031\,q_{g(i)}$ | Fisso per gruppo |
+| $C_{g(i),t}$ — fattore di gruppo | Normale: media $0$, deviazione standard $0.01$ | Una estrazione per gruppo e seduta, comune ai titoli del gruppo |
+| $\varepsilon_{ti}$ — rumore specifico | Normale: media $0$, deviazione standard $0.0133$ | Una estrazione per titolo e seduta |
 
-I notebook dei rendimenti sintetici usano come riferimento due run locali:
+**Statistiche di riferimento.** Calcolate per i seed da 0
+a 999 inclusi, con 100 asset e 1.000 sedute a ogni seed. Per ciascun seed
+si prendono le mediane delle medie e delle deviazioni standard campionarie
+tra i 100 titoli. Correlazioni e quantili delle covarianze usano
+le 4.950 coppie distinte, ciascuna una volta (diagonale esclusa). La tabella
+riassume le statistiche così ottenute sui 1.000 seed; le covarianze sono
+moltiplicate per 10.000 solo per leggibilità.
 
-- [250 asset](../../notebooks/experiments/portfolio_mv/ptf_250_data.ipynb):
-  `outputs/portfolio_mv/ptf_250_classic` (2.500 osservazioni, 50 cluster, seed 42).
-- [500 asset](../../notebooks/experiments/portfolio_mv/ptf_500_data.ipynb):
-  `outputs/portfolio_mv/ptf_500_classic` (5.000 osservazioni, 100 cluster, seed 42).
-
-Entrambi leggono la politica salvata, rigenerano la matrice con lo stesso
-generatore e verificano medie e covarianza contro `problem.json`, senza eseguire
-il solver. Richiedono gli artefatti del rispettivo run e il gruppo Poetry `notebooks`.
-
-Il generatore NumPy `PCG64` è inizializzato con `--generation-seed`. Per
-rigenerare gli stessi dati con la stessa politica, si mantengono invariati
-il seed, `--asset-count` e `--observation-count` (vedere [§ 5.1](#51-generali-e-generazione)).
-
-**Scala temporale.** Con la parametrizzazione predefinita, ogni riga può essere
-interpretata come uno scenario sintetico di rendimenti a un anno. L'orizzonte
-annuale è una convenzione motivata dall'ordine di grandezza dei dati, non una
-frequenza imposta dal generatore né una calibrazione su rendimenti storici.
-
-Con i parametri di default (30 asset e 300 osservazioni) sono stati analizzati
-1.000 seed, da 0 a 999 inclusi. Per ogni seed si è calcolata la media e la
-deviazione standard campionaria dei rendimenti di ciascun asset, poi si è presa
-la mediana tra i 30 asset per ciascuna statistica. La tabella riassume queste
-mediane sui 1.000 seed, esprimendo i rendimenti in percentuale (`0.10` = 10%).
-
-| Statistica per osservazione (mediana tra gli asset) | Mediana sui seed | Minimo–massimo sui seed |
+| Statistica giornaliera | Mediana sui seed | Minimo–massimo sui seed |
 |---|---:|---:|
-| Rendimento medio | 9,95% | 6,75%–12,63% |
-| Volatilità | 16,62% | 14,69%–18,83% |
+| Rendimento medio (mediana tra gli asset) | −0,0022% | −0,1595% – 0,1668% |
+| Volatilità (mediana tra gli asset) | 2,0449% | 1,9848% – 2,1218% |
+| Correlazione mediana tra gli asset | 0,3844 | 0,3499 – 0,4165 |
+| Covarianza × 10.000, 50° percentile | 1,566 | 1,359 – 1,791 |
+| Covarianza × 10.000, 95° percentile | 3,685 | 3,201 – 4,257 |
+| Covarianza × 10.000, 99° percentile | 4,324 | 3,739 – 4,904 |
 
-**Esempio di profili di rischio.** I profili illustrano come cambia il
-compromesso tra rendimento atteso e varianza al variare di `--risk-aversion`:
-un valore maggiore penalizza di più la varianza.
+**Esempio di profili di rischio.** Un valore maggiore di `--risk-aversion`
+penalizza di più la varianza. I profili usano la stessa istanza: 30 asset,
+300 sedute simulate, seed di generazione 42, 5–15 titoli selezionati e peso
+del 2–20% per ciascun titolo selezionato. SCIP (PySCIPOpt 5.7.1) è stato
+eseguito senza riduzione: tutte le soluzioni hanno stato `optimal`, gap zero
+e postcheck ammissibile sul problema originale.
 
-| Profilo teorico | `--risk-aversion` | Esempio di rendimento atteso | Esempio di volatilità |
+| Profilo teorico | `--risk-aversion` | Rendimento atteso giornaliero | Volatilità giornaliera |
 |---|---:|---:|---:|
-| Conservativo | `8` | 7,18% | 13,14% |
-| Moderatamente conservativo | `6` | 9,91% | 14,49% |
-| Bilanciato | `4` | 13,75% | 16,86% |
-| Dinamico | `2` | 14,89% | 17,85% |
-| Aggressivo | `1` | 15,12% | 18,40% |
+| Conservativo | `8` | 0,0045% | 1,1020% |
+| Moderatamente conservativo | `6` | 0,0227% | 1,2149% |
+| Bilanciato | `4` | 0,0434% | 1,3757% |
+| Dinamico | `2` | 0,0645% | 1,5927% |
+| Aggressivo | `1` | 0,0645% | 1,5927% |
 
 ## 3. Costruzione del grafo di riduzione
 
@@ -189,6 +180,15 @@ garantisce di conservarne l'ottimo. La baseline non usa il grafo.
 poetry run python -m qreduce.experiments.portfolio_mv --help
 ```
 
+Esempio classico a 500 asset con rendimenti giornalieri e un ID distinto
+dalla baseline dello studio di stabilità:
+
+```bash
+poetry run python -m qreduce.experiments.portfolio_mv \
+  --run-id ptf_500_daily_example --asset-count 500 \
+  --max-reduction-rounds 0
+```
+
 ## 5. Parametri
 
 ### 5.1 Generali e generazione
@@ -204,7 +204,7 @@ poetry run python -m qreduce.experiments.portfolio_mv --help
 | `--asset-count` | Intero almeno 6; default 30. |
 | `--risk-aversion` | Reale finito strettamente positivo; default 1.0. |
 | `--generation-seed` | Seed intero non negativo della generazione; default 42. |
-| `--observation-count` | Intero almeno 10 volte il numero di asset; default il massimo tra 100 e 10 volte il numero di asset. |
+| `--observation-count` | Numero di sedute simulate; intero almeno 10 volte il numero di asset, default il massimo tra 100 e 10 volte il numero di asset. |
 
 ### 5.2 Limiti e cardinalità
 
@@ -265,7 +265,9 @@ I limiti e la cardinalità devono anche permettere di soddisfare il budget di in
 ## 6. Directory degli artifact
 
 La radice predefinita è `outputs/portfolio_mv`; `--output-root` la sostituisce.
-Il manifest usa lo schema `1.1`. I run in formato dismesso vanno rigenerati.
+Il manifest usa lo schema `1.1`. Per nuovi studi usare nuovi ID: non
+sovrascrivere gli artefatti storici e non usarli come punti di uno sweep
+giornaliero, anche se il loro schema è ancora leggibile.
 
 Nel confronto UIX, l'asse qualità usa l'obiettivo ricalcolato dal post-check
 nel verso registrato. Gli altri assi usano i conteggi finali delle variabili
@@ -274,10 +276,24 @@ e costruzione del modello. L'end-to-end è solo nei dettagli; i dati mancanti
 non sono sostituiti da conteggi di ticker o da altre durate. Con solver classici
 diversi o un timeout in almeno una fase classica, il confronto temporale è omesso.
 
+Nei dettagli del confronto, accanto alla cardinalità del portafoglio, le righe
+**Investimento minimo** e **Investimento massimo** mostrano i limiti di peso
+per asset selezionato letti da `lower_bounds` e `upper_bounds` in `problem.json`.
+Un limite uniforme è mostrato come valore singolo, con la differenza tra run
+se entrambi i valori sono uniformi. Se varia per asset è mostrato come
+intervallo; se non è disponibile è indicato come **Dato non registrato**.
+
 ## 7. Note specifiche
 
 Portfolio MV formula il MIQP e fornisce l'adapter per grafo e fissaggi. Con
 zero round risolve il modello completo.
+
+La CLI locale e Braket configurabile rifiutano il vecchio selettore del
+generatore. Un preferito storico che lo contiene resta esportabile ma non
+caricabile; non blocca le altre voci dell'archivio. Per usarne la
+configurazione con il generatore corrente, creare un nuovo preferito. Il caso speciale
+`braket ptf12` usa invece una fixture congelata (problema, grafo e QUBO): non
+è un altro percorso di generazione e non rigenera i risultati storici a 12 asset.
 
 La covarianza campionaria generata è semidefinita positiva per costruzione;
 l'interpretazione dell'avversione al rischio dipende dalla scala temporale e

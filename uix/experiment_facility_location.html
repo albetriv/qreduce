@@ -6,6 +6,7 @@
   <meta name="description" content="Configuratore per esperimenti facility location QReduce.">
   <title>QReduce | Facility Location</title>
   <link rel="stylesheet" href="assets/common.css">
+  <link rel="stylesheet" href="assets/param_ownership.css">
 </head>
 <body>
   <main class="shell">
@@ -37,7 +38,7 @@
           <button class="tab" data-tab="comparisonPanel">04 · Confronto</button>
         </nav>
 
-        <form id="configForm" novalidate>
+        <form id="configForm" novalidate data-param-owner="experiment">
           <!-- Tab 1: Experiment -->
           <section class="tab-content active" id="experiment">
             <div class="section-head">
@@ -165,27 +166,27 @@
               <h3>Dominio candidato e criteri di arresto</h3>
               <div class="form-grid three">
                 <!-- PARAM_DESC: Numero minimo di sedi nel dominio candidato. Default: 1. -->
-                <div class="field">
+                <div class="field" data-param-owner="core">
                   <label for="minItems">Min sedi nel dominio <span class="param">--candidate-domain-min-items</span></label>
                   <input id="minItems" type="number" min="0" step="1" placeholder="1">
                   <p class="error"></p>
                 </div>
                 <!-- PARAM_DESC: Numero massimo di facility nel dominio candidato dopo la riduzione. Limita superiormente la dimensione del dominio ridotto. Default: numero totale di sedi nell'istanza. -->
-                <div class="field">
+                <div class="field" data-param-owner="core">
                   <label for="maxItems">Max sedi nel dominio <span class="param">--candidate-domain-max-items</span></label>
                   <input id="maxItems" type="number" min="0" step="1" placeholder="Totale sedi">
+                  <p class="error"></p>
+                </div>
+                <!-- PARAM_DESC: Numero massimo di candidati MIS validi e distinti da aggregare. Default: 1. -->
+                <div class="field" data-param-owner="core">
+                  <label for="numSourceMisCandidates">Candidati MIS da aggregare <span class="param">--num-source-mis-candidates</span></label>
+                  <input id="numSourceMisCandidates" type="number" min="1" step="1" placeholder="1">
                   <p class="error"></p>
                 </div>
                 <!-- PARAM_DESC: Numero target di variabili binarie nel problema residuo. Default: 1. -->
                 <div class="field">
                   <label for="targetBinary">Variabili binarie target <span class="param">--target-binary-variables</span></label>
                   <input id="targetBinary" type="number" min="0" step="1" placeholder="1">
-                  <p class="error"></p>
-                </div>
-                <!-- PARAM_DESC: Numero massimo di candidati MIS validi e distinti da aggregare. Default: 1. -->
-                <div class="field">
-                  <label for="numSourceMisCandidates">Candidati MIS da aggregare <span class="param">--num-source-mis-candidates</span></label>
-                  <input id="numSourceMisCandidates" type="number" min="1" step="1" placeholder="1">
                   <p class="error"></p>
                 </div>
                 <!-- PARAM_DESC: Rapporto minimo di riduzione accettabile. Se la riduzione ottenuta è inferiore a questa soglia, il round può essere considerato non efficace. Range: 0-1. Default: 0.1 (10%). -->
@@ -285,7 +286,7 @@
                 </select>
               </div>
               <!-- PARAM_DESC: Backend MWIS. La scelta è obbligatoria solo con riduzione attiva. -->
-              <div class="field">
+              <div class="field" data-param-owner="core">
                 <label for="misSolver">Backend MIS <span class="param">--mis-solver-id</span></label>
                 <select id="misSolver" data-mis-family="facility_location"></select>
                 <p class="error" role="status"></p>
@@ -293,7 +294,7 @@
             </div>
 
             <!-- MIS Backend Parameters Card -->
-            <div class="card" id="misParamsCard" style="margin-top:20px">
+            <div class="card" id="misParamsCard" data-param-owner="core" style="margin-top:20px">
               <h3>Parametri backend MIS</h3>
 
               <p>Campionamento classico locale via Ocean SDK.</p>

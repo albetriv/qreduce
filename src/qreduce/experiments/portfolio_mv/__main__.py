@@ -47,6 +47,7 @@ def _build_parser(*, braket: bool = False) -> argparse.ArgumentParser:
         prog="portfolio_mv braket" if braket else None,
         description="Run a synthetic portfolio QReduce experiment.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
         epilog="""
 Examples:
   # Single-pass (default)
@@ -140,7 +141,7 @@ Examples:
     gen_group.add_argument(
         "--observation-count",
         type=int,
-        help="Number of historical observations. Default: 10 * asset_count.",
+        help="Simulated trading sessions. Default: max(100, 10 * asset_count).",
     )
 
     # Investment bounds and cardinality options

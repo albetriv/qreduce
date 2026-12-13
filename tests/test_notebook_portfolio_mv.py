@@ -215,7 +215,7 @@ def test_all_plots_without_display_or_backend():
         plt.close("all")
 
 
-@pytest.mark.parametrize("filename", ["ptf_12_classic.ipynb", "ptf_12_reduce_pasqual_pulser.ipynb"])
+@pytest.mark.parametrize("filename", ["ptf_250_data.ipynb", "ptf_500_data.ipynb", "ptf_12_reduce_pasqual_pulser.ipynb"])
 def test_notebook_code_is_presentation_only(filename):
     import ast
 

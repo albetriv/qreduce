@@ -83,7 +83,7 @@ def test_trace_distinguishes_evaluations_from_final_sampling():
 
 def test_notebook_defaults_and_presentation_only_cells():
     root = Path(__file__).resolve().parents[1]
-    notebook = json.loads((root / "notebooks/experiments/portfolio_mv/ptf_12_ibm_fez.ipynb").read_text())
+    notebook = json.loads((root / "notebooks/experiments/portfolio_mv/ptf_12_reduce_ibm_fez.ipynb").read_text())
     sources = []
     for cell in notebook["cells"]:
         source = "".join(cell["source"])
@@ -96,13 +96,17 @@ def test_notebook_defaults_and_presentation_only_cells():
         assert not any(output.get("output_type") == "error" for output in cell["outputs"])
     source = "\n".join(sources)
     headings = [text.splitlines()[0] for text in sources if text.startswith("## ")]
-    assert headings[:4] == [
-        "## Selezione del run e del confronto",
-        "## Job e traccia QAOA",
-        "## Grafo, QUBO e campioni MWIS",
-        "## Dominio residuo e allocazioni finali: FEZ vs baseline classica",
+    assert headings == [
+        "## 1. Selezione del run e del confronto",
+        "## 2. Problema originale e incompatibilità",
+        "## 3. Grafo MWIS e diagnostica esatta",
+        "## 4. Compilazione QUBO per QAOA",
+        "## 5. Esecuzione IBM QPU: job e traccia QAOA",
+        "## 6. Campioni MWIS e fattibilità del portafoglio",
+        "## 7. Dominio residuo e allocazioni finali: FEZ vs baseline classica",
+        "## 8. Interpretazione e limiti",
     ]
-    assert 'RUN_ID = "ptf_12_reduce_qpu"' in source
+    assert 'RUN_ID = "ptf_12_reduce_ibm_fez"' in source
     assert 'BASELINE_RUN_ID = "ptf_12_classic"' in source
     assert "plot_allocations(view, baseline)" in source
     assert "ibm_qpu_summary(view)" in source

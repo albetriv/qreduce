@@ -116,6 +116,12 @@
     heading('Come ha operato la riduzione');
     const state = x => x.reduction.state === 'not_applicable' ? 'Riduzione non applicata' : x.reduction.state === 'available' ? 'Traccia disponibile' : missing;
     const na = 'Non applicabile';
+    const investmentValue = range => !range ? null : range.min === range.max ? range.min :
+      'Da ' + fmt(range.min) + ' a ' + fmt(range.max) + ' (varia per asset)';
+    const investmentRow = (label, bound) => {
+      const x = investmentValue(a.investment[bound]), y = investmentValue(b.investment[bound]);
+      return typeof x === 'string' || typeof y === 'string' ? [label, x, y, na] : row(label, x, y);
+    };
     const reductionValue = (run, value) => run.reduction.state === 'not_applicable' ? na : value;
     const reductionRow = (label, x, y) => [label, reductionValue(a, x), reductionValue(b, y), a.reduction.state === 'not_applicable' || b.reduction.state === 'not_applicable' ? na : diff(x, y)];
     const countLabel = (n, singular, plural) => fmt(n) + ' ' + (n === 1 ? singular : plural);
@@ -165,6 +171,7 @@
       row('Round eseguiti', a.reduction.roundCount, b.reduction.roundCount), reductionRow('Massimo round', a.reduction.maxRounds, b.reduction.maxRounds),
       reductionRow('Target binarie (arresto)', a.reduction.targetBinary, b.reduction.targetBinary), row('Binarie residue', a.reduction.residualBinary, b.reduction.residualBinary),
       row('Cardinalità minima portafoglio', a.cardinality.min, b.cardinality.min), row('Cardinalità massima portafoglio', a.cardinality.max, b.cardinality.max),
+      investmentRow('Investimento minimo', 'lower'), investmentRow('Investimento massimo', 'upper'),
       ['Motivo arresto registrato', a.reduction.stopReason, b.reduction.stopReason, 'Non applicabile'],
       ['Tentativi di recupero', Array.isArray(a.reduction.recovery) ? a.reduction.recovery.length : null, Array.isArray(b.reduction.recovery) ? b.reduction.recovery.length : null, 'Non applicabile']
     ]);

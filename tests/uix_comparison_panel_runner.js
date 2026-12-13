@@ -11,10 +11,12 @@ async function waitFor(predicate) {
   for (let i = 0; i < 100; i++) { if (predicate()) return; await tick(); }
   throw new Error('Timed out waiting for panel');
 }
-function entry(id, reduced, {omitFinalDomain = false} = {}) {
+function entry(id, reduced, {omitFinalDomain = false, differentBounds = false} = {}) {
   const docs = {
     'run_manifest.json': {artifact_schema_version: '1.1', experiment_id: 'synthetic-portfolio', run_status: 'success', run_id: id, is_classical_only: !reduced, has_reduction: reduced, round_count: reduced ? 3 : 0},
-    'problem.json': {asset_ids: ['a', 'b'], expected_returns: [0.1, 0.2], covariance: [[0.04, 0], [0, 0.09]]},
+    'problem.json': {asset_ids: ['a', 'b'], expected_returns: [0.1, 0.2], covariance: [[0.04, 0], [0, 0.09]],
+      lower_bounds: differentBounds ? {a: 0.05, b: 0.1} : {a: 0, b: 0},
+      upper_bounds: differentBounds ? undefined : {a: 1, b: 1}},
     'run_result.json': {objective_sense: 'minimize', postcheck_result: {postcheck_feasible: true, objective_recomputed: reduced ? -0.1 : -0.3}, classical_result: {runtime_seconds: reduced ? 0.25 : 0.125, effective_solver_id: 'scip', classical_solver_status: 'optimal', solution_determined_by_preparation: false, effective_solver_parameters: {time_limit_seconds: 60}, variable_values: reduced ? {x__a: 1, x__b: 0} : {x__a: 0, x__b: 1}}, final_retained_item_ids: reduced ? ['a'] : null, original_variable_counts: {binary_free: 2, integer_free: 0, continuous_free: 2}, residual_variable_counts: {binary_free: reduced ? 1 : 2, integer_free: 0, continuous_free: reduced ? 1 : 2}, run_result: {terminal_reason: 'target_reached'}, round_results: reduced ? [{
       round_index: 0, run_status: 'success', terminal_reason: 'target_reached', retained_item_ids: ['a'], round_reduction_ratio: 0.5,
       mis_compilation_result: {compiled_job: {effective_backend_id: 'simulated_annealing', effective_provider_id: 'dwave', execution_mode: 'local', compiled_problem: {graph: {node_ids: ['a', 'b'], edges: [['a', 'b']]}}, effective_compilation_parameters: {_chain_strength: 0.75, _chain_strength_policy: 'balanced_v1'}}},
@@ -36,7 +38,9 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
   const console = new VirtualConsole();
   console.on('jsdomError', error => errors.push(error.message));
   const baseline = '<img src=x onerror=alert(1)> à|#';
-  const entries = [entry(baseline, false), entry('second-id', true), entry('unknown-domain', true, {omitFinalDomain: true})];
+  const entries = [entry(baseline, false), entry('second-id', true),
+    entry('unknown-domain', true, {omitFinalDomain: true}),
+    entry('different-bounds', true, {differentBounds: true})];
   const temporaryRoot = path.resolve(__dirname, '../.cline-tmp');
   await fs.mkdir(temporaryRoot, {recursive: true});
   const fixture = await fs.mkdtemp(path.join(temporaryRoot, 'uix-catalog-test-'));
@@ -182,6 +186,14 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     assert.equal(fact(summary, 'Solver'), 'scip');
     assert.doesNotMatch(summary.textContent, /Esecuzione baseline|Esecuzione confronto|Solver eseguito/);
     technical.open = true;
+    const investmentCells = label => {
+      const table = [...report.querySelectorAll('table')]
+        .find(table => [...table.querySelectorAll('th[scope="row"]')].some(th => th.textContent === 'Cardinalità minima portafoglio'));
+      const row = [...table.querySelectorAll('tbody tr')].find(row => row.firstElementChild.textContent === label);
+      return [...row.querySelectorAll('td')].map(td => td.textContent);
+    };
+    assert.deepEqual(investmentCells('Investimento minimo'), ['0', '0', '0']);
+    assert.deepEqual(investmentCells('Investimento massimo'), ['1', '1', '0']);
     const trace = side => [...technical.querySelectorAll('details')]
       .find(d => d.querySelector('summary').textContent === 'Traccia per round - ' + side);
     trace('Baseline').open = true;
@@ -204,6 +216,10 @@ function entry(id, reduced, {omitFinalDomain = false} = {}) {
     select(b, 'unknown-domain');
     await waitFor(() => status.textContent === 'Confronto pronto.');
     assert.match(visibleText(card('Destinazione delle posizioni della baseline')), /Stato sconosciuto: 1/);
+    select(b, 'different-bounds');
+    await waitFor(() => status.textContent === 'Confronto pronto.');
+    assert.deepEqual(investmentCells('Investimento minimo'), ['0', 'Da 0.05 a 0.1 (varia per asset)', 'Non applicabile']);
+    assert.deepEqual(investmentCells('Investimento massimo'), ['1', 'Dato non registrato', 'Dato non registrato']);
     select(a, '');
     assert.ok(swap.disabled);
     assert.equal(report.children.length, 0);

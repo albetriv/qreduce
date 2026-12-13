@@ -7,9 +7,9 @@ from pathlib import Path
 
 from qreduce.experiments.portfolio_mv import stability as mv
 
-STUDY_ID = "ptf_500_stability"
-BASELINE_ID = "ptf_500_classic"
-CENTER_ID = "ptf_500_reduce"
+STUDY_ID = "ptf_500_daily_graph_stability"
+BASELINE_ID = "ptf_500_daily_classic"
+CENTER_ID = "ptf_500_daily_graph_reduce"
 CENTER_THRESHOLD = mv.CENTER_THRESHOLD
 TUNING_AXES = mv.TUNING_AXES
 AXES = {name: replace(axis, anchor_id=CENTER_ID) for name, axis in mv.AXES.items()}

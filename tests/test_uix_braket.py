@@ -6,6 +6,7 @@ import pytest
 from test_uix_solver_context import run_steps
 
 from qreduce.experiments.portfolio_mv.__main__ import _build_parser, _validate_args
+from qreduce.experiments.portfolio_mv.braket import braket_main
 
 SV1 = "arn:aws:braket:::device/quantum-simulator/amazon/sv1"
 IONQ = "arn:aws:braket:us-east-1::device/qpu/ionq/Forte-Enterprise-1"
@@ -21,7 +22,7 @@ def test_braket_catalog_scope(page):
     }}])
 
 
-def test_braket_presets_and_transient_budget_consent():
+def test_braket_presets_and_transient_budget_consent(capsys):
     result = run_steps("portfolio", [
         {"set": {"misSolver": BACKEND}, "verify": {
             "braketParams": {"visible": True}, "copyCommand": {"disabled": True},
@@ -64,6 +65,9 @@ def test_braket_presets_and_transient_budget_consent():
         {"set": {"braketBudgetConfirmed": True, "classicalSolver": "cplex"},
          "verify": {"braketBudgetConfirmed": False,
                     "cliPreview": {"includes": ["braket preflight", "--classical-solver-id cplex"]}}},
+        {"set": {"braketBudgetConfirmed": True, "generationSeed": "43"},
+         "verify": {"braketBudgetConfirmed": False,
+                    "cliPreview": {"includes": ["braket preflight", "--generation-seed 43"]}}},
     ])
     for index, action, arn, region, final in (
         (1, "preflight", SV1, "us-west-2", "1024"),
@@ -92,3 +96,18 @@ def test_braket_presets_and_transient_budget_consent():
         _validate_args(parser, options)
         assert options.mis_solver_id == BACKEND
         assert "--device-arn" in dedicated
+
+    def must_not_reach_execution(*args, **kwargs):
+        pytest.fail("The removed selector must be rejected during argument parsing")
+
+    preflight = shlex.split(result["steps"][1]["command"])[6:]
+    with pytest.raises(SystemExit) as exc:
+        braket_main(
+            [*preflight, "--data-generator-version=3"],
+            build_parser=_build_parser,
+            validate_args=must_not_reach_execution,
+            portfolio_run_kwargs=must_not_reach_execution,
+            configure_logging=must_not_reach_execution,
+        )
+    assert exc.value.code == 2
+    assert "unrecognized arguments: --data-generator-version=3" in capsys.readouterr().err

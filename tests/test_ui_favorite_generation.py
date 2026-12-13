@@ -10,6 +10,7 @@ from qreduce.experiments.ui_favorite import favorite_from_command
 
 ROOT = Path(__file__).resolve().parents[1]
 FACILITY_INSTANCE = "data/benchmarks/or_library/capacitated_facility_location/cap41.txt"
+MV_BASELINE_COMMAND = "python -m qreduce.experiments.portfolio_mv --run-id daily --max-reduction-rounds 0"
 BRAKET_COMMAND = (
     "poetry run python -m qreduce.experiments.portfolio_mv braket submit"
     " --run-id ptf_12_reduce_aws_sv1 --asset-count 12 --risk-aversion 0.1"
@@ -27,6 +28,7 @@ BRAKET_COMMAND = (
 @pytest.mark.parametrize(
     ("family", "command", "expected"),
     [
+        ("portfolio_mv", MV_BASELINE_COMMAND, {"maxRounds": "0"}),
         (
             "portfolio_mv", BRAKET_COMMAND,
             {"misSolver": "aws_braket_hybrid", "braketDevice": "sv1", "braketReps": "2"},
@@ -48,11 +50,13 @@ BRAKET_COMMAND = (
         ),
         (
             "facility_location",
-            f"python3 -m qreduce.experiments.facility_location.run {FACILITY_INSTANCE} --run-id f "
-            "--protect-all --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing "
-            "--mis-num-reads 32 --mis-num-sweeps 100 --mis-embedding-profile zephyr_z12 "
-            "--mis-chain-strength 1.5 --candidate-domain-max-items 20 "
-            "--recovery-policy-on-infeasible retry_with_larger_domain --max-recovery-attempts 2",
+            (
+                f"python3 -m qreduce.experiments.facility_location.run {FACILITY_INSTANCE} --run-id f "
+                "--protect-all --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing "
+                "--mis-num-reads 32 --mis-num-sweeps 100 --mis-embedding-profile zephyr_z12 "
+                "--mis-chain-strength 1.5 --candidate-domain-max-items 20 "
+                "--recovery-policy-on-infeasible retry_with_larger_domain --max-recovery-attempts 2"
+            ),
             {"instancePath": FACILITY_INSTANCE, "protectAll": True, "numReads": "32", "numSweeps": "100",
              "maxItems": "20", "chainStrengthMode": "manual", "maxRecovery": "2"},
         ),
@@ -145,6 +149,20 @@ def test_rejects_unrepresentable_options(suffix):
         favorite_from_command(
             "python -m qreduce.experiments.portfolio_mv --run-id x " + suffix
         )
+
+
+@pytest.mark.parametrize("command", [MV_BASELINE_COMMAND, BRAKET_COMMAND])
+def test_mv_favorite_has_no_generator_selector(command):
+    entry, = favorite_from_command(command)["entries"]
+    assert "dataGeneratorVersion" not in entry["fields"]
+    assert "--data-generator-version" not in entry["command"]
+
+
+@pytest.mark.parametrize("command", [MV_BASELINE_COMMAND, BRAKET_COMMAND])
+@pytest.mark.parametrize("option", ["--data-generator-version 1", "--data-generator-version=3"])
+def test_mv_favorite_rejects_removed_generator_selector(command, option):
+    with pytest.raises(ValueError, match="Removed option --data-generator-version:.*cannot be reproduced"):
+        favorite_from_command(f"{command} {option}")
 
 
 def test_cli_writes_json(tmp_path):

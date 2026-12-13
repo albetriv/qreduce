@@ -19,6 +19,19 @@ function launch(store = new Map(), mode = "normal", instanceCatalog = [
   const w = dom.window;
   const errors = [];
   w.addEventListener("error", event => errors.push(event.error));
+  // jsdom can deliver queued mutations after window.close() clears the document.
+  const observers = [];
+  w.MutationObserver = class extends w.MutationObserver {
+    constructor(callback) {
+      super(callback);
+      observers.push(this);
+    }
+  };
+  const closeWindow = w.close.bind(w);
+  w.close = () => {
+    for (const observer of observers) observer.disconnect();
+    closeWindow();
+  };
   let failWrites = mode === "readOnly";
   const storage = {
     getItem: key => store.has(key) ? store.get(key) : null,
@@ -93,8 +106,96 @@ async function verifyLegacyChainStrength() {
 }
 
 async function main() {
-  if (family === "portfolio_mv") await verifyIbmLocal();
+  if (family === "portfolio_mv") {
+    await verifyIbmLocal();
+    await verifyRemovedGeneratorSelector();
+  }
   await verifyFavorites();
+}
+
+async function verifyRemovedGeneratorSelector() {
+  const app = launch();
+  const field = "dataGeneratorVersion";
+  const flag = "--data-generator-version";
+  assert.equal(app.$(field), null);
+  assert.doesNotMatch(app.$("cliPreview").textContent, /--data-generator-version/);
+  app.save("Attuale");
+
+  let exported;
+  app.w.URL.createObjectURL = blob => { exported = blob; return "blob:generator"; };
+  app.w.URL.revokeObjectURL = () => {};
+  app.w.HTMLAnchorElement.prototype.click = () => {};
+  app.$("exportFavorites").click();
+  const archive = await new Promise(resolve => {
+    const reader = new app.w.FileReader();
+    reader.onload = () => resolve(JSON.parse(reader.result));
+    reader.readAsText(exported);
+  });
+  const [current] = archive.entries;
+  assert.equal(Object.hasOwn(current.fields, field), false);
+  assert.equal(current.command.includes(flag), false);
+
+  const restored = launch();
+  await restored.importData(archive);
+  assert.match(restored.$("favoritesMessage").textContent, /Importati 1 preferiti/);
+  restored.select("Attuale");
+  restored.$("loadFavorite").click();
+  const preview = restored.$("cliPreview").textContent;
+  assert.equal(preview.includes(flag), false);
+  const legacyField = { ...current, name: "Storico", command: "", fields: { ...current.fields, [field]: "1" } };
+  const legacyCommands = [ `${current.command} ${flag}=3`, `${current.command} \\\n  ${flag} 1` ];
+  for (const legacy of [legacyField, ...legacyCommands.map(command => ({ ...current, name: "Storico", command }))]) {
+    await restored.importData({ ...archive, entries: [current, legacy] });
+    assert.match(restored.$("favoritesMessage").textContent, /Importati 2 preferiti.*Storici non caricabili: 1/);
+    assert.equal(restored.$("cliPreview").textContent, preview);
+    restored.select("Storico");
+    assert.equal(restored.$("loadFavorite").disabled, true);
+  }
+  // A quoted value mentioning the removed flag is not an option.
+  const quoted = { ...current, name: "Percorso", command: `${current.command} --log-config 'percorso ${flag} 3'` };
+  await restored.importData({ ...archive, entries: [quoted] });
+  assert.match(restored.$("favoritesMessage").textContent, /Importati 1 preferiti/);
+  assert.deepEqual(restored.errors, []);
+
+  const obsoleteArchive = JSON.stringify({ ...archive, entries: [current, legacyField] });
+  const obsolete = launch(new Map([[key, obsoleteArchive]]));
+  assert.equal(obsolete.store.get(key), obsoleteArchive);
+  obsolete.select("Attuale");
+  assert.equal(obsolete.$("loadFavorite").disabled, false);
+  obsolete.$("loadFavorite").click();
+  obsolete.select("Storico");
+  assert.equal(obsolete.$("loadFavorite").disabled, true);
+  obsolete.save("Storico");
+  assert.match(obsolete.$("favoritesMessage").textContent, /Usa un altro nome/);
+  assert.equal(obsolete.store.get(key), obsoleteArchive);
+  obsolete.save("Ricreato");
+  assert.equal(obsolete.$("favoritesMessage").textContent, "Preferito salvato.");
+  assert.equal(obsolete.$("exportFavorites").disabled, false);
+  const persisted = JSON.parse(obsolete.store.get(key));
+  assert.deepEqual(persisted.entries.find(item => item.name === "Storico"), legacyField);
+  let mixedExport;
+  obsolete.w.URL.createObjectURL = blob => { mixedExport = blob; return "blob:mixed"; };
+  obsolete.w.URL.revokeObjectURL = () => {};
+  obsolete.w.HTMLAnchorElement.prototype.click = () => {};
+  obsolete.$("exportFavorites").click();
+  const mixedArchive = await new Promise(resolve => {
+    const reader = new obsolete.w.FileReader();
+    reader.onload = () => resolve(JSON.parse(reader.result));
+    reader.readAsText(mixedExport);
+  });
+  assert.deepEqual(mixedArchive, persisted);
+  const reopened = launch(obsolete.store);
+  reopened.select("Ricreato");
+  assert.equal(reopened.$("loadFavorite").disabled, false);
+  reopened.select("Storico");
+  assert.equal(reopened.$("loadFavorite").disabled, true);
+  reopened.dom.window.close();
+  assert.deepEqual(obsolete.errors, []);
+  await new Promise(resolve => obsolete.w.setTimeout(resolve, 0));
+  obsolete.dom.window.close();
+  await new Promise(resolve => restored.w.setTimeout(resolve, 0));
+  restored.dom.window.close();
+  app.dom.window.close();
 }
 
 async function verifyIbmLocal() {

@@ -9,121 +9,58 @@ import pytest
 from qreduce.experiments.portfolio_mv.generator import (
     default_generation_policy,
     generate_portfolio_data,
+    generate_synthetic_returns,
 )
 from qreduce.experiments.portfolio_mv.inputs import build_synthetic_portfolio_inputs
 from qreduce.experiments.portfolio_mv.models import (
-    SyntheticPortfolioGenerationPolicy,
+    load_generation_policy,
 )
 
 
-class TestSyntheticPortfolioGenerationPolicy:
-    """Tests for generation policy validation."""
+def test_configuration_round_trip():
+    policy = default_generation_policy(12)
+    assert load_generation_policy(policy.to_dict()) == policy
+    assert policy.cluster_count == 2
+    assert default_generation_policy(2).cluster_count == 1
 
-    def test_valid_policy_creation(self):
-        """Policy with valid parameters is created successfully."""
-        policy = SyntheticPortfolioGenerationPolicy(
-            policy_id="test",
-            policy_version="1",
-            random_seed=42,
-            observation_count=100,
-            asset_count=10,
-            cluster_count=2,
-            market_factor_volatility=0.15,
-            cluster_factor_volatility=0.10,
-            idiosyncratic_volatility=0.05,
-        )
-        assert policy.asset_count == 10
-        assert policy.random_seed == 42
 
-    def test_rejects_blank_policy_id(self):
-        """Blank policy_id raises ValueError."""
-        with pytest.raises(ValueError, match="cannot be blank"):
-            SyntheticPortfolioGenerationPolicy(
-                policy_id="",
-                policy_version="1",
-                random_seed=42,
-                observation_count=100,
-                asset_count=10,
-                cluster_count=2,
-                market_factor_volatility=0.15,
-                cluster_factor_volatility=0.10,
-                idiosyncratic_volatility=0.05,
-            )
+@pytest.mark.parametrize("metadata_change", [{"policy_version": "1"}, {"market_factor_volatility": 0.15}])
+def test_decoder_does_not_reinterpret_an_old_configuration(metadata_change):
+    metadata = default_generation_policy(12).to_dict() | metadata_change
+    with pytest.raises(ValueError, match="non è riproducibile"):
+        load_generation_policy(metadata)
 
-    def test_rejects_asset_count_below_2(self):
-        """asset_count < 2 raises ValueError."""
-        with pytest.raises(ValueError, match="at least 2"):
-            SyntheticPortfolioGenerationPolicy(
-                policy_id="test",
-                policy_version="1",
-                random_seed=42,
-                observation_count=100,
-                asset_count=1,
-                cluster_count=1,
-                market_factor_volatility=0.15,
-                cluster_factor_volatility=0.10,
-                idiosyncratic_volatility=0.05,
-            )
 
-    def test_rejects_insufficient_observations(self):
-        """observation_count too small for asset_count raises ValueError."""
-        with pytest.raises(ValueError, match="observation_count must be at least"):
-            SyntheticPortfolioGenerationPolicy(
-                policy_id="test",
-                policy_version="1",
-                random_seed=42,
-                observation_count=50,  # 10 assets * 10 = 100 required
-                asset_count=10,
-                cluster_count=2,
-                market_factor_volatility=0.15,
-                cluster_factor_volatility=0.10,
-                idiosyncratic_volatility=0.05,
-            )
+@pytest.mark.parametrize("changes,error,message", [
+    ({"asset_count": 1}, ValueError, "at least 2"),
+    ({"observation_count": 50}, ValueError, "observation_count must be at least"),
+    ({"random_seed": 1.5}, TypeError, "must be an integer"),
+    ({"random_seed": -1}, ValueError, "must be non-negative"),
+])
+def test_invalid_generation_settings(changes, error, message):
+    with pytest.raises(error, match=message):
+        replace(default_generation_policy(12), **changes)
 
-    def test_rejects_cluster_count_exceeding_assets(self):
-        """cluster_count > asset_count raises ValueError."""
-        with pytest.raises(ValueError, match="cannot exceed asset_count"):
-            SyntheticPortfolioGenerationPolicy(
-                policy_id="test",
-                policy_version="1",
-                random_seed=42,
-                observation_count=100,
-                asset_count=5,
-                cluster_count=10,
-                market_factor_volatility=0.15,
-                cluster_factor_volatility=0.10,
-                idiosyncratic_volatility=0.05,
-            )
 
-    def test_rejects_non_positive_volatility(self):
-        """Non-positive volatilities raise ValueError."""
-        with pytest.raises(ValueError, match="market_factor_volatility"):
-            SyntheticPortfolioGenerationPolicy(
-                policy_id="test",
-                policy_version="1",
-                random_seed=42,
-                observation_count=100,
-                asset_count=10,
-                cluster_count=2,
-                market_factor_volatility=0.0,  # Invalid
-                cluster_factor_volatility=0.10,
-                idiosyncratic_volatility=0.05,
-            )
-
-    def test_rejects_non_integer_seed(self):
-        """Non-integer random_seed raises TypeError."""
-        with pytest.raises(TypeError, match="must be an integer"):
-            SyntheticPortfolioGenerationPolicy(
-                policy_id="test",
-                policy_version="1",
-                random_seed=42.0,  # type: ignore[arg-type]
-                observation_count=100,
-                asset_count=10,
-                cluster_count=2,
-                market_factor_volatility=0.15,
-                cluster_factor_volatility=0.10,
-                idiosyncratic_volatility=0.05,
-            )
+@pytest.mark.parametrize("asset_count,expected", [
+    (250, (0.02056166, 4.33062246, 0.01339388, 0.00908815, 0.01776997)),
+    (500, (0.02041469, 4.25955449, 0.01326604, 0.00898262, 0.01758736)),
+])
+def test_daily_covariance_and_portfolio_risk(asset_count, expected):
+    policy = default_generation_policy(asset_count)
+    returns = generate_synthetic_returns(policy)
+    np.testing.assert_array_equal(returns, generate_synthetic_returns(policy))
+    covariance = np.cov(returns, rowvar=False, ddof=1)
+    low, high = np.split(returns, 2, axis=1)
+    observed = (
+        np.median(np.sqrt(np.diag(covariance))),
+        np.quantile(covariance[np.triu_indices(asset_count, 1)] * 10_000, 0.99),
+        *(matrix.mean(axis=1).std(ddof=1) for matrix in (returns, low, high)),
+    )
+    np.testing.assert_allclose(observed, expected, rtol=0, atol=1e-8)
+    data = generate_portfolio_data(policy)
+    np.testing.assert_array_equal(list(data.expected_returns.values()), returns.mean(axis=0))
+    np.testing.assert_array_equal(data.covariance, covariance)
 
 
 class TestDefaultGenerationPolicy:
@@ -273,12 +210,12 @@ class TestGeneratePortfolioData:
             assert abs(data.retention_scores[asset] - expected_scores[asset]) < 1e-10
 
     def test_retention_scores_in_valid_range(self):
-        """Retention scores are in (0, 1]."""
+        """Retention scores are in [0, 1], including zero for nonpositive means."""
         for asset_count in [6, 12, 30]:
             policy = default_generation_policy(asset_count)
             data = generate_portfolio_data(policy)
             for asset in data.asset_ids:
-                assert 0 < data.retention_scores[asset] <= 1.0
+                assert 0 <= data.retention_scores[asset] <= 1.0
 
     def test_retention_scores_have_at_least_one_at_max(self):
         """At least one retention score equals 1.0 (the maximum)."""
@@ -318,13 +255,6 @@ class TestGeneratePortfolioData:
         assert problem.expected_returns == data.expected_returns
         assert problem.covariance == data.covariance
         assert problem.risk_aversion == data.risk_aversion
-
-    def test_provenance_is_recorded(self):
-        """Generation policy provenance is recorded in data."""
-        policy = default_generation_policy(10)
-        data = generate_portfolio_data(policy)
-        assert data.generation_policy_id == policy.policy_id
-        assert data.generation_policy_version == policy.policy_version
 
 
 class TestBuildSyntheticPortfolioInputs:
