@@ -368,8 +368,8 @@ def plot_incompatibilities(view: PortfolioRunView):
     return plot_correlation_matrix(analysis.asset_ids, analysis.correlation, graph, analysis.correlation_threshold)
 
 
-def plot_mwis_graph(view: PortfolioRunView):
-    """Highlight the selected candidate union on the saved logical graph."""
+def plot_mwis_graph(view: PortfolioRunView, *, edge_curvature: float = 0.0):
+    """Highlight the selected candidate union, optionally curving the saved edges."""
     from qreduce.notebooks.plots import plot_reduction_graph
 
     if view.graph is None:
@@ -377,13 +377,15 @@ def plot_mwis_graph(view: PortfolioRunView):
         return None
     return plot_reduction_graph(view.graph, view.selected_ids,
                                 highlighted_label="Unione candidati scelti (prima del cap)",
-                                title="Grafo MWIS target e selezione")
+                                title="Grafo MWIS target e selezione", edge_curvature=edge_curvature)
 
 
-def plot_pasqal_geometry(view: PortfolioRunView):
+def plot_pasqal_geometry(view: PortfolioRunView, *, edge_curvature: float = 0.0):
     """Compare target and threshold graphs on the same saved physical coordinates."""
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
+
+    from qreduce.notebooks.plots import draw_graph_edge
 
     report = geometry_report(view)
     if not report["disponibile"]:
@@ -397,8 +399,8 @@ def plot_pasqal_geometry(view: PortfolioRunView):
         for a, b in sorted(edges | (target - geometric)):
             color = "tab:red" if (a, b) not in geometric else "tab:orange" if (a, b) not in target else "0.4"
             style = "--" if (a, b) not in geometric else "-"
-            ax.plot([coordinates[a][0], coordinates[b][0]],
-                    [coordinates[a][1], coordinates[b][1]], color=color, linestyle=style, zorder=1)
+            draw_graph_edge(ax, coordinates[a], coordinates[b], curvature=edge_curvature,
+                            color=color, linestyle=style, zorder=1)
         for node, (x_pos, y_pos) in coordinates.items():
             ax.scatter(x_pos, y_pos, s=250, color="#b7e4c7" if node in view.selected_ids else "white",
                        edgecolor="tab:blue", zorder=2)

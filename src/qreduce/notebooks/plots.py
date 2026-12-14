@@ -6,6 +6,19 @@ from collections.abc import Iterable
 from qreduce.mwis.graph import ReductionGraph
 
 
+def draw_graph_edge(ax, start, end, *, curvature: float = 0.0, **style):
+    """Draw an undirected edge between two fixed node positions."""
+    if curvature:
+        from matplotlib.patches import FancyArrowPatch
+
+        ax.add_patch(FancyArrowPatch(
+            start, end, arrowstyle="-", connectionstyle=f"arc3,rad={curvature}",
+            shrinkA=0, shrinkB=0, **style,
+        ))
+    else:
+        ax.plot(*zip(start, end, strict=True), **style)
+
+
 def plot_correlation_matrix(asset_ids, correlation, graph: ReductionGraph | None, threshold: float | None):
     """Display signed correlations and mark actual graph edges with red crosses."""
     import matplotlib.pyplot as plt
@@ -49,11 +62,13 @@ def plot_reduction_graph(
     *,
     highlighted_label: str = "Nodi evidenziati",
     title: str = "Grafo di riduzione",
+    edge_curvature: float = 0.0,
 ):
     """Plot the graph using a deterministic circular layout, returning figure and axes.
 
     None means no selection is available; an empty iterable is a known empty
     selection. Coordinates are illustrative and do not encode graph geometry.
+    A nonzero edge_curvature bends each edge without moving the nodes.
     Matplotlib is imported only when this optional visualization is called.
     """
     import matplotlib.pyplot as plt
@@ -70,12 +85,9 @@ def plot_reduction_graph(
         for i, node in enumerate(graph.node_ids)
     }
     fig, ax = plt.subplots(figsize=(6.5, 6.5))
+    style = dict(color="tab:red", linewidth=2, alpha=0.75, zorder=1)
     for left, right in graph.edges:
-        ax.plot(
-            [coordinates[left][0], coordinates[right][0]],
-            [coordinates[left][1], coordinates[right][1]],
-            color="tab:red", linewidth=2, alpha=0.75, zorder=1,
-        )
+        draw_graph_edge(ax, coordinates[left], coordinates[right], curvature=edge_curvature, **style)
     for node in graph.node_ids:
         x_pos, y_pos = coordinates[node]
         color = "#b7e4c7" if selected is not None and node in selected else "white"

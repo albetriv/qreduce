@@ -202,11 +202,27 @@ def test_all_plots_without_display_or_backend():
     matplotlib = pytest.importorskip("matplotlib")
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.path import Path as MplPath
 
     view = make_view()
     try:
         assert plot_mwis_graph(view) is not None
+        _, ax = plot_mwis_graph(view, edge_curvature=0.35)
+        assert not ax.lines
+        assert len(ax.patches) == len(view.graph.edges) > 0
+        for patch in ax.patches:
+            path = patch.get_path()
+            start, control, end = path.vertices
+            assert list(path.codes) == [MplPath.MOVETO, MplPath.CURVE3, MplPath.CURVE3]
+            assert control != pytest.approx((start + end) / 2)
         assert plot_pasqal_geometry(view) is not None
+        _, geometry_axes = plot_pasqal_geometry(view, edge_curvature=0.35)
+        report = geometry_report(view)
+        for geometry_ax, edges in zip(geometry_axes, ("target_edges", "geometric_edges"), strict=True):
+            assert not geometry_ax.lines
+            assert len(geometry_ax.patches) == len(set(report[edges]) | set(report["missing_edges"])) > 0
+            for patch in geometry_ax.patches:
+                assert list(patch.get_path().codes) == [MplPath.MOVETO, MplPath.CURVE3, MplPath.CURVE3]
         _, axes = plot_sampling(view, 2)
         assert [text.get_text() for text in axes[0].texts] == ["2 asset", "2 asset"]
         assert [bar.get_height() for bar in axes[0].patches] == [8, 2]
@@ -215,7 +231,15 @@ def test_all_plots_without_display_or_backend():
         plt.close("all")
 
 
-@pytest.mark.parametrize("filename", ["ptf_250_data.ipynb", "ptf_500_data.ipynb", "ptf_12_reduce_pasqual_pulser.ipynb"])
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "ptf_250_data.ipynb",
+        "ptf_500_data.ipynb",
+        "ptf_12_reduce_pasqual_pulser.ipynb",
+        "ptf_12_reduce_pasqual_emu.ipynb",
+    ],
+)
 def test_notebook_code_is_presentation_only(filename):
     import ast
 

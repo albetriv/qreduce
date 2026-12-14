@@ -428,7 +428,7 @@ def test_execute_notebook_cells_offline(
         plt.close("all")
 
 
-def test_notebooks_share_the_same_cells_except_run_id_and_title():
+def test_notebooks_share_the_same_analysis_with_device_specific_presentation():
     root = Path(__file__).resolve().parents[1] / "notebooks/experiments/portfolio_mv"
 
     def sources(device):
@@ -441,7 +441,15 @@ def test_notebooks_share_the_same_cells_except_run_id_and_title():
             for cell in cells if cell["id"] != "intro"
         ]
 
-    assert sources("sv1") == sources("ionq")
+    sv1, ionq = sources("sv1"), sources("ionq")
+    assert [(cell_id, kind) for cell_id, kind, _ in sv1] == [(cell_id, kind) for cell_id, kind, _ in ionq]
+    for (cell_id, _, sv1_source), (_, _, ionq_source) in zip(sv1, ionq, strict=True):
+        if cell_id == "graph":
+            assert "plot_mwis_graph(view, edge_curvature=0.35)" in sv1_source
+        elif cell_id == "trace-note":
+            # The trace commentary can differ, but the section and its code are shared.
+            sv1_source, ionq_source = sv1_source.splitlines()[0], ionq_source.splitlines()[0]
+        assert sv1_source == ionq_source, cell_id
 
 
 def test_cancelled_qpu_trace_plots_only_historical_evaluations(tmp_path):

@@ -252,13 +252,29 @@ I limiti e la cardinalità devono anche permettere di soddisfare il budget di in
 | `--max-reduction-rounds` | Intero non negativo; default 1. Zero disabilita la riduzione, valori maggiori di 1 consentono più round. |
 | `--candidate-domain-min-items` | Minimo di elementi nel dominio candidato, intero non negativo; default 1. |
 | `--candidate-domain-max-items` | Massimo di elementi nel dominio candidato, intero non negativo non inferiore al minimo; default il massimo tra 3 e la parte intera inferiore dei tre quinti del numero di asset. |
-| `--num-source-mis-candidates` | Numero di candidati MIS sorgente, intero almeno 1; default 1. |
+| `--num-source-mis-candidates` | Numero massimo di candidati MIS validi da aggregare in un unico dominio per round, intero almeno 1; default 1. Non modifica il numero di letture del backend. |
 | `--min-reduction-ratio` | Rapporto minimo di riduzione, reale finito tra 0 e 1; default 0.1. |
 | `--target-binary-variables` | Obiettivo sul numero di variabili binarie, intero non negativo; default 3. |
 | `--max-end-to-end-runtime-seconds` | Limite temporale complessivo condiviso, reale finito non negativo; default 60.0 secondi, 0 senza limite complessivo. |
 | `--recovery-policy-on-domain-too-small` | Politica per dominio troppo piccolo: `fail` (default) o `retry_with_larger_domain`. |
 | `--recovery-policy-on-infeasible` | Politica per problema non fattibile: `fail` (default) o `retry_with_larger_domain`. |
 | `--max-recovery-attempts` | Numero massimo di tentativi, intero non negativo; default 0. Se positivo richiede almeno una politica diversa da `fail`. |
+
+Con `--num-source-mis-candidates`, qreduce ordina i candidati validi per
+**peso MIS totale** decrescente (la somma dei pesi dei nodi inclusi, non dei
+pesi di investimento). A parità contano, nell'ordine, il maggior numero di
+nodi, la minore energia QUBO canonica e l'ID del campione in ordine crescente.
+Ne seleziona fino al limite, rispettando la distanza minima di Jaccard se
+configurata.
+
+Ogni candidato selezionato (una delle soluzione MIS restituite e considerate, sono num-source-mis-candidates) dà un voto (+1) a ciascun asset che contiene,
+indipendentemente da quante volte il backend ha restituito tale candidato. Gli asset
+sono ordinati per numero di voti, poi per peso MIS totale medio dei candidati
+in cui compaiono, peso del singolo nodo (tutti decrescenti) e ID dell'asset
+(crescente). Qreduce tiene conto delle eventuali protezioni e applica
+`--candidate-domain-max-items` all'unico dominio passato al solver classico:
+aumentare il numero di candidati può cambiare quali asset entrano senza
+aumentare il tetto.
 
 ## 6. Directory degli artifact
 
