@@ -37,7 +37,7 @@ $$
 
 ### Origine dei dati
 
-Portfolio MV usa un unico **generatore sintetico giornaliero**. La matrice
+Portfolio MV usa un **generatore sintetico di rendimenti giornalieri**. La matrice
 $R$ contiene $T$ sedute simulate (righe) e $n$ asset (colonne). Per il titolo
 $i$ alla seduta $t$, il rendimento semplice in unità decimali è:
 
@@ -49,9 +49,7 @@ $$
 **Termini della formula.** Gli indici dei titoli e dei gruppi partono da zero.
 Con $G$ gruppi, la posizione relativa del titolo è $p_i=i/(n-1)$ e quella
 del gruppo è $q_g=g/(G-1)$, sostituita da $1/2$ quando $G=1$.
-Il drift e le deviazioni standard sono giornalieri e in unità decimali;
-i beta sono adimensionali. I valori sono arrotondati a un massimo di quattro
-decimali per leggibilità; il generatore usa la precisione originale.
+I valori in tabella sono arrotondati per leggibilità; il generatore usa la precisione originale.
 
 | Termine | Valore o distribuzione | Frequenza o condivisione |
 |---|---|---|
@@ -287,13 +285,6 @@ intervallo; se non è disponibile è indicato come **Dato non registrato**.
 
 Portfolio MV formula il MIQP e fornisce l'adapter per grafo e fissaggi. Con
 zero round risolve il modello completo.
-
-La CLI locale e Braket configurabile rifiutano il vecchio selettore del
-generatore. Un preferito storico che lo contiene resta esportabile ma non
-caricabile; non blocca le altre voci dell'archivio. Per usarne la
-configurazione con il generatore corrente, creare un nuovo preferito. Il caso speciale
-`braket ptf12` usa invece una fixture congelata (problema, grafo e QUBO): non
-è un altro percorso di generazione e non rigenera i risultati storici a 12 asset.
 
 La covarianza campionaria generata è semidefinita positiva per costruzione;
 l'interpretazione dell'avversione al rischio dipende dalla scala temporale e

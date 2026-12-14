@@ -146,13 +146,6 @@
               <span class="pill">--max-reduction-rounds, ...</span>
             </div>
 
-            <div class="notice">
-              <strong>Modalità di esecuzione:</strong>
-              <code>--max-reduction-rounds 0</code> = baseline classica (senza riduzione),
-              <code>1</code> = single-pass (default),
-              <code>&gt;1</code> = multi-round.
-            </div>
-
             <div class="form-grid three">
               <!-- PARAM_DESC: Numero massimo di round di riduzione MWIS. 0 = baseline classica (solo solver classico, nessuna riduzione). 1 = single-pass (un round di riduzione, default). >1 = multi-round (iterazione fino al successo o esaurimento tentativi). -->
               <div class="field">
@@ -374,12 +367,6 @@
                   Parametri per <code>--mis-solver-id pasqal_cloud_emulator</code>.
                   Esecuzione remota su emulatori Pasqal Cloud (servizio <code>emu_free</code>).
                 </p>
-                <div class="note" style="margin-top: 12px; padding: 8px 12px; background: #f8f9fa; border-radius: 4px; font-size: 0.85rem;">
-                  <strong>Credenziali:</strong> le credenziali Pasqal Cloud vengono lette dal processo CLI,
-                  non dal browser. Configurarle in <code>~/.pasqual/credentials</code> o tramite
-                  variabili d'ambiente (<code>PASQAL_USERNAME</code>, <code>PASQAL_PASSWORD</code>,
-                  <code>PASQAL_PROJECT_ID</code>).
-                </div>
               </div>
 
               <div id="pasqalShotField" hidden>
