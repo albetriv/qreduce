@@ -12,6 +12,47 @@ L'ingresso è un'istanza numerica OR-Library: capacità e costi fissi delle sedi
 domande dei clienti e costi di allocazione. Capacità e domande sono finite e
 positive; i costi sono finiti e non negativi.
 
+Il diagramma mostra una possibile allocazione ammissibile, non necessariamente
+ottima, con costi illustrativi. Ogni freccia indica la quota di domanda coperta e
+il costo pieno, cioè il costo che si avrebbe assegnando a quella sede il 100%
+della domanda del cliente.
+
+```mermaid
+flowchart LR
+    subgraph sedi [Sedi candidate]
+        A["Sede A · aperta - <br/>Capacità 80<br/> - Costo fisso 120"]
+        B["Sede B · aperta - <br/>Capacità 60<br/> - Costo fisso 90"]
+        C["Sede C · chiusa - <br/>Capacità 90<br/> - Costo fisso 75"]
+    end
+
+    subgraph clienti [Clienti]
+        J1["Cliente 1 - <br/>Domanda 50"]
+        J2["Cliente 2 - <br/>Domanda 50"]
+        J3["Cliente 3 - <br/>Domanda 30"]
+    end
+
+    A -->|"100% · costo pieno 100"| J1
+    A -->|"60% · costo pieno 150"| J2
+    B -->|"40% · costo pieno 100"| J2
+    B -->|"100% · costo pieno 60"| J3
+```
+
+1. **Quantità servite e capacità.** Il cliente 2 richiede 50 unità: A ne serve
+   30 (il 60% di 50) e B ne serve 20 (il 40%). Contando anche gli altri due
+   clienti, A eroga 50 + 30 = 80 unità e raggiunge la propria capacità; B eroga
+   20 + 30 = 50 unità, su una capacità di 60. I collegamenti non disegnati
+   sono ammessi dal modello, ma non sono utilizzati in questa allocazione.
+2. **Costo di allocazione.** Si applica la quota servita al costo pieno della
+   freccia, senza moltiplicare nuovamente per il numero di unità. Per il cliente
+   2, il 60% di 150 costa 90 da A e il 40% di 100 costa 40 da B: il cliente
+   costa quindi 130. Il cliente 1 costa 100 e il cliente 3 costa 60, perché
+   sono serviti interamente da una sola sede. Il totale di allocazione è
+   100 + 130 + 60 = 290. Nota che il costo di allocazione di una determinata sede è diverso da cliente a cliente.
+3. **Costo di apertura e totale.** Il costo fisso si paga una sola volta per
+   ciascuna sede aperta: 120 per A e 90 per B, per un totale di 210. I 75 di C
+   non si pagano perché la sede resta chiusa. Il costo complessivo è
+   290 + 210 = 500.
+
 ## 2. Formulazione matematica
 
 Siano $I$ l'insieme delle sedi e $J$ quello dei clienti. Per ogni sede
