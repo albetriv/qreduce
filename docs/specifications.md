@@ -23,8 +23,10 @@ La differenza tra run è numerica solo per limiti uniformi registrati in entramb
 
 I cataloghi dei run validano solo le cartelle visibili e non simboliche al
 primo livello della root dell'esperimento che contengono `run_manifest.json`.
-Non scansionano i contenitori annidati. I punti degli studi MV possono stare
-in `stability/`, mentre baseline e run ridotto di riferimento restano alla root.
+Non scansionano i contenitori annidati. Il runner MV da 250 asset pubblica i
+nuovi run dello studio, inclusi i due riferimenti, in `stability/`; può ancora
+leggere i run storici alla root. Il runner MV da 500 asset conserva i due
+riferimenti alla root e pubblica gli altri punti in `stability/`.
 
 - **Qualità della soluzione verificata**: Sharpe registrato da massimizzare
   (adimensionale), obiettivo MV ricalcolato nel verso dichiarato (unità

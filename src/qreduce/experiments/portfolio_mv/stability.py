@@ -234,11 +234,11 @@ def _missing(template, run_id):
 
 def load_stability_results(output_root: str | Path) -> tuple[dict, list[dict]]:
     """Load the comparison, retaining missing points and failed postchecks in the table."""
-    return _load_correlation(_artifact_reader(Path(output_root)))
+    return _load_correlation(_artifact_reader(Path(output_root), anchors=()))
 
 
-def _point_root(root: Path, run_id: str, anchors: tuple[str, str]) -> Path:
-    """Keep references at the root and reuse legacy flat points without rewriting them."""
+def _point_root(root: Path, run_id: str, anchors: tuple[str, ...]) -> Path:
+    """Keep designated anchors flat; otherwise prefer nested runs with a legacy fallback."""
     if run_id in anchors:
         return root
     nested = root / POINTS_DIRECTORY
@@ -314,11 +314,14 @@ def _check_variant(anchor, run, axis, value):
 
 def load_stability_axes(output_root: str | Path, axes=None) -> dict[str, list[dict]]:
     """Load named sweeps with a matched reference and diagnostics for each point."""
-    return _load_study(output_root, axes, AXES, BASELINE_ID, CENTER_ID, _point_ids, check_correlation=True)
+    return _load_study(output_root, axes, AXES, BASELINE_ID, CENTER_ID, _point_ids,
+                       check_correlation=True, flat_anchors=False)
 
 
-def _load_study(output_root, names, axes, baseline_id, center_id, point_ids, *, check_correlation=False):
-    artifact = _artifact_reader(Path(output_root), cache_points=check_correlation, anchors=(baseline_id, center_id))
+def _load_study(output_root, names, axes, baseline_id, center_id, point_ids, *,
+                check_correlation=False, flat_anchors=True):
+    anchors = (baseline_id, center_id) if flat_anchors else ()
+    artifact = _artifact_reader(Path(output_root), cache_points=check_correlation, anchors=anchors)
     classic = artifact(baseline_id, required=True)
     center = artifact(center_id, required=True)
     classic_row = _summary(classic)
@@ -440,16 +443,16 @@ def main() -> None:
             planned.setdefault(baseline_id, (None, override))
             planned.setdefault(reduced_id, (CENTER_THRESHOLD, override))
     try:
-        _check_configs_before_write(root, planned)
+        _check_configs_before_write(root, planned, anchors=())
     except ValueError as exc:
         parser.error(str(exc))
     anchor_ids = (BASELINE_ID, CENTER_ID)
     for run_id in anchor_ids:
-        _run_missing(root, run_id, planned[run_id][0])
+        _run_missing(_point_root(root, run_id, ()), run_id, planned[run_id][0])
     load_stability_axes(root, names)  # Reject incompatible existing artifacts before launching more runs.
     for run_id, (threshold, override) in planned.items():
         if run_id not in anchor_ids:
-            _run_missing(_point_root(root, run_id, anchor_ids), run_id, threshold, override=override)
+            _run_missing(_point_root(root, run_id, ()), run_id, threshold, override=override)
     for name, rows in load_stability_axes(root, names).items():
         for row in rows:
             print(f"{name}={row['value']} {row['run_id']}: {row['run_status']}; "

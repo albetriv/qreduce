@@ -119,8 +119,10 @@ poetry run python -m qreduce.experiments.portfolio_mv.stability
 poetry run python -m qreduce.experiments.portfolio_mv.stability --axis cap --axis variance
 ```
 
-Il percorso predefinito è `outputs/portfolio_mv`. Lo studio completo pubblica
-26 manifest: cinque baseline SCIP senza riduzione né MIS (`ptf_250_daily_classic`
+La root predefinita è `outputs/portfolio_mv`. Tutti i nuovi run, compresi
+i due riferimenti, sono pubblicati nella sottocartella `stability/`.
+Il runner può ancora riusare i run storici presenti direttamente alla root.
+Lo studio completo pubblica 26 manifest: cinque baseline SCIP senza riduzione né MIS (`ptf_250_daily_classic`
 e `ptf_250_daily_graph_stability_classic_seed_<seed>`) e 21 run ridotti (`ptf_250_daily_graph_reduce`
 e `ptf_250_daily_graph_stability_reduce_<asse>_<valore>`). I ridotti usano `dwave_simulated_annealing`
 in locale, con 1.000 letture, 1.000 sweep e seed MIS 17, senza embedding,
@@ -137,10 +139,12 @@ post-MIS, non i parametri del sampler. La qualità è confrontata con
 L'appendice `seed` cambia i dati sintetici e associa a ogni seed la sua
 baseline; per il seed 42 riusa la coppia centrale.
 
-Il notebook legge e visualizza soltanto gli artefatti. La baseline comune è
-ammissibile secondo il postcheck; SCIP riporta `optimal` e gap zero sul
-modello completo, mentre la certificazione separata sul problema originale
-è `none`. Nei run ridotti, il gap è quello del residuo.
+Il notebook legge e visualizza soltanto gli artefatti. La colonna
+**Ottimo raggiunto** mostra «Sì» se SCIP riporta `optimal`, «No» se non lo
+riporta e «—» se il solver non è stato eseguito o il dato non è disponibile.
+L'indicatore e il gap riguardano il modello risolto: completo per le baseline,
+residuo per i run ridotti. La baseline comune è ammissibile secondo il
+postcheck e SCIP riporta `optimal` con gap zero sul modello completo.
 Il runner riutilizza i run già pubblicati; per un ricalcolo da zero senza
 modificare gli artefatti del notebook, usare `--output-root` con una radice
 vuota. Il runner verifica le configurazioni già pubblicate rispetto al

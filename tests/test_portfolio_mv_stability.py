@@ -7,7 +7,23 @@ from qreduce.artifacts.metadata import sha256_hex
 from qreduce.experiments.artifacts import ExperimentArtifactError
 from qreduce.experiments.portfolio_mv import stability
 from qreduce.experiments.portfolio_mv.generator import default_generation_policy
-from qreduce.notebooks.portfolio_mv_stability import plot_axis, plot_stability
+from qreduce.notebooks.portfolio_mv_stability import (
+    _solver_optimum_label,
+    plot_axis,
+    plot_stability,
+)
+
+
+@pytest.mark.parametrize(("status", "label"), [
+    ("optimal", "Sì"),
+    ("feasible", "No"),
+    ("time_limit_with_feasible_incumbent", "No"),
+    ("not_run", "—"),
+    ("unavailable", "—"),
+    (None, "—"),
+])
+def test_solver_optimum_label(status, label):
+    assert _solver_optimum_label(status) == label
 
 
 def _publish(root, run_id, threshold, *, objective=-1.0, residual=4, status="success",
@@ -53,7 +69,7 @@ def _publish(root, run_id, threshold, *, objective=-1.0, residual=4, status="suc
         (directory / name).write_text(json.dumps(contents), encoding="utf-8")
 
 
-def test_study_reads_nested_points_and_keeps_references_at_root(tmp_path):
+def test_study_reads_nested_points_and_legacy_flat_references(tmp_path):
     _publish(tmp_path, stability.BASELINE_ID, 0.9, residual=10)
     _publish(tmp_path, stability.CENTER_ID, stability.CENTER_THRESHOLD)
     points = tmp_path / stability.POINTS_DIRECTORY
@@ -64,6 +80,28 @@ def test_study_reads_nested_points_and_keeps_references_at_root(tmp_path):
     assert rows[0]["run_id"] == run_id
     assert rows[0]["run_status"] == "success"
     assert stability._point_root(tmp_path, "new-point", (stability.BASELINE_ID, stability.CENTER_ID)) == points
+
+
+def test_runner_publishes_all_points_including_references_under_stability(tmp_path, monkeypatch):
+    def publish(root, run_id, threshold=None, *, override=None):
+        assert root == tmp_path / stability.POINTS_DIRECTORY
+        root.mkdir(exist_ok=True)
+        is_baseline = threshold is None
+        effective_threshold = 0.9 if is_baseline else threshold
+        if override is not None:
+            assert override[0] == "--correlation-threshold"
+            effective_threshold = override[1]
+        _publish(root, run_id, effective_threshold, residual=10 if is_baseline else 4)
+
+    monkeypatch.setattr(sys, "argv", ["stability", "--output-root", str(tmp_path), "--axis", "corr"])
+    monkeypatch.setattr(stability, "_run_missing", publish)
+    stability.main()
+
+    classic, rows = stability.load_stability_results(tmp_path)
+    assert classic["postcheck"] is True
+    assert len(rows) == 5
+    assert all(row["run_status"] == "success" for row in rows)
+    assert list(tmp_path.iterdir()) == [tmp_path / stability.POINTS_DIRECTORY]
 
 
 def test_study_rejects_historical_artifacts_even_under_current_ids(tmp_path):
@@ -278,6 +316,40 @@ def test_plot_axis_uses_separate_panels_for_absolute_and_relative_values(tmp_pat
         assert relative_ax.get_ylabel().endswith("(%)")
         assert relative_ax.collections[0].get_offsets().tolist()[0] == pytest.approx([42, 1])
         assert absolute_ax.collections[0].get_offsets().tolist() == [[40, 5e-9]]
+    finally:
+        plt.close(figure)
+
+
+def test_plot_axis_uses_neutral_and_distinct_markers_for_asset_counts():
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import to_rgba
+    from matplotlib.markers import MarkerStyle
+
+    rows = [{"value": 75, "comparison_mode": "relative", "reduction_pct": 70,
+             "mis_assets": 75, "retained_assets": 75, "objective_delta": 0,
+             "objective_delta_pct": 0, "meets_criteria": True}]
+    figure, (domain_ax, size_ax, objective_ax) = plot_axis("cap", rows)
+    try:
+        assert [ax.get_ylabel() for ax in figure.axes] == [
+            "Numero di asset", "Riduzione variabili libere (%)", "Scostamento da baseline (%)",
+        ]
+        proposed, retained = domain_ax.collections
+        assert domain_ax.get_legend_handles_labels()[1] == [
+            "Proposti dal MIS (prima del tetto)", "Trattenuti nel residuo",
+        ]
+        for series, marker in ((proposed, "D"), (retained, "s")):
+            shape = MarkerStyle(marker)
+            expected = shape.get_path().transformed(shape.get_transform())
+            assert series.get_paths()[0].vertices == pytest.approx(expected.vertices)
+            assert series.get_edgecolors()[0] == pytest.approx(to_rgba("0.25"))
+            assert series.get_offsets().tolist() == [[75, 75]]
+        assert len(proposed.get_facecolors()) == 0
+        assert retained.get_facecolors()[0] == pytest.approx(to_rgba("0.25"))
+        assert proposed.get_sizes()[0] > retained.get_sizes()[0]
+        for ax in (size_ax, objective_ax):
+            assert ax.collections[0].get_facecolors()[0] == pytest.approx(to_rgba("tab:blue"))
     finally:
         plt.close(figure)
 

@@ -6,6 +6,7 @@ from qreduce.experiments.portfolio_mv.stability import (
     MAX_RELATIVE_WORSENING,
     MIN_REDUCTION,
 )
+from qreduce.status import ClassicalSolverStatus
 
 
 def _scatter_outcomes(ax, rows, key, x_key):
@@ -59,15 +60,23 @@ def plot_axis(name: str, rows: list[dict], *, axes_config=AXES):
     plot_absolute = "absolute" in modes
     count = 2 + plot_relative + plot_absolute
     figure, axes = plt.subplots(count, 1, sharex=True, figsize=(10, 2.45 * count), layout="constrained")
-    size_ax, domain_ax, *objective_axes = axes
+    domain_ax, size_ax, *objective_axes = axes
+    # Keep the domain counts visually distinct from the outcome markers.
+    for key, label, marker, face, size in (
+        ("mis_assets", "Proposti dal MIS (prima del tetto)", "D", "none", 72),
+        ("retained_assets", "Trattenuti nel residuo", "s", "0.25", 24),
+    ):
+        measured = [row for row in rows if row[key] is not None]
+        domain_ax.scatter(
+            [row["value"] for row in measured], [row[key] for row in measured],
+            marker=marker, facecolors=face, edgecolors="0.25", s=size, label=label,
+        )
+    domain_ax.set_ylabel("Numero di asset")
+    domain_ax.grid(axis="y", alpha=0.25)
+
     _scatter_outcomes(size_ax, rows, "reduction_pct", "value")
     size_ax.axhline(100 * MIN_REDUCTION, color="0.4", linestyle="--", label="Minimo richiesto")
     size_ax.set_ylabel("Riduzione variabili libere (%)")
-    for key, label, marker in (("mis_assets", "Proposti dal MIS", "o"), ("retained_assets", "Trattenuti", "x")):
-        measured = [row for row in rows if row[key] is not None]
-        domain_ax.scatter([row["value"] for row in measured], [row[key] for row in measured], marker=marker, label=label)
-    domain_ax.set_ylabel("Numero di asset")
-    domain_ax.grid(axis="y", alpha=0.25)
 
     if plot_relative:
         ax = objective_axes.pop(0)
@@ -94,6 +103,12 @@ def plot_axis(name: str, rows: list[dict], *, axes_config=AXES):
     return figure, axes
 
 
+def _solver_optimum_label(status: str | None) -> str:
+    if status in (None, ClassicalSolverStatus.NOT_RUN, ClassicalSolverStatus.UNAVAILABLE):
+        return "—"
+    return "Sì" if status == ClassicalSolverStatus.OPTIMAL else "No"
+
+
 def display_axis(name: str, rows: list[dict], *, axes_config=AXES) -> None:
     """Display status, objective and counts for both sides of each comparison."""
     import matplotlib.pyplot as plt
@@ -101,8 +116,10 @@ def display_axis(name: str, rows: list[dict], *, axes_config=AXES) -> None:
     from IPython.display import display
 
     frame = pd.DataFrame(rows).set_index("value")
-    fields = ["run_id", "run_status", "solver_status", "gap", "postcheck", "original_optimality",
-              "objective", "diagnostic"]
+    optimum = "Ottimo raggiunto"
+    frame[optimum] = frame["solver_status"].map(_solver_optimum_label)
+    frame[f"baseline_{optimum}"] = frame["baseline_solver_status"].map(_solver_optimum_label)
+    fields = ["run_id", "run_status", optimum, "gap", "postcheck", "objective", "diagnostic"]
     distinct_refs = frame.drop_duplicates("baseline_run_id")
     reference = distinct_refs[[f"baseline_{field}" for field in fields]].rename(
         columns={f"baseline_{field}": field for field in fields}

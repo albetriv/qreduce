@@ -296,7 +296,8 @@ Per il [notebook MV da 250 asset](./notebooks/experiments/portfolio_mv/ptf_250_s
 [sweep di stabilità](./docs/experiments/portfolio-stability.md#notebook-mv-da-250-asset)
 descrive come produrre e visualizzare gli artefatti per quattro assi di
 taratura a problema fisso e per la verifica separata sui seed, con una
-baseline abbinata a ogni istanza.
+baseline abbinata a ogni istanza. I nuovi run, riferimenti inclusi, sono
+pubblicati in `outputs/portfolio_mv/stability/`.
 
 L'[analisi della soglia di correlazione per MV e SR](./docs/experiments/portfolio-stability.md)
 documenta gli sweep sui casi selezionati. Il [notebook MV da 500 asset](./notebooks/experiments/portfolio_mv/ptf_500_stability.ipynb)
