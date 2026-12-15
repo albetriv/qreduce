@@ -35,9 +35,7 @@ $$
 
 - **Limiti per titolo.** Con $\delta_i=0$ il peso è nullo; con $\delta_i=1$
   valgono i limiti del titolo. La CLI imposta limiti uniformi: minimo
-  predefinito $0$, massimo $1$. Un massimo maggiore di $1$ è ammesso ma
-  ridondante. L'API Python consente anche minimi per ticker (`lower_bounds`),
-  non configurabili da CLI.
+  predefinito $0$, massimo $1$.
 - **Cardinalità.** Ogni asset ha una binaria anche in assenza di vincoli di
   cardinalità. Con $l_i=0$ si può selezionare un titolo a peso zero: la
   cardinalità conta le selezioni, non le posizioni investite. I due limiti sono
@@ -49,6 +47,7 @@ $$
 
 ### Modello trasformato
 
+Si applica una trasformazione del problema originale riscalando tutti i pesi con lo stesso fattore, in modo che il numeratore dello Sharpe diventi 1, e portare la varianza dal denominatore al numeratore cambiando la ricerca dell'ottimo da max a min. 
 Ponendo $x_{\mathrm{scale}}=1/(\sum_{i\in I}\mu_i x_i)>0$ e
 $x_{\mathrm{scaled},i}=x_{\mathrm{scale}}x_i$, si ottiene il MIQP seguente.
 Indichiamo con $\mu_{\min}$ e $\mu_{\max}$ il minimo e il massimo dei
@@ -97,6 +96,8 @@ contiene il modello nativo compatto; gli artifact riportano dimensioni
 prima/dopo e mappa per ricostruire la soluzione completa. Il risultato è
 equivalente al MIQP con gli stessi fissaggi, non al problema senza riduzione.
 
+Il riscalamento non cambia né il grafo né il problema MWIS, che rimangono impostato sulle variabili di selezione e non sui pesi dei titoli.
+
 ### Origine dei dati
 
 L'esperimento usa prezzi giornalieri di chiusura rettificati dei singoli titoli
@@ -109,14 +110,6 @@ e la covarianza sono annualizzate con un fattore pari a 252 per impostazione
 predefinita. Il modello ammette solo i titoli con rendimento medio campionario
 annualizzato superiore a `1e-12`: la positività riguarda la stima storica,
 non il rendimento futuro.
-
-I notebook dei rendimenti storici a [250 titoli](../../notebooks/experiments/portfolio_sr/ptf_250_data.ipynb)
-e a [473 titoli](../../notebooks/experiments/portfolio_sr/ptf_473_data.ipynb)
-riusano il preprocessing di `ptf_250_classic` e `ptf_473_classic` sul CSV locale
-`data/yahoo/SP500.csv`. Il run a 473 titoli usa la finestra prezzi dal 1° aprile
-2020 al 31 dicembre 2021. Entrambi verificano lo SHA-256 del CSV, l'ordine dei
-ticker e le statistiche annualizzate in `problem.json`. Mostrano separatamente
-i rendimenti giornalieri e le statistiche del modello, senza avviare il solver.
 
 ## 3. Costruzione del grafo di riduzione
 
@@ -305,16 +298,6 @@ include preparazione e costruzione del modello. L'end-to-end rimane nei
 dettagli; se lo Sharpe non è registrato, l'asse qualità non è valutabile. Con
 solver classici diversi o un timeout, il confronto temporale è omesso.
 
-`selected_count` conta le binarie valide attive, incluse quelle a peso zero;
-è disponibile se il modello ha binarie di selezione e tutti i relativi valori
-sono presenti e validi. `position_count` conta invece i pesi investiti sopra
-la tolleranza. Un `selected_count` assente, anche nelle run storiche, non vale zero.
-Negli artifact storici senza binarie la selezione non è registrata e non viene
-dedotta dai pesi positivi. Selezioni a peso zero possono variare tra soluzioni
-equivalenti, senza cambiare pesi o Sharpe. `problem.json` descrive il problema:
-byte identici non dimostrano che run di versioni diverse abbiano risolto lo
-stesso modello; export, mapping e fixing possono differire.
-
 ## 7. Note specifiche
 
 Portfolio SR possiede la formulazione, l'adapter e il post-check. La baseline
@@ -333,7 +316,7 @@ insufficiente per il budget di investimento, alcuni conflitti settoriali evident
 la cardinalità minima richiede troppi candidati o pesi minimi che eccedono il
 budget di investimento. Non certificano la fattibilità complessiva, che resta al solver. Gli
 asset mantenuti dalla riduzione sono solo candidati, non selezioni obbligatorie.
-Il postcheck verifica i pesi ricostruiti, la validità delle binarie, i pesi degli
+Il postcheck eseguito dalla applicazione/experiment verifica i pesi ricostruiti, la validità delle binarie, i pesi degli
 esclusi, i limiti individuali e la cardinalità, distinguendo integrità delle
 binarie e violazioni dei vincoli con le tolleranze previste.
 

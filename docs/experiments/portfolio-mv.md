@@ -271,7 +271,16 @@ Ogni candidato selezionato (una delle soluzione MIS restituite e considerate, so
 indipendentemente da quante volte il backend ha restituito tale candidato. Gli asset
 sono ordinati per numero di voti, poi per peso MIS totale medio dei candidati
 in cui compaiono, peso del singolo nodo (tutti decrescenti) e ID dell'asset
-(crescente). Qreduce tiene conto delle eventuali protezioni e applica
+(crescente). Con tale modalità di selezione, il voto premia gli asset presenti in più
+combinazioni distinte, senza dare più peso ai candidati restituiti ripetutamente
+dal backend. Rispetto all'uso di un solo MIS, può far emergere asset alternativi
+senza aumentare il tetto del dominio. L'ordine fisso dei criteri rende la
+classifica verificabile senza dover calibrare un punteggio composito. Il solver
+classico resta libero di combinare gli asset mantenuti e di assegnare loro le
+quote secondo l'obiettivo media-varianza. Resta il fatto che il consenso è però un criterio
+euristico: un asset poco votato può essere utile al portafoglio, e la riduzione
+non garantisce di conservare l'ottimo del problema originale. 
+Qreduce tiene conto delle eventuali protezioni e applica
 `--candidate-domain-max-items` all'unico dominio passato al solver classico:
 aumentare il numero di candidati può cambiare quali asset entrano senza
 aumentare il tetto.
