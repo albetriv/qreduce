@@ -12,6 +12,7 @@ from qreduce.notebooks import portfolio_mv_classic as classic
 from qreduce.notebooks.portfolio_mv import (
     PortfolioRunView,
     allocation_rows,
+    comparison_table,
     exact_diagnostic,
     geometry_report,
     ibm_execution_summary,
@@ -39,6 +40,21 @@ def make_view():
     return PortfolioRunView(analysis, result, graph,
                             {"node_order": ["a", "b", "c"], "coordinates": [[0., 0.], [5., 0.], [25., 0.]],
                              "mapping": {"radius": 10., "geometric_edges": [["a", "b"]]}})
+
+
+def test_comparison_table_hides_only_diagnostic_columns():
+    pytest.importorskip("pandas")
+    diagnostics = {
+        "tolerances": {}, "ottimalita_originale": "none",
+        "ottimalita_residuo": "certified_optimal", "runtime_totale_s": 1.0,
+        "valid_count": 12, "invalid_count": 0, "is_complete": True,
+    }
+    summary = {"run_id": "example", "obiettivo": -0.5, "total_assets": 12}
+    row = {**summary, **diagnostics}
+    assert comparison_table([row]).to_dict("records") == [summary]
+    assert row == {**summary, **diagnostics}
+    error = {"confrontabile": False, "motivo": "Problema originale diverso."}
+    assert comparison_table([error]).to_dict("records") == [error]
 
 
 def test_geometry_recomputed_and_mismatches_exposed():

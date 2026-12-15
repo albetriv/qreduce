@@ -25,24 +25,24 @@ non il criterio con cui si valuta una soluzione. I fissaggi euristici possono
 però escludere tutte le soluzioni ottime originali: un ottimo sul residuo non
 certifica l'ottimo globale.
 
-## Punti di forza
+## Obiettivi
 
-- **Il MWIS propone dove cercare, non la soluzione finale.** Se la riduzione
-  usa una QPU, questa elabora solo il MWIS ausiliario, senza dover codificare
-  l'intero problema originale in QUBO/Ising. Le decisioni mantenute restano
-  disponibili, non obbligatorie; l'applicazione sceglie come risolvere il
-  residuo.
-- **Obiettivo e vincoli originali restano invariati.** La riduzione non
+- **Ridurre lo spazio di ricerca senza risolvere il problema originale.** Il
+  MWIS indica quali decisioni lasciare disponibili, senza renderle obbligatorie.
+  Se la riduzione usa una QPU, questa elabora solo il MWIS ausiliario, senza
+  dover codificare l'intero problema originale in QUBO/Ising. L'applicazione
+  sceglie come risolvere il residuo.
+- **Mantenere invariati l'obiettivo e i vincoli originali.** La riduzione non
   richiede di trasformare i vincoli originali in penalità né di calibrarle
   rispetto all'obiettivo. Per esempio, la correlazione tra titoli può guidare
   la scelta degli asset candidati senza diventare una nuova penalità
   nell'obiettivo del portafoglio.
-- **La riduzione è tracciabile e confrontabile.** Il manifest elenca i
+- **Rendere la riduzione tracciabile e confrontabile.** Il manifest elenca i
   fissaggi proposti e l'applicazione decide se adottarli. Negli esperimenti,
   il post-check verifica la soluzione rispetto ai fissaggi e ai vincoli
   originali; una baseline senza riduzione permette di confrontare la qualità
   della soluzione e le dimensioni del problema.
-- **Il backend MWIS è sostituibile.** Si può usare un backend classico, un
+- **Consentire di sostituire il backend MWIS.** Si può usare un backend classico, un
   simulatore o una QPU, secondo le capacità disponibili, senza cambiare il
   modello di dominio né il metodo scelto dall'applicazione per il residuo.
 
@@ -255,19 +255,6 @@ ad esempio `outputs/portfolio_mv/stability/` conserva i punti degli studi
 senza mostrarli nel confronto. Rigenerare il catalogo dopo aver spostato dei run;
 non occorre rieseguire i solver.
 
-### Portfolio MV: esempio con rendimenti giornalieri
-
-Portfolio MV usa un unico generatore sintetico giornaliero: ogni riga è una
-seduta simulata e le statistiche non sono annualizzate. Esempio senza riduzione:
-
-```bash
-poetry run python -m qreduce.experiments.portfolio_mv \
-  --run-id ptf_30_daily_classic --max-reduction-rounds 0
-```
-
-Vedi [Origine dei dati](./docs/experiments/portfolio-mv.md#origine-dei-dati)
-per il modello sintetico, le statistiche ricalcolate e gli esempi di rischio.
-
 ## Notebook di visualizzazione
 
 I notebook in `notebooks/experiments/` visualizzano gli artifact degli
@@ -276,33 +263,6 @@ esperimenti utilizzando la logica dei moduli Python del progetto.
 ```bash
 poetry install --with notebooks
 ```
-
-I notebook dei rendimenti sintetici MV a [250 asset](./notebooks/experiments/portfolio_mv/ptf_250_data.ipynb)
-e a [500 asset](./notebooks/experiments/portfolio_mv/ptf_500_data.ipynb)
-rigenerano e visualizzano i dati di `ptf_250_daily_classic` e `ptf_500_daily_classic`
-usando la politica salvata negli artefatti, senza rieseguire il solver.
-Gli output MV precedenti restano consultabili come risultati salvati, ma non
-sono input dei nuovi studi di stabilità.
-Gli sweep giornalieri a soglia alta restano un controllo senza conflitti.
-I preset di studio del grafo usano ID distinti e soglie da `0.61` a `0.69`,
-con centro a `0.65` per entrambe le taglie.
-
-I notebook dei rendimenti storici SR a [250 titoli](./notebooks/experiments/portfolio_sr/ptf_250_data.ipynb)
-e a [473 titoli](./notebooks/experiments/portfolio_sr/ptf_473_data.ipynb)
-ricalcolano i rendimenti di `ptf_250_classic` e `ptf_473_classic` dal CSV
-locale S&P 500 e verificano le statistiche annualizzate con quelle dei rispettivi run.
-
-Per il [notebook MV da 250 asset](./notebooks/experiments/portfolio_mv/ptf_250_stability.ipynb), la guida allo
-[sweep di stabilità](./docs/experiments/portfolio-stability.md#notebook-mv-da-250-asset)
-descrive come produrre e visualizzare gli artefatti per quattro assi di
-taratura a problema fisso e per la verifica separata sui seed, con una
-baseline abbinata a ogni istanza. I nuovi run, riferimenti inclusi, sono
-pubblicati in `outputs/portfolio_mv/stability/`.
-
-L'[analisi della soglia di correlazione per MV e SR](./docs/experiments/portfolio-stability.md)
-documenta gli sweep sui casi selezionati. Il [notebook MV da 500 asset](./notebooks/experiments/portfolio_mv/ptf_500_stability.ipynb)
-mostra anche lo sweep del tetto del residuo e l'appendice sui seed, senza
-rieseguire solver dal notebook.
 
 ## Documentazione
 

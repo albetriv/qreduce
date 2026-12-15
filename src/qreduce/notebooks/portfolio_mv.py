@@ -483,6 +483,19 @@ def plot_allocations(view: PortfolioRunView, baseline: PortfolioRunView | None =
     return fig, ax
 
 
+def comparison_table(rows: list[dict]):
+    """Build a compact comparison table without changing the source records."""
+    import pandas as pd
+
+    return pd.DataFrame(rows).drop(
+        columns=[
+            "tolerances", "ottimalita_originale", "ottimalita_residuo",
+            "runtime_totale_s", "valid_count", "invalid_count", "is_complete",
+        ],
+        errors="ignore",
+    )
+
+
 def comparison_summary(view: PortfolioRunView, baseline: PortfolioRunView | None = None) -> list[dict]:
     """Compare saved objectives only for identical problems and valid allocations."""
     try:

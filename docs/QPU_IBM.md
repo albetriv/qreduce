@@ -336,10 +336,13 @@ un'enumerazione classica in parallelo: uno shot rivela una sola bitstring.
      H_C\lvert\psi(\boldsymbol{\beta},\boldsymbol{\gamma})\rangle.
    $$
 
-3. L'ottimizzatore classico usa la stima per proporre nuovi angoli, fino
-   al criterio di arresto o al limite di valutazioni.
-4. Si campiona con i parametri scelti e si valutano classicamente le
-   configurazioni ottenute.
+3. L'ottimizzatore classico usa il costo medio, non quello della bitstring
+   più frequente, per proporre nuovi angoli fino al criterio di arresto o
+   al limite di valutazioni.
+4. Si esegue un campionamento separato con gli angoli che hanno dato il
+   costo medio più basso tra quelli valutati. Si valutano classicamente le
+   bitstring ottenute: il loro costo medio QUBO, pesato per frequenza, può
+   differire dalla stima precedente e non viene usato per aggiornare gli angoli.
 
 L'obiettivo è favorire le configurazioni a basso costo. Un costo medio
 più basso non garantisce però che l'ottimo sia la bitstring più probabile
