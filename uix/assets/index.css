@@ -94,9 +94,8 @@
   border-radius: 16px;
 }
 
-.home-intro h2 {
+.home-intro > h2 {
   margin-bottom: 16px;
-  font-size: clamp(1.45rem, 3vw, 2.3rem);
   line-height: 1.15;
 }
 
@@ -125,7 +124,33 @@
 
 .home-slide > h2 {
   margin-bottom: 12px;
+}
+
+.home-intro > h2,
+.home-slide > h2 {
   font-size: clamp(1.25rem, 2.5vw, 1.8rem);
+}
+
+.home-toc ol {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+}
+
+.home-toc li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.home-toc a {
+  display: inline-block;
+  padding: 10px 4px;
+  color: var(--blue);
+  font-weight: 700;
+  border-radius: 4px;
+}
+
+.home-toc a:hover {
+  background: var(--surface-2);
 }
 
 .home-slide p:not(.eyebrow):not(.qubo-formula) {
@@ -298,6 +323,7 @@
 
 .index-nav a:focus-visible,
 .home-controls button:focus-visible,
+.home-toc a:focus-visible,
 .home-experiments a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;

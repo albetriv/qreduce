@@ -107,23 +107,35 @@ test('catalog previews explicitly lack a configurator but retain their documenta
   assert.ok(facility.closest('.catalog-card:not(.catalog-card--preview)'));
 });
 
-test('home introduces the project with bullet points before the workflow', () => {
+test('the foundations slide introduces active domain reduction and explains three key points', () => {
   const index = readPage(indexUrl);
   const home = index.querySelector('#home');
   const intro = home.querySelector('.home-intro');
   const title = index.getElementById(intro.getAttribute('aria-labelledby'));
-  const principles = home.querySelector('ul.home-principles');
+  const principles = intro.querySelector('.home-scope + ul.home-principles');
   const workflow = home.querySelector('figure.workflow-figure');
   const following = index.defaultView.Node.DOCUMENT_POSITION_FOLLOWING;
 
   assert.ok(intro.contains(title));
   assert.ok(title.textContent.trim());
-  const items = principles.querySelectorAll(':scope > li');
-  assert.equal(items.length, 4);
-  for (const item of items) {
-    assert.ok(item.querySelector(':scope > strong')?.textContent.trim());
-    assert.ok(item.querySelector(':scope > strong + p')?.textContent.trim());
-  }
+  assert.equal(home.querySelectorAll('[data-home-slide]')[1], intro);
+  const scope = intro.querySelector('.home-scope').textContent.replace(/\s+/g, ' ');
+  assert.match(scope, /decisioni binarie di selezione o attivazione/);
+  assert.match(scope, /riduzione del dominio attivo/);
+  assert.deepEqual([...principles.querySelectorAll('li > strong')].map(label => label.textContent), [
+    'Ridurre lo spazio di ricerca senza risolvere il problema originale',
+    'Utilizzare il quantum computing per il problema del grafo',
+    'Core riusabile per diversi problemi e su diversi backend',
+  ]);
+  const paragraphs = [...principles.querySelectorAll(':scope > li > strong + p')];
+  assert.equal(paragraphs.length, 3);
+  const [reduction, quantum, backend] = paragraphs
+    .map(paragraph => paragraph.textContent.replace(/\s+/g, ' ').trim());
+  assert.match(reduction, /grafo di incompatibilità.*variabili decisionali originali lasciare libere/);
+  assert.match(reduction, /non codifica direttamente né la funzione obiettivo né i vincoli/);
+  assert.match(quantum, /problema ausiliario sul grafo \(MWIS\).*QPU/);
+  assert.match(quantum, /vincoli originali non diventano penalità/);
+  assert.match(backend, /adapter.*problemi diversi.*QPU, simulatore o solver classico/);
   assert.ok(title.compareDocumentPosition(principles) & following);
   assert.ok(principles.compareDocumentPosition(workflow) & following);
 });
@@ -176,7 +188,7 @@ test('home shows one slide at a time with button and keyboard navigation', () =>
   const next = controls.querySelector('[data-home-step="1"]');
   const status = controls.querySelector('[role="status"]');
   assert.deepEqual(slides.map(slide => slide.getAttribute('aria-labelledby')), [
-    'home-title', 'mis-mwis-title', 'workflow-title', 'engine-experiments-title',
+    'home-toc-title', 'home-title', 'mis-mwis-title', 'workflow-title', 'engine-experiments-title',
   ]);
 
   assert.equal(controls.hidden, true);
@@ -197,14 +209,60 @@ test('home shows one slide at a time with button and keyboard navigation', () =>
   assertSlide(2);
   next.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
   next.click();
-  assertSlide(4);
+  assertSlide(slides.length - 1);
   next.click();
-  assertSlide(4);
+  assertSlide(slides.length);
+  next.click();
+  assertSlide(slides.length);
   previous.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
-  assertSlide(3);
+  assertSlide(slides.length - 1);
   next.click();
-  assertSlide(4);
+  assertSlide(slides.length);
   assert.equal(window.location.href, indexUrl.href);
+});
+
+test('the first slide links to every other slide in order and moves focus to the selected heading', () => {
+  const { window } = new JSDOM(readFileSync(indexUrl, 'utf8'), { url: `${indexUrl.href}#home`, runScripts: 'outside-only' });
+  const { document } = window;
+  const script = document.querySelector('script[src]');
+  const [toc, ...slides] = document.querySelectorAll('#home [data-home-slide]');
+  const links = [...toc.querySelectorAll('nav ol a')];
+  const headings = slides.map(slide => slide.querySelector('h2'));
+  const previous = document.querySelector('[data-home-step="-1"]');
+  const status = document.querySelector('.home-slide-status');
+
+  assert.equal(toc.querySelector('h2').textContent, 'Indice delle slides');
+  assert.deepEqual(links.map(link => link.hash), headings.map(heading => `#${heading.id}`));
+  assert.ok(slides.every(slide => !slide.hidden));
+  window.eval(readFileSync(new URL(script.src), 'utf8'));
+  assert.equal(toc.hidden, false);
+
+  for (const [index, link] of links.entries()) {
+    link.focus();
+    link.click();
+    assert.ok(toc.hidden);
+    assert.deepEqual(slides.filter(slide => !slide.hidden), [slides[index]]);
+    assert.equal(document.activeElement, headings[index]);
+    assert.equal(status.textContent, `Slide ${index + 2} di ${slides.length + 1}: ${headings[index].textContent}`);
+    assert.equal(window.location.hash, '#home');
+
+    for (let step = 0; step <= index; step++) previous.click();
+    assert.equal(toc.hidden, false);
+  }
+});
+
+test('home can also open a slide directly by its heading fragment', async () => {
+  const { window } = new JSDOM(readFileSync(indexUrl, 'utf8'), { url: `${indexUrl.href}#workflow-title`, runScripts: 'outside-only' });
+  const { document } = window;
+  const script = document.querySelector('script[src]');
+  const currentHeading = () => document.querySelector('#home [data-home-slide]:not([hidden]) h2').id;
+  window.eval(readFileSync(new URL(script.src), 'utf8'));
+  assert.equal(currentHeading(), 'workflow-title');
+
+  const changed = new Promise(resolve => window.addEventListener('hashchange', resolve, { once: true }));
+  window.location.hash = '#mis-mwis-title';
+  await changed;
+  assert.equal(currentHeading(), 'mis-mwis-title');
 });
 
 test('the alternate workflow highlights the engine only in the reduced path', () => {

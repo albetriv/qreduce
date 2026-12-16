@@ -154,6 +154,7 @@ da filesystem senza server.
 
 La home [`uix/index.html`](../../uix/index.html) presenta i
 fondamenti di QReduce, il confronto grafico tra MIS e MWIS e lo schema operativo.
+La presentazione si apre con un indice che permette di saltare alla slide desiderata.
 La scheda [Configuratore](../../uix/index.html#configuratore) raccoglie
 i configuratori disponibili e le anteprime con la rispettiva documentazione.
 

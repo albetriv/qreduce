@@ -192,7 +192,8 @@ CLI. Le pagine sono statiche, apribili direttamente da filesystem senza server.
 La home [`uix/index.html`](./uix/index.html) presenta i fondamenti di QReduce,
 un confronto grafico tra MIS e MWIS e lo schema operativo. La slide finale
 affianca i percorsi con e senza riduzione e presenta i tre esperimenti disponibili.
-Le slide si sfogliano con **Precedente** e **Successiva**. La scheda
+La prima slide è un indice con link diretti ai temi della presentazione.
+Le slide si sfogliano anche con **Precedente** e **Successiva**. La scheda
 [Configuratore](./uix/index.html#configuratore) elenca i configuratori disponibili.
 
 I configuratori offrono informazioni sui parametri e

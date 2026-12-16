@@ -700,6 +700,10 @@ class TestUIXHtmlContent:
         assert parser.links == [
             ["#home", "Home"],
             ["#configuratore", "Configuratore"],
+            ["#home-title", "I fondamenti di QReduce"],
+            ["#mis-mwis-title", "Dal grafo alla QUBO: MIS e MWIS"],
+            ["#workflow-title", "Workflow di QReduce"],
+            ["#engine-experiments-title", "Esperimenti end-to-end"],
             *(card[0] for card in parser.cards[:3]),
             ["../README.md", "README progetto"],
             *(link for card in parser.cards for link in card),
