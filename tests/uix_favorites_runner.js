@@ -110,7 +110,54 @@ async function main() {
     await verifyIbmLocal();
     await verifyRemovedGeneratorSelector();
   }
+  if (family === "facility_location") await verifyFacilityInstanceImport();
   await verifyFavorites();
+}
+
+async function verifyFacilityInstanceImport() {
+  const instancePath = "data/benchmarks/or_library/capacitated_facility_location/capb_5000.txt";
+  const catalog = [
+    {label: "instance.txt", path: "instance.txt", facilities: 16},
+    {label: "capb_5000.txt", path: instancePath, facilities: 100},
+  ];
+  const app = launch(new Map(), "normal", catalog);
+  app.set("instancePath", instancePath);
+  app.set("runId", "capb5000_classic");
+  app.set("maxEndToEndRuntime", "0");
+  app.set("classicalTimeLimit", "0");
+  app.save("capb5000_classic");
+  const archive = JSON.parse(app.store.get(key));
+  const [entry] = archive.entries;
+  entry.fields.instancePath = "/old checkout/qreduce/" + instancePath;
+  entry.command = entry.command.replace(instancePath, `'${entry.fields.instancePath}'`);
+
+  app.set("instancePath", "instance.txt");
+  app.set("runId", "current_run");
+  await app.importData(archive);
+  assert.match(app.$("favoritesMessage").textContent, /Importati 1 preferiti/);
+  assert.equal(app.$("runId").value, "current_run");
+  const saved = app.store.get(key);
+  const imported = JSON.parse(saved).entries.find(item => item.name === "capb5000_classic (2)");
+  assert.equal(imported.fields.instancePath, instancePath);
+  assert.equal(imported.command, entry.command);
+  app.select(imported.name);
+  app.$("loadFavorite").click();
+  assert.equal(app.$("instancePath").value, instancePath);
+  assert.equal(app.$("runId").value, "capb5000_classic");
+  const preview = app.$("cliPreview").textContent;
+  assert.match(preview, /capb_5000\.txt --run-id capb5000_classic.*--max-end-to-end-runtime-seconds 0.*--classical-time-limit-seconds 0/);
+  assert.doesNotMatch(preview, /old checkout/);
+
+  // Neither a matching filename nor a partial directory component is enough.
+  for (const path of ["/other/capb_5000.txt", "/other/not" + instancePath]) {
+    const invalid = { ...entry, name: "Invalid", fields: { ...entry.fields, instancePath: path } };
+    await app.importData({ ...archive, entries: [entry, invalid] });
+    assert.match(app.$("favoritesMessage").textContent, /rifiutata.*catalogo/);
+    assert.equal(app.store.get(key), saved);
+    assert.equal(app.$("cliPreview").textContent, preview);
+  }
+  assert.deepEqual(app.errors, []);
+  app.dom.window.close();
 }
 
 async function verifyRemovedGeneratorSelector() {

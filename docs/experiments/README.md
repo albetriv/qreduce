@@ -193,6 +193,11 @@ Il JSON include identificatore applicazione, versione (1), famiglia e preferiti.
 L'import valida tutti i dati prima di applicarli e rifiuta versioni/famiglie,
 campi o opzioni incompatibili senza modifiche parziali. I duplicati vengono
 rinominati con suffissi `(2)`, `(3)`, ecc., senza eliminare quelli esistenti.
+In **Facility Location**, un percorso assoluto POSIX è accettato se termina
+con il percorso relativo completo di una sola voce del catalogo, a partire
+da un separatore di directory. Viene salvato il percorso del catalogo; il
+comando storico nel JSON resta invariato. Dopo l'importazione, seleziona il
+preferito e premi **Carica** per applicarlo.
 Limiti: nomi di 160 caratteri, 1000 preferiti, archivio e file importati di 5 MiB.
 Se la scrittura non e disponibile ma i dati sono leggibili, i preferiti esistenti
 restano consultabili ed esportabili.

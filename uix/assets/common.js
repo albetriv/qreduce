@@ -909,6 +909,17 @@ var QReduceCommon = (function () {
     function message(text) { $("favoritesMessage").textContent = text; }
     function storageStatus(text) { $("favoritesStorage").textContent = text; }
     function normalized(name) { return name.trim().toLocaleLowerCase("it"); }
+    function catalogInstancePath(field, saved) {
+      var paths = Array.from(field.options, function (option) { return option.value; });
+      if (paths.includes(saved)) return saved;
+      if (typeof saved === "string" && saved.startsWith("/")) {
+        // A CLI run may record a different checkout's absolute path. Match the
+        // full relative catalog path at a directory boundary, not just its name.
+        var matches = paths.filter(function (path) { return saved.endsWith("/" + path); });
+        if (matches.length === 1) return matches[0];
+      }
+      throw new Error("Valore incompatibile: instancePath. Nessuna corrispondenza univoca nel catalogo delle istanze.");
+    }
     function hasRemovedGeneratorSelector(savedFields, command) {
       if (Object.prototype.hasOwnProperty.call(savedFields, "dataGeneratorVersion")) return true;
       // Check the original snapshot too, without matching text inside a quoted value.
@@ -966,6 +977,9 @@ var QReduceCommon = (function () {
             throw new Error("Campo mancante: " + field.id);
           }
           var saved = savedFields[field.id];
+          if (family === "facility_location" && field.id === "instancePath") {
+            saved = savedFields[field.id] = catalogInstancePath(field, saved);
+          }
           if (family === "portfolio_sr" && field.id === "misSolver" && saved !== sharpeUiSolver) {
             throw new Error("Backend MIS incompatibile con Portfolio SR (solo D-Wave): " + saved);
           }
