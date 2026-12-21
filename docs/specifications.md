@@ -21,6 +21,13 @@ La tabella dei dettagli di Portfolio MV mostra, accanto alla cardinalità,
 i limiti di investimento per asset selezionato letti da `problem.json`.
 La differenza tra run è numerica solo per limiti uniformi registrati in entrambi.
 
+Portfolio SR supporta una terza policy opzionale per gli archi MWIS,
+`substitution_cliques`. Per ogni dominio corrente usa il rilassamento
+continuo del modello classico con i fissaggi correnti e costruisce clique
+disgiunte solo con coppie reciprocamente ammissibili. Il solver MWIS e i
+pesi dei nodi restano invariati. I metadati della policy e le diagnostiche del
+rilassamento e delle clique non sono richiesti agli artefatti storici.
+
 I cataloghi dei run validano solo le cartelle visibili e non simboliche al
 primo livello della root dell'esperimento che contengono `run_manifest.json`.
 Non scansionano i contenitori annidati. Il runner MV da 250 asset pubblica i

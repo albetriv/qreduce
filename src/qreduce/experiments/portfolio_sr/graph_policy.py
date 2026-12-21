@@ -8,17 +8,19 @@ This module builds the reduction graph for the MWIS auxiliary problem:
 Edge semantics:
 - correlation_only: edge if positive correlation >= threshold
 - near_duplicate: edge if correlation AND similar return/variance
+- substitution_cliques: edge if both assets land in the same clique
 
 Important design decisions:
 - Correlations are NOT taken in absolute value by default
 - Only positive correlations create edges (redundancy, not hedging)
-- Sector membership does NOT generate edges or penalties
+- Sector constraints can prevent substitutions, but do not generate penalties
 - The graph is purely for domain reduction, not financial objectives
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from qreduce.experiments.portfolio_sr.cliques import partition_substitution_cliques
 from qreduce.experiments.portfolio_sr.formulation import compute_retention_scores
 from qreduce.experiments.portfolio_sr.models import (
     SharpeGraphPolicy,
@@ -52,6 +54,7 @@ def build_sharpe_reduction_graph(
     policy: SharpeGraphPolicy,
     *,
     available_tickers: Sequence[str] | None = None,
+    x_ref: Mapping[str, float] | None = None,
 ) -> ReductionGraph:
     """Build MWIS reduction graph for Sharpe portfolio.
 
@@ -59,6 +62,7 @@ def build_sharpe_reduction_graph(
         problem: The Sharpe portfolio problem (original or transformed).
         policy: Graph construction policy.
         available_tickers: Optional subset of tickers to include.
+        x_ref: Reference portfolio weights, required only for substitution cliques.
             If None, uses all tickers from the problem.
 
     Returns:
@@ -84,6 +88,18 @@ def build_sharpe_reduction_graph(
     # Compute node weights (individual Sharpe ratios)
     all_scores = compute_retention_scores(original, score_type="individual_sharpe")
     node_weights = {t: all_scores[t] for t in available}
+
+    if policy.edge_mode == "substitution_cliques":
+        if x_ref is None:
+            raise ValueError("substitution_cliques requires reference weights.")
+        available_set = set(available)
+        available = tuple(t for t in original.tickers if t in available_set)
+        _, reasons = partition_substitution_cliques(original, available, x_ref, policy)
+        return ReductionGraph(
+            node_ids=available, node_weights=node_weights, edges=tuple(sorted(reasons)),
+            edge_reasons=reasons, graph_policy_id=policy.policy_id,
+            graph_policy_version=policy.policy_version,
+        )
 
     # Build edges
     edges: list[tuple[str, str]] = []
@@ -222,25 +238,32 @@ def default_sharpe_graph_policy(
     edge_mode: str = "near_duplicate",
     near_duplicate_max_return_diff: float = 0.15,
     near_duplicate_max_variance_diff: float = 0.15,
+    clique_max_distance: float | None = None,
+    clique_max_size: int | None = None,
 ) -> SharpeGraphPolicy:
     """Create a default graph policy for Sharpe portfolio.
 
     Args:
         correlation_threshold: Minimum positive correlation for edge.
-        edge_mode: Either "correlation_only" or "near_duplicate".
+        edge_mode: Correlation, near-duplicate, or substitution cliques.
         near_duplicate_max_return_diff: Max relative return difference.
         near_duplicate_max_variance_diff: Max relative variance difference.
+        clique_max_distance: Maximum substitution distance, default 0.48 in clique mode.
+        clique_max_size: Maximum clique cardinality, default 8 in clique mode.
 
     Returns:
         SharpeGraphPolicy with the specified parameters.
     """
     return SharpeGraphPolicy(
-        policy_id="sharpe_portfolio_graph_policy",
+        policy_id=("sharpe_portfolio_substitution_cliques" if edge_mode == "substitution_cliques"
+                   else "sharpe_portfolio_graph_policy"),
         policy_version="1",
         correlation_threshold=correlation_threshold,
         edge_mode=edge_mode,  # type: ignore[arg-type]
         near_duplicate_max_return_diff=near_duplicate_max_return_diff,
         near_duplicate_max_variance_diff=near_duplicate_max_variance_diff,
+        clique_max_distance=clique_max_distance,
+        clique_max_size=clique_max_size,
     )
 
 

@@ -146,8 +146,8 @@ d^\mu_{ij}=\frac{|\mu_i-\mu_j|}{\max(|\mu_i|,|\mu_j|,\epsilon)}, \qquad
 d^v_{ij}=\frac{|v_i-v_j|}{\max(v_i,v_j,\epsilon)}.
 $$
 
-Nel round $r$, l'arco $\{i,j\}$ è presente se e solo se vale la condizione
-della modalità scelta:
+Nelle due modalità storiche, nel round $r$ l'arco $\{i,j\}$ è presente
+se e solo se vale la condizione corrispondente:
 
 $$
 \begin{aligned}
@@ -167,6 +167,34 @@ $$
   è la differenza relativa massima di varianza.
 
 `near_duplicate` è la modalità predefinita.
+
+#### Clique di sostituibilità (`substitution_cliques`)
+
+Per una coppia con rendimenti attesi positivi `mu_i`, `mu_j`:
+
+```text
+a_i = Sigma_ii / mu_i^2
+a_j = Sigma_jj / mu_j^2
+b_ij = Sigma_ij / (mu_i * mu_j)
+D_ij = max(a_i + a_j - 2 * b_ij, 0) / (a_i + a_j)
+```
+
+I due nodi possono stare nella stessa clique solo se distanza valida non superiore alla soglia,
+dello stesso settore se almeno uno dei settori ha un minimo positivo o un
+massimo inferiore a 1, e per cui valgono entrambi i controlli locali di
+capacità (tolleranza assoluta `1e-7`):
+
+```text
+x_ref_i + x_ref_j * mu_j / mu_i <= u_i
+x_ref_j + x_ref_i * mu_i / mu_j <= u_j
+```
+
+Le coppie ammissibili sono visitate per distanza crescente, a parità per
+ticker. Due gruppi distinti si fondono solo se ogni coppia incrociata è
+ammissibile e la dimensione risultante non supera il limite. Si emettono
+esclusivamente gli archi interni alle clique disgiunte. Il MWIS può quindi
+selezionare al massimo un nodo per clique in ciascun campione indipendente.
+Non è un vincolo del portafoglio originale, né una garanzia sull'ottimo.
 
 ### Ruolo del MWIS
 
@@ -221,10 +249,12 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 | `--max-selected-assets`, `--max-positions` | Massimo di asset selezionati, intero positivo non superiore al numero di asset del problema. Omesso: nessun massimo. `--max-positions` è l'alias di compatibilità; se si usano entrambe le opzioni i valori devono coincidere. |
 | `--risk-free-rate` | Tasso privo di rischio; default 0.0, unico valore attualmente accettato. |
 | `--sector-min`, `--sector-max` | Limiti opzionali come coppie `settore=valore` separate da virgole. Ogni valore è finito tra 0 e 1; per ogni settore minimo non superiore al massimo e somma dei minimi non superiore a 1. Un estremo omesso vale rispettivamente 0 o 1. Un minimo positivo richiede asset del settore nell'universo selezionato. |
-| `--edge-mode` | `correlation_only` oppure `near_duplicate` (default): criterio degli archi del grafo di riduzione. |
+| `--edge-mode` | `correlation_only`, `near_duplicate` (default) o `substitution_cliques`: criterio degli archi del grafo di riduzione. |
 | `--correlation-threshold` | Soglia di correlazione con segno, finita tra 0 e 1; default 0.80. |
 | `--near-duplicate-max-return-diff` | Massima differenza relativa di rendimento per `near_duplicate`, finita e non negativa; default 0.15. |
 | `--near-duplicate-max-variance-diff` | Massima differenza relativa di varianza per `near_duplicate`, finita e non negativa; default 0.15. |
+| `--clique-max-distance` | Soglia di sostituibilità finita in `[0, 2]`, default `0.48`. Solo con `substitution_cliques` e riduzione attiva. |
+| `--clique-max-size` | Intero almeno `2`, default `8`. Limita la dimensione del gruppo, non del portafoglio o del dominio candidato. Solo con `substitution_cliques` e riduzione attiva. |
 
 ### 5.3 Solver e riduzione
 

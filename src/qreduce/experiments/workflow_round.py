@@ -31,6 +31,7 @@ from qreduce.reduction import (
     cumulative_fixing_manifest,
     run_reduction,
 )
+from qreduce.reduction.context import GraphBuildContext
 from qreduce.solving.mwis import (
     MISBackendResult,
     MISCompilationResult,
@@ -129,6 +130,7 @@ def _initial_counts(
 def _request_proposal(
     problem: object, adapter: ExperimentAdapter, config: ExperimentConfig,
     round_index: int, started_at: float, registry: MISSolverRegistry | None,
+    classical_registry: ClassicalSolverRegistry | None,
 ) -> ReductionResult:
     limit = config.reduction.max_end_to_end_runtime_seconds
     remaining = limit - (perf_counter() - started_at) if limit else 0.0
@@ -136,8 +138,13 @@ def _request_proposal(
         return ReductionResult(config.for_round(round_index), ReductionStage.MIS,
                                TerminalReason.END_TO_END_TIME_LIMIT_EXHAUSTED,
                                "Time limit exhausted before MWIS reduction.")
-    return run_reduction(problem, adapter, config.for_round(round_index, budget_seconds=remaining),
-                         mis_solver_registry=registry)
+    return run_reduction(
+        problem, adapter, config.for_round(round_index, budget_seconds=remaining),
+        mis_solver_registry=registry, graph_context=GraphBuildContext(
+            config.classical_solve, config.run_identity.run_id, round_index,
+            deadline=started_at + limit if limit else None, registry=classical_registry,
+        ),
+    )
 
 
 def _apply_proposal(

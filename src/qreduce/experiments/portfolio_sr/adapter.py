@@ -10,11 +10,13 @@ This adapter enables QReduce domain reduction for Sharpe ratio optimization:
 Key design decisions:
 - Retention = availability for investment, not mandatory allocation
 - Excluded ticker: x_scaled = 0 and delta = 0 (if cardinality)
-- Sector constraints are checked in domain validation, not graph
-- Graph policy determines edge semantics (correlation vs near-duplicate)
+- Sector constraints are checked in domain validation and can restrict clique pairing
+- Graph policy determines edge semantics without changing the classical problem
 """
 
+from collections import Counter
 from collections.abc import Mapping
+from time import perf_counter
 
 from qreduce.domains.contracts import (
     DomainEvaluationMetric,
@@ -24,7 +26,7 @@ from qreduce.domains.contracts import (
     FixingManifest,
     LogicalVariableCounts,
 )
-from qreduce.experiments.portfolio_sr.graph_policy import build_sharpe_reduction_graph
+from qreduce.experiments.portfolio_sr.graph_policy import build_sharpe_reduction_graph, compute_graph_statistics
 from qreduce.experiments.portfolio_sr.models import (
     SharpeGraphPolicy,
     SharpePortfolioProblem,
@@ -32,8 +34,10 @@ from qreduce.experiments.portfolio_sr.models import (
     TransformedSharpeProblem,
 )
 from qreduce.experiments.portfolio_sr.postcheck import validate_sharpe_solution
+from qreduce.experiments.portfolio_sr.relaxation import solve_reference_weights
 from qreduce.models import ClassicalSolveOptions
 from qreduce.mwis import ReductionGraph
+from qreduce.reduction.context import GraphBuildContext
 from qreduce.solving.residual.contracts import ClassicalSolveResult
 
 
@@ -304,16 +308,56 @@ class SharpePortfolioAdapter:
 
         Args:
             problem: Original or transformed problem.
-            state: Unused pipeline state.
+            state: Optional graph build resources for the reference solve.
 
         Returns:
             ReductionGraph for MWIS solving.
         """
-        del state
         available = self.identify_reducible_items(problem)
+        if self._graph_policy.edge_mode == "substitution_cliques":
+            if not isinstance(state, GraphBuildContext):
+                raise ValueError("Substitution cliques require a classical graph build context.")
+            started_at = perf_counter()
+            try:
+                transformed = problem if isinstance(problem, TransformedSharpeProblem) else TransformedSharpeProblem(
+                    original_problem=problem,
+                    retained_tickers=tuple(available),
+                    fixing_manifest=FixingManifest(
+                        retained_item_ids=tuple(available), excluded_item_ids=(), entries=(),
+                        origin="graph_reference", round_index=state.round_index,
+                    ),
+                    variable_mapping=SharpeVariableMapping.for_problem(problem),
+                )
+                x_ref = solve_reference_weights(transformed, state)
+                graph = build_sharpe_reduction_graph(
+                    problem, self._graph_policy, available_tickers=available, x_ref=x_ref,
+                )
+                # In a disjoint union of cliques, each vertex has degree size - 1.
+                degrees = dict.fromkeys(graph.node_ids, 0)
+                for left, right in graph.edges:
+                    degrees[left] += 1
+                    degrees[right] += 1
+                distribution = {str(size): count // size for size, count in sorted(
+                    Counter(degree + 1 for degree in degrees.values()).items()
+                )}
+                state.metrics.update(
+                    clique_count=sum(distribution.values()), clique_size_distribution=distribution,
+                    graph_statistics=compute_graph_statistics(graph),
+                )
+                return graph
+            finally:
+                state.metrics["graph_build_time_seconds"] = perf_counter() - started_at
         return build_sharpe_reduction_graph(
             problem, self._graph_policy, available_tickers=available
         )
+
+    def build_conflict_graph_with_context(
+        self, problem: SharpePortfolioProblem | TransformedSharpeProblem, context: GraphBuildContext,
+    ) -> ReductionGraph:
+        """Opt into contextual construction without changing the general adapter contract."""
+        if self._graph_policy.edge_mode != "substitution_cliques":
+            return self.build_conflict_graph(problem)
+        return self.build_conflict_graph(problem, state=context)
 
     def declare_protected_items(
         self,

@@ -272,13 +272,15 @@
                 <strong>Non utilizzata in modalità baseline.</strong>
               </p>
               <div class="form-grid">
-                <!-- PARAM_DESC: Semantica archi: near_duplicate (correlazione + similarità) o correlation_only. -->
+                <!-- PARAM_DESC: Semantica archi: near_duplicate, correlation_only o substitution_cliques. -->
                 <div class="field">
                   <label for="edgeMode">Semantica archi <span class="param">--edge-mode</span></label>
                   <select id="edgeMode">
                     <option value="near_duplicate">near_duplicate (default)</option>
                     <option value="correlation_only">correlation_only</option>
+                    <option value="substitution_cliques">Clique di sostituibilità</option>
                   </select>
+                  <p class="help">La policy definisce gli archi del grafo, non il backend MIS.</p>
                 </div>
                 <!-- PARAM_DESC: Soglia correlazione positiva per archi. -->
                 <div class="field">
@@ -292,6 +294,17 @@
                   <label for="returnDiff">Max diff. rendimento <span class="param">--near-duplicate-max-return-diff</span></label>
                   <input id="returnDiff" type="number" value="0.15" min="0" step="0.01">
                   <p class="help">Default: 0.15</p>
+                </div>
+                <div class="field clique-param" hidden>
+                  <label for="cliqueMaxDistance">Distanza massima <span class="param">--clique-max-distance</span></label>
+                  <input id="cliqueMaxDistance" type="number" value="0.48" min="0" max="2" step="any" data-favorite-default="0.48" disabled>
+                  <p class="error"></p>
+                </div>
+                <div class="field clique-param" hidden>
+                  <label for="cliqueMaxSize">Dimensione massima della clique <span class="param">--clique-max-size</span></label>
+                  <input id="cliqueMaxSize" type="number" value="8" min="2" step="1" data-favorite-default="8" disabled>
+                  <p class="help">Limite del gruppo, non del portafoglio né del dominio candidato.</p>
+                  <p class="error"></p>
                 </div>
                 <!-- PARAM_DESC: Max differenza varianza relativa per near_duplicate. -->
                 <div class="field near-duplicate">
@@ -668,6 +681,8 @@
       correlationThreshold: 0.80,
       returnDiff: 0.15,
       varianceDiff: 0.15,
+      cliqueMaxDistance: 0.48,
+      cliqueMaxSize: 8,
       maxRounds: 1,
       maxRuntime: 120,
       recoveryInfeasible: 'fail',
@@ -773,6 +788,7 @@
       $('misSolver').disabled = !reduction;
       C.updateIbmControls(reduction);
       const nearDup = isNearDuplicateMode();
+      const cliques = $('edgeMode').value === 'substitution_cliques';
 
       // Update selection mode (count vs explicit tickers)
       updateSelectionMode();
@@ -790,6 +806,11 @@
           // Near-duplicate controls have additional condition
           if (el.closest('.near-duplicate')) {
             el.disabled = !reduction || !nearDup;
+          } else if (el.closest('.clique-param')) {
+            el.closest('.clique-param').hidden = !cliques;
+            el.disabled = !reduction || !cliques;
+          } else if (el.id === 'correlationThreshold') {
+            el.disabled = !reduction || cliques;
           } else {
             el.disabled = !reduction;
           }
@@ -997,7 +1018,16 @@
       // Graph policy validation: only when reduction is active
       if (isReductionActive()) {
         // Correlation threshold
-        if (!readNumber('correlationThreshold', 0, 1, false).valid) {
+        if ($('edgeMode').value === 'substitution_cliques') {
+          if (!readNumber('cliqueMaxDistance', 0, 2, false).valid) {
+            setError('cliqueMaxDistance', 'Deve essere tra 0 e 2');
+            valid = false;
+          }
+          if (!readNumber('cliqueMaxSize', 2, Infinity, true).valid) {
+            setError('cliqueMaxSize', 'Inserisci un intero >= 2');
+            valid = false;
+          }
+        } else if (!readNumber('correlationThreshold', 0, 1, false).valid) {
           setError('correlationThreshold', 'Deve essere tra 0 e 1');
           valid = false;
         }
@@ -1196,7 +1226,10 @@
         if ($('edgeMode').value !== DEFAULTS.edgeMode) {
           args.push({ flag: '--edge-mode', value: $('edgeMode').value });
         }
-        if (parseFloat($('correlationThreshold').value) !== DEFAULTS.correlationThreshold) {
+        if ($('edgeMode').value === 'substitution_cliques') {
+          args.push({ flag: '--clique-max-distance', value: Number($('cliqueMaxDistance').value) });
+          args.push({ flag: '--clique-max-size', value: Number($('cliqueMaxSize').value) });
+        } else if (parseFloat($('correlationThreshold').value) !== DEFAULTS.correlationThreshold) {
           args.push({ flag: '--correlation-threshold', value: parseFloat($('correlationThreshold').value) });
         }
         if (isNearDuplicateMode()) {
@@ -1429,6 +1462,8 @@
       $('correlationThreshold').value = DEFAULTS.correlationThreshold;
       $('returnDiff').value = DEFAULTS.returnDiff;
       $('varianceDiff').value = DEFAULTS.varianceDiff;
+      $('cliqueMaxDistance').value = DEFAULTS.cliqueMaxDistance;
+      $('cliqueMaxSize').value = DEFAULTS.cliqueMaxSize;
       $('maxRounds').value = DEFAULTS.maxRounds;
       $('minItems').value = '';
       $('maxItems').value = '';

@@ -466,14 +466,18 @@ def default_graph_policy_for_sharpe(
     correlation_threshold: float = 0.80,
     near_duplicate_max_return_diff: float = 0.15,
     near_duplicate_max_variance_diff: float = 0.15,
+    clique_max_distance: float | None = None,
+    clique_max_size: int | None = None,
 ) -> SharpeGraphPolicy:
     """Create graph policy for Sharpe portfolio.
 
     Args:
-        edge_mode: Edge semantics ("correlation_only" or "near_duplicate").
+        edge_mode: Correlation, near-duplicate, or substitution cliques.
         correlation_threshold: Minimum positive correlation for edge.
         near_duplicate_max_return_diff: Max relative return difference.
         near_duplicate_max_variance_diff: Max relative variance difference.
+        clique_max_distance: Maximum substitution distance, default 0.48 in clique mode.
+        clique_max_size: Maximum clique cardinality, default 8 in clique mode.
 
     Returns:
         SharpeGraphPolicy with specified parameters.
@@ -483,4 +487,6 @@ def default_graph_policy_for_sharpe(
         correlation_threshold=correlation_threshold,
         near_duplicate_max_return_diff=near_duplicate_max_return_diff,
         near_duplicate_max_variance_diff=near_duplicate_max_variance_diff,
+        clique_max_distance=clique_max_distance,
+        clique_max_size=clique_max_size,
     )

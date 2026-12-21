@@ -29,7 +29,7 @@ from qreduce.mwis import CanonicalMWISProblem, build_mwis_qubo, qubo_to_ising
 from qreduce.mwis.energy import ising_energy, qubo_energy
 from qreduce.mwis.ising import delta_to_spin
 from qreduce.mwis.validation import validate_binary_selection
-from qreduce.reduction.context import compute_input_hash
+from qreduce.reduction.context import GraphBuildContext, compute_input_hash
 from qreduce.reduction.recovery import expand_ranked_domain, rank_recovery_items
 from qreduce.reduction.rounds import validate_round_manifest
 from qreduce.solving.mwis import (
@@ -180,6 +180,7 @@ def run_reduction(
     config: ReductionConfig,
     *,
     mis_solver_registry: MISSolverRegistry | None = None,
+    graph_context: GraphBuildContext | None = None,
 ) -> ReductionResult:
     """Propose one round of fixings without applying them or solving the residual."""
     started_at = perf_counter()
@@ -189,8 +190,10 @@ def run_reduction(
     config = resolve_mis_sampling(config)
     with logging_context(run_id=config.run_identity.run_id, round_index=config.round_index):
         input_hash = compute_input_hash(adapter, problem)
-        result = _propose(problem, adapter, config, mis_solver_registry, started_at)
+        result = _propose(problem, adapter, config, mis_solver_registry, started_at, graph_context)
     metrics = dict(result.metrics)
+    if graph_context is not None and graph_context.metrics:
+        metrics["graph_build"] = dict(graph_context.metrics)
     if result.mis_execution_result is not None:
         execution = result.mis_execution_result
         received_count = len({(sample.node_order, sample.delta) for sample in execution.samples})
@@ -289,6 +292,7 @@ def _validate_proposal(
 def _propose(
     problem: object, adapter: ReductionAdapter, config: ReductionConfig,
     mis_solver_registry: MISSolverRegistry | None, started_at: float,
+    graph_context: GraphBuildContext | None,
 ) -> ReductionResult:
     assert config.mis_solver_id is not None and config.mis_execution is not None
     mis_solver_registry = mis_solver_registry or builtin_mis_solver_registry()
@@ -304,7 +308,7 @@ def _propose(
     with logging_context(stage="graph_construction"):
         logger.debug("Building conflict graph")
         try:
-            canonical_problem = build_canonical_mwis_problem(problem, adapter, config)
+            canonical_problem = build_canonical_mwis_problem(problem, adapter, config, graph_context=graph_context)
             graph = canonical_problem.graph
             item_ids = tuple(adapter.identify_reducible_items(problem))
             if len(set(item_ids)) != len(item_ids) or set(item_ids) != set(graph.node_ids):
@@ -652,9 +656,15 @@ def _select_problem_form(supported_forms: frozenset[ProblemForm]) -> ProblemForm
 
 def build_canonical_mwis_problem(
     problem: object, adapter: ReductionAdapter, config: ReductionConfig,
+    *, graph_context: GraphBuildContext | None = None,
 ) -> CanonicalMWISProblem:
     """Build the same canonical problem for reduction and compile-only preflight."""
-    graph = adapter.build_conflict_graph(problem)
+    contextual_builder = getattr(adapter, "build_conflict_graph_with_context", None)
+    graph = (
+        contextual_builder(problem, graph_context)
+        if graph_context is not None and callable(contextual_builder)
+        else adapter.build_conflict_graph(problem)
+    )
     qubo = build_mwis_qubo(
         graph, _resolved_lambda_edge(config),
         allow_noncertifying_penalty=config.allow_noncertifying_penalty,

@@ -32,6 +32,7 @@ from qreduce.experiments.portfolio_sr.execution import (
 from qreduce.experiments.portfolio_sr.inputs import (
     SharpePortfolioInputs,
     build_sharpe_portfolio_inputs,
+    default_graph_policy_for_sharpe,
 )
 from qreduce.experiments.portfolio_sr.models import (
     ReturnConvention,
@@ -55,6 +56,7 @@ __all__ = [
     "TransformedSharpeProblem",
     # Inputs
     "build_sharpe_portfolio_inputs",
+    "default_graph_policy_for_sharpe",
     # Datasets
     "load_sp500_prices",
     # Execution

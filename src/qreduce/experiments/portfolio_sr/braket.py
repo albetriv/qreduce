@@ -4,6 +4,7 @@ import re
 from dataclasses import asdict, dataclass, replace
 from math import isfinite
 from pathlib import Path
+from time import perf_counter
 from typing import Literal
 
 from qreduce.artifacts.metadata import sha256_hex
@@ -13,6 +14,7 @@ from qreduce.experiments.portfolio_mv.braket_ptf12 import _check_target
 from qreduce.experiments.portfolio_mv.identity import PortfolioIdentity
 from qreduce.experiments.runner import run_experiment
 from qreduce.reduction import build_canonical_mwis_problem
+from qreduce.reduction.context import GraphBuildContext
 from qreduce.solving.mwis.aws_braket_backend import (
     SV1_ARN,
     AWSBraketHybridMISBackend,
@@ -74,7 +76,12 @@ def run_sharpe_braket(experiment_id, inputs, config, options, *, output_root, me
     validation = validate_experiment_config(config)
     if not validation.is_valid:
         raise ValueError("; ".join(issue.message for issue in validation.issues))
-    canonical = build_canonical_mwis_problem(inputs.problem, inputs.adapter, config.for_round(0))
+    limit = config.reduction.max_end_to_end_runtime_seconds
+    canonical = build_canonical_mwis_problem(
+        inputs.problem, inputs.adapter, config.for_round(0), graph_context=GraphBuildContext(
+            config.classical_solve, run_id, 0, deadline=perf_counter() + limit if limit else None,
+        ),
+    )
     identity = asdict(PortfolioIdentity(
         sha256_hex(inputs.problem), sha256_hex(canonical.graph.to_dict()), sha256_hex(canonical.qubo.to_dict()),
     ))

@@ -155,13 +155,13 @@ function main() {
     const currentValues = {};
     ["lowerBound", "upperBound", "minSelectedAssets", "maxSelectedAssets", "maxPositions",
       "runId", "assetCount", "riskAversion", "generationSeed", "maxRounds", "edgeMode",
-     "correlationThreshold", "misSolver", "classicalSolver", "embeddingProfile", "pasqalShots",
+     "correlationThreshold", "cliqueMaxDistance", "cliqueMaxSize", "misSolver", "classicalSolver", "embeddingProfile", "pasqalShots",
      "maxEndToEndRuntime", "maxRuntime", "numSourceMisCandidates"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) {
         currentValues[id] = el.type === "checkbox" ? el.checked : el.value;
         // Also capture disabled state for embedding profile and pasqalShots
-        if (id === "embeddingProfile" || id === "pasqalShots") {
+        if (["embeddingProfile", "pasqalShots", "cliqueMaxDistance", "cliqueMaxSize", "correlationThreshold"].includes(id)) {
           currentValues[id + "Disabled"] = el.disabled;
         }
       }

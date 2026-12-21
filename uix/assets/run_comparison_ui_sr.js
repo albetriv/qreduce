@@ -178,6 +178,8 @@
       ['Soglia correlazione', 'correlation_threshold'],
       ['Differenza massima rendimento', 'near_duplicate_max_return_diff'],
       ['Differenza massima varianza', 'near_duplicate_max_variance_diff'],
+      ['Distanza massima di sostituibilità', 'clique_max_distance'],
+      ['Dimensione massima della clique', 'clique_max_size'],
       ['Policy peso nodi', 'node_weight_policy_id'],
       ['Normalizzazione peso nodi', 'node_weight_normalization']
     ];
@@ -213,6 +215,17 @@
           const selected = candidates && candidates.filter(c => c.selection_status === 'selected');
           el(parent, 'h4', 'Round ' + fmt(round.index));
           QReduceCommon.renderMwisGraph(parent, round.graph);
+          const build = round.graphBuild;
+          if (build) {
+            const sizes = build.clique_size_distribution;
+            table(['Costruzione a clique', 'Valore'], [
+              ['Stato rilassamento', build.relaxation_status],
+              ['Tempo rilassamento (s)', build.relaxation_time_seconds],
+              ['Tempo costruzione grafo (s)', build.graph_build_time_seconds],
+              ['Numero di clique (inclusi i singoletti)', build.clique_count],
+              ['Distribuzione dimensione: numero di clique', sizes && Object.entries(sizes).map(([size, n]) => size + ': ' + n).join(', ')]
+            ], parent);
+          }
           table(['Dato del round ' + fmt(round.index), 'Valore'], [
             ...(round.chainStrength ? [
               ['Politica forza delle catene', round.chainStrength.policy],

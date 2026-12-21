@@ -50,7 +50,7 @@ class ReturnConvention(str, Enum):
 
 
 # Type alias for edge mode
-EdgeMode = Literal["correlation_only", "near_duplicate"]
+EdgeMode = Literal["correlation_only", "near_duplicate", "substitution_cliques"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,8 +110,9 @@ class SharpeGraphPolicy:
     """MWIS graph construction policy for Sharpe portfolio.
 
     Edges represent potential redundancy between assets:
-    - correlation_only: edge if |corr(i,j)| >= threshold
+    - correlation_only: edge if corr(i,j) >= threshold
     - near_duplicate: edge if correlation AND similar return/variance
+    - substitution_cliques: edge if both assets land in the same clique
 
     Node weights are individual Sharpe ratios (mu_i / sigma_i), normalized.
     """
@@ -124,13 +125,28 @@ class SharpeGraphPolicy:
     near_duplicate_max_variance_diff: float | None = 0.10
     node_weight_policy_id: str = "individual_sharpe_ratio"
     node_weight_normalization: str = "divide_by_max"
+    clique_max_distance: float | None = field(default=None, metadata={"omit_if_none": True})
+    clique_max_size: int | None = field(default=None, metadata={"omit_if_none": True})
 
     def __post_init__(self) -> None:
         if not self.policy_id.strip() or not self.policy_version.strip():
             raise ValueError("Policy ID and version cannot be blank.")
 
-        if self.edge_mode not in ("correlation_only", "near_duplicate"):
-            raise ValueError("edge_mode must be 'correlation_only' or 'near_duplicate'.")
+        if self.edge_mode not in ("correlation_only", "near_duplicate", "substitution_cliques"):
+            raise ValueError("Unknown edge_mode.")
+
+        if self.edge_mode == "substitution_cliques":
+            distance = 0.48 if self.clique_max_distance is None else self.clique_max_distance
+            size = 8 if self.clique_max_size is None else self.clique_max_size
+            if (not isinstance(distance, (int, float)) or isinstance(distance, bool)
+                    or not 0 <= distance <= 2):
+                raise ValueError("clique_max_distance must be finite and in [0, 2].")
+            if type(size) is not int or size < 2:
+                raise ValueError("clique_max_size must be an integer >= 2.")
+            object.__setattr__(self, "clique_max_distance", float(distance))
+            object.__setattr__(self, "clique_max_size", size)
+        elif self.clique_max_distance is not None or self.clique_max_size is not None:
+            raise ValueError("Clique parameters require substitution_cliques.")
 
         if not math.isfinite(self.correlation_threshold) or not 0 <= self.correlation_threshold <= 1:
             raise ValueError("correlation_threshold must be in [0, 1].")

@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
+from qreduce.artifacts.metadata import sha256_hex
 from qreduce.config import validate_chain_strength, validate_timeout_value
 from qreduce.experiments.configuration import (
     DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS,
@@ -498,6 +500,10 @@ def run_sharpe_portfolio_experiment(
 
 
 def _run_sharpe(inputs, config, braket, output_root, metadata, command_line=None):
+    if inputs.graph_policy.edge_mode == "substitution_cliques":
+        config = replace(config, policy_provenance=replace(
+            config.policy_provenance, policy_hash=sha256_hex(inputs.graph_policy.to_dict()),
+        ))
     if braket is not None:
         return run_sharpe_braket(
             EXPERIMENT_ID, inputs, config, braket,

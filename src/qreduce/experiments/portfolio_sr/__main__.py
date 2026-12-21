@@ -32,7 +32,7 @@ from qreduce.experiments.portfolio_sr.inputs import (
     DEFAULT_SP500_CSV,
     default_reduction_policy,
 )
-from qreduce.experiments.portfolio_sr.models import SectorConstraints
+from qreduce.experiments.portfolio_sr.models import SectorConstraints, SharpeGraphPolicy
 from qreduce.logging_config import (
     LoggingConfigError,
     configure_logging,
@@ -201,28 +201,30 @@ Examples:
     graph_group = parser.add_argument_group("Graph policy options")
     graph_group.add_argument(
         "--edge-mode",
-        choices=("correlation_only", "near_duplicate"),
+        choices=("correlation_only", "near_duplicate", "substitution_cliques"),
         default="near_duplicate",
         help="Edge semantics for MWIS graph. Default: near_duplicate.",
     )
     graph_group.add_argument(
         "--correlation-threshold",
         type=float,
-        default=0.80,
+        default=None,
         help="Minimum positive correlation for edges. Default: 0.80.",
     )
     graph_group.add_argument(
         "--near-duplicate-max-return-diff",
         type=float,
-        default=0.15,
+        default=None,
         help="Max relative return difference for near_duplicate edges. Default: 0.15.",
     )
     graph_group.add_argument(
         "--near-duplicate-max-variance-diff",
         type=float,
-        default=0.15,
+        default=None,
         help="Max relative variance difference for near_duplicate edges. Default: 0.15.",
     )
+    graph_group.add_argument("--clique-max-distance", type=float, help="Clique distance in [0, 2]. Default: 0.48.")
+    graph_group.add_argument("--clique-max-size", type=int, help="Maximum clique size (>= 2). Default: 8.")
 
     # Solver configuration
     solver_group = parser.add_argument_group("Solver options")
@@ -396,6 +398,17 @@ def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
 
     if args.max_reduction_rounds < 0:
         parser.error("--max-reduction-rounds must be non-negative")
+    if args.clique_max_distance is not None or args.clique_max_size is not None:
+        if args.edge_mode != "substitution_cliques" or not args.max_reduction_rounds:
+            parser.error("--clique-max-distance and --clique-max-size require substitution_cliques and active reduction.")
+    if args.edge_mode == "substitution_cliques" and any(value is not None for value in (
+        args.correlation_threshold, args.near_duplicate_max_return_diff, args.near_duplicate_max_variance_diff,
+    )):
+        parser.error("Correlation and near-duplicate thresholds cannot be used with substitution_cliques.")
+    try:
+        _graph_policy_from_args(args)
+    except ValueError as error:
+        parser.error(str(error))
     if args.mis_solver_id is None and args.max_reduction_rounds > 0:
         parser.error("--mis-solver-id is required when reduction is active")
 
@@ -531,6 +544,21 @@ def _resolved_config_from_args(args):
     )
 
 
+def _graph_policy_from_args(args: argparse.Namespace) -> SharpeGraphPolicy:
+    return default_sharpe_graph_policy(
+        edge_mode=args.edge_mode,
+        correlation_threshold=0.80 if args.correlation_threshold is None else args.correlation_threshold,
+        near_duplicate_max_return_diff=(
+            0.15 if args.near_duplicate_max_return_diff is None else args.near_duplicate_max_return_diff
+        ),
+        near_duplicate_max_variance_diff=(
+            0.15 if args.near_duplicate_max_variance_diff is None else args.near_duplicate_max_variance_diff
+        ),
+        clique_max_distance=args.clique_max_distance,
+        clique_max_size=args.clique_max_size,
+    )
+
+
 def main() -> int:
     """CLI entry point."""
     parser = _build_parser()
@@ -564,12 +592,7 @@ def main() -> int:
         return 1
 
     # Build graph policy
-    graph_policy = default_sharpe_graph_policy(
-        edge_mode=args.edge_mode,
-        correlation_threshold=args.correlation_threshold,
-        near_duplicate_max_return_diff=args.near_duplicate_max_return_diff,
-        near_duplicate_max_variance_diff=args.near_duplicate_max_variance_diff,
-    )
+    graph_policy = _graph_policy_from_args(args)
 
     reduction_policy = _build_reduction_policy(
         args, len(explicit_tickers) if explicit_tickers is not None else effective_asset_count,

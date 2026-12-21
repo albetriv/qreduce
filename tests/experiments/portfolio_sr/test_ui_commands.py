@@ -176,17 +176,23 @@ def test_generated_commands_solve_and_compare_full_and_reduced_models(tmp_path):
         for day, price in enumerate(values, 1):
             rows.append(f"{ticker};{ticker};{sector};{day:02}/01/2020;{price};{price};{price};{price};100;{price};USD")
     prices.write_text("\n".join(rows) + "\n", encoding="utf-8")
-    for name, rounds in (("baseline", 0), ("reduced", 1)):
+    for name, rounds in (("baseline", 0), ("reduced", 1), ("cliques", 1)):
         generated = run_ui({
             "runId": name, "csvPath": str(prices), "outputRoot": str(tmp_path),
             "selectionMode": "explicit", "explicitTickers": ",".join(trajectories),
             "lowerBound": "0.1", "upperBound": "1.2", "minSelectedAssets": "2", "maxPositions": "3",
             "sectorMin": "Technology=0.2,Health Care=0.2", "sectorMax": "Technology=0.7",
             "maxRounds": str(rounds), "misSolver": "dwave_simulated_annealing", "maxItems": "3", "minItems": "3",
-            "edgeMode": "correlation_only", "correlationThreshold": "1", "modelExport": True,
+            "edgeMode": "substitution_cliques" if name == "cliques" else "correlation_only",
+            "correlationThreshold": "1", "cliqueMaxDistance": "1", "cliqueMaxSize": "2", "modelExport": True,
         })
         assert not generated["copyDisabled"], generated
         tokens = shlex.split(generated["command"].replace("\\\n", " "))
+        if name == "cliques":
+            assert "--clique-max-distance" in tokens and "--clique-max-size" in tokens
+            assert "--correlation-threshold" not in tokens
+        else:
+            assert "--clique-max-distance" not in tokens and "--clique-max-size" not in tokens
         completed = subprocess.run(
             [sys.executable, "-m", *tokens[tokens.index("qreduce.experiments.portfolio_sr"):]],
             cwd=root, capture_output=True, text=True, timeout=20, check=False,
@@ -223,8 +229,8 @@ async function load(name) {
   return adaptSharpePortfolio(await importRunSharpe(files));
 }
 (async () => {
-  const [full, reduced] = await Promise.all([load('baseline'), load('reduced')]);
-  for (const run of [full, reduced]) {
+  const [full, reduced, cliques] = await Promise.all([load('baseline'), load('reduced'), load('cliques')]);
+  for (const run of [full, reduced, cliques]) {
     assert.deepEqual(run.issues, []);
     assert.ok(run.solution?.sharpeRatio > 0);
     assert.ok(run.solution.selectedCount >= 2 && run.solution.selectedCount <= 3);
@@ -232,6 +238,9 @@ async function load(name) {
   }
   assert.equal(full.solver.scope, 'full');
   assert.equal(reduced.solver.scope, 'reduced');
+  assert.equal(reduced.reduction.rounds[0].graphBuild, null);
+  assert.equal(cliques.reduction.policy.clique_max_distance, 1);
+  assert.equal(cliques.reduction.rounds[0].graphBuild.relaxation_status, 'optimal');
   const report = compareRuns(full, reduced);
   assert.equal(report.sameInstance, true);
   assert.equal(report.objective.comparable, true);

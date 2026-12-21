@@ -241,7 +241,8 @@ def _run_round_with_recovery(
     counts = _initial_counts(current_problem, adapter, config, round_index, started_at, _model_export_write_path)
     if isinstance(counts, RoundExecutionResult):
         return counts, None, attempts
-    proposal = _request_proposal(current_problem, adapter, config, round_index, started_at, mis_registry)
+    proposal = _request_proposal(current_problem, adapter, config, round_index, started_at,
+                                 mis_registry, classical_registry)
     if current_item_ids and proposal.input_item_ids and set(proposal.input_item_ids) != set(current_item_ids):
         result = _failed_round(config, PipelineStage.GRAPH, TerminalReason.ADAPTER_FAILURE,
                                "Round input does not match the previous retained domain.", round_index, started_at)

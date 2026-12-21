@@ -538,6 +538,9 @@ async function verifyFavorites() {
     set("lowerBound", "0.05");
     set("minSelectedAssets", "2");
     set("maxPositions", "5");
+    set("edgeMode", "substitution_cliques");
+    set("cliqueMaxDistance", "0.41");
+    set("cliqueMaxSize", "5");
   }
   if (family === "portfolio_mv") set("numSourceMisCandidates", "5");
   if (family === "facility_location") set("instancePath", "data/example instance.txt");
@@ -679,6 +682,10 @@ async function verifyFavorites() {
     compatible.entries = [entry];
     delete entry.fields.minSelectedAssets;
     delete entry.fields.lowerBound;
+    delete entry.fields.cliqueMaxDistance;
+    delete entry.fields.cliqueMaxSize;
+    entry.fields.edgeMode = "near_duplicate";
+    entry.command = entry.command.replace(/\s*--(?:edge-mode|clique-max-distance|clique-max-size)\s+\S+/g, '');
     entry.command = entry.command.replace("--max-selected-assets", "--max-positions");
     for (const imported of [false, true]) {
       const legacy = launch(imported ? new Map() : new Map([[key, JSON.stringify(compatible)]]));
@@ -691,6 +698,8 @@ async function verifyFavorites() {
       legacy.$("loadFavorite").click();
       assert.equal(legacy.$("minSelectedAssets").value, "");
       assert.equal(Number(legacy.$("lowerBound").value), 0);
+      assert.equal(legacy.$("cliqueMaxDistance").value, "0.48");
+      assert.equal(legacy.$("cliqueMaxSize").value, "8");
       assert.equal(legacy.$("maxPositions").value, "5");
       assert.match(legacy.$("cliPreview").textContent, /--max-selected-assets\s+5/);
       assert.doesNotMatch(legacy.$("cliPreview").textContent, /--max-positions|--min-selected-assets|--lower-bound/);
