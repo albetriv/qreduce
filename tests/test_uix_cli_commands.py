@@ -22,6 +22,7 @@ from qreduce.experiments.portfolio_mv.__main__ import (
 from qreduce.experiments.portfolio_sr.__main__ import (
     _build_parser as build_portfolio_sr_parser,
 )
+from qreduce.experiments.portfolio_sr.__main__ import _graph_policy_from_args
 
 
 class TestPortfolioCLICommands:
@@ -364,9 +365,14 @@ class TestPortfolioSRCLICommands:
         assert args.selection_order == "alphabetical"
         assert args.upper_bound == 1.0
         assert args.edge_mode == "near_duplicate"
-        assert args.correlation_threshold == 0.80
-        assert args.near_duplicate_max_return_diff == 0.15
-        assert args.near_duplicate_max_variance_diff == 0.15
+        # Unset CLI overrides are resolved when the graph policy is created.
+        assert args.correlation_threshold is None
+        assert args.near_duplicate_max_return_diff is None
+        assert args.near_duplicate_max_variance_diff is None
+        policy = _graph_policy_from_args(args)
+        assert policy.correlation_threshold == 0.80
+        assert policy.near_duplicate_max_return_diff == 0.15
+        assert policy.near_duplicate_max_variance_diff == 0.15
         assert args.mis_solver_id is None
         assert args.classical_solver_id == "scip"
         assert args.max_reduction_rounds == 1
@@ -692,7 +698,8 @@ class TestUIXHtmlContent:
             [["../docs/experiments/asset-liability-management.md", "Documentazione"]],
             [["../docs/experiments/riassicurazione-passiva.md", "Documentazione"]],
             [["../docs/experiments/cessione-crediti-deteriorati.md", "Documentazione"]],
-            [["../docs/experiments/pianificazione-audit-interni.md", "Documentazione"]],
+            [["experiment_internal_audit.html", "Pianificazione degli audit interni"],
+             ["../docs/experiments/pianificazione-audit-interni.md", "Documentazione"]],
         ]
         assert parser.resources == [
             ["../docs/experiments/README.md", "Guida esperimenti"],
@@ -705,6 +712,7 @@ class TestUIXHtmlContent:
             ["#workflow-title", "Workflow di QReduce"],
             ["#engine-experiments-title", "Esperimenti end-to-end"],
             *(card[0] for card in parser.cards[:3]),
+            parser.cards[-1][0],
             ["../README.md", "README progetto"],
             *(link for card in parser.cards for link in card),
             *parser.resources,
@@ -723,10 +731,9 @@ class TestUIXHtmlContent:
             "Asset Liability Management",
             "Riassicurazione passiva",
             "Cessione di crediti deteriorati",
-            "Pianificazione degli audit interni",
         ]
         assert len(cards) == 7
-        for card, title, links in zip(cards[3:], preview_titles, parser.cards[3:], strict=True):
+        for card, title, links in zip(cards[3:-1], preview_titles, parser.cards[3:-1], strict=True):
             assert f"<h2>{title}</h2>" in card
             assert '<p class="eyebrow">Anteprima · Configuratore non disponibile</p>' in card
             assert re.search(r'<span class="pill">qreduce\.experiments\.[a-z_]+</span>', card)

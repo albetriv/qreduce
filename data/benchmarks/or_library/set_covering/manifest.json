@@ -1,0 +1,51 @@
+{
+  "source": "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/scpinfo.html",
+  "format": "row-oriented set covering",
+  "instances": [
+    {
+      "id": "scp41",
+      "filename": "scp41.txt",
+      "source": "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/scp41.txt",
+      "group": "4",
+      "areas": 200,
+      "interventions": 1000,
+      "sha256": "85788fe18b2af8034fea25619a8ce0e8db1c870935854f73d9be4bb721ae445e"
+    },
+    {
+      "id": "scp42",
+      "filename": "scp42.txt",
+      "source": "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/scp42.txt",
+      "group": "4",
+      "areas": 200,
+      "interventions": 1000,
+      "sha256": "08094a5dda03cdc4975e5750978131f45462645ff1f44abd0816c05cf706edd7"
+    },
+    {
+      "id": "scp51",
+      "filename": "scp51.txt",
+      "source": "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/scp51.txt",
+      "group": "5",
+      "areas": 200,
+      "interventions": 2000,
+      "sha256": "c97d8cb7b00e8528efb9114565c02292fd5efa147ce4bf8e6208df843d1a60f8"
+    },
+    {
+      "id": "scp61",
+      "filename": "scp61.txt",
+      "source": "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/scp61.txt",
+      "group": "6",
+      "areas": 200,
+      "interventions": 1000,
+      "sha256": "1c3ac390aded677808d035c79f67b4e53f267b4834d534945d4ab80f8ac3d31b"
+    },
+    {
+      "id": "scpa1",
+      "filename": "scpa1.txt",
+      "source": "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/scpa1.txt",
+      "group": "A",
+      "areas": 300,
+      "interventions": 3000,
+      "sha256": "e47f63dcaf249b141396a0ad9dbb34ace7b97de3d5554907e0bbf5389a5bf39d"
+    }
+  ]
+}

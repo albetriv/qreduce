@@ -14,10 +14,11 @@ EXECUTABLE = {
     "portfolio-mv": "qreduce.experiments.portfolio_mv",
     "portfolio-sr": "qreduce.experiments.portfolio_sr",
     "facility-location": "qreduce.experiments.facility_location.run",
+    "pianificazione-audit-interni": "qreduce.experiments.internal_audit.run",
 }
 PROPOSALS = (
     "asset-liability-management", "cessione-crediti-deteriorati",
-    "pianificazione-audit-interni", "riassicurazione-passiva",
+    "riassicurazione-passiva",
 )
 NAMES = (*EXECUTABLE, *PROPOSALS)
 FLAG = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")
@@ -129,7 +130,7 @@ def test_cli_and_artifact_contract(name):
         assert text.count("```") >= 2 and text.count("```") % 2 == 0
         assert "--output-root" in artifacts
         root = {"portfolio-mv": "portfolio_mv", "portfolio-sr": "portfolio_sr",
-                "facility-location": "facility_location"}[name]
+                "facility-location": "facility_location", "pianificazione-audit-interni": "internal_audit"}[name]
         assert f"outputs/{root}" in artifacts
     else:
         assert cli == "Non disponibile: l’esperimento non è ancora eseguibile."
@@ -154,7 +155,7 @@ def test_documented_options_match_executed_help(name, module):
         f"{name}: missing from guide: {sorted(help_flags - documented)}; "
         f"not in help: {sorted(documented - help_flags)}"
     )
-    if name == "facility-location":
+    if name in {"facility-location", "pianificazione-audit-interni"}:
         assert re.search(r"(?m)^\s*instance\s", result.stdout)
         assert "`instance`" in "\n".join(names)
 

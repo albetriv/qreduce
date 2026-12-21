@@ -2,7 +2,7 @@
 
 ## 1. Descrizione del problema
 
-La proposta, non ancora eseguibile, seleziona interventi di audit sulla base
+La famiglia sperimentale `internal_audit` seleziona interventi di audit sulla base
 delle giornate richieste e delle aree di rischio coperte. L'obiettivo è coprire
 tutte le aree obbligatorie minimizzando le giornate complessive.
 
@@ -10,7 +10,7 @@ tutte le aree obbligatorie minimizzando le giornate complessive.
 
 Siano $I$ gli interventi candidati e $R$ le aree obbligatorie. La variabile
 $\delta_i \in \{0,1\}$ indica la selezione dell'intervento $i$. Il modello
-proposto di copertura è:
+di copertura è:
 
 $$
 \begin{aligned}
@@ -19,30 +19,121 @@ $$
 \end{aligned}
 $$
 
-Tutti i vincoli di copertura sono attivi. Se un'area non è coperta da alcun
-intervento candidato, il modello è infattibile.
+I costi $c_i$ sono non negativi e $a_{ri}$ indica se l'intervento $i$ copre
+l'area $r$. Tutte le aree sono obbligatorie. In baseline il MILP è risolto
+per intero, senza costruire il grafo. Nel residuo si fissano a zero solo gli
+interventi esclusi: costi e vincoli di copertura restano quelli originali.
 
-## 3. CLI unificata
+## 3. Costruzione del grafo di riduzione
 
-Non disponibile: l’esperimento non è ancora eseguibile.
+Ogni intervento ancora disponibile è un nodo. Per ogni area coperta riceve
+un contributo pari al reciproco del numero di candidati rimasti per l'area.
+La somma è divisa per uno più il costo e normalizzata rispetto al massimo
+del round; i pesi sono riscalati nell'intervallo da 0,01 a 1. Le coppie sono
+enumerate solo quando condividono almeno un'area, a partire dalle righe sparse.
+Un arco compare quando il rapporto tra intersezione e unione delle aree
+coperte raggiunge la soglia di Jaccard. L'arco indica ridondanza euristica,
+non incompatibilità: entrambi gli interventi possono essere necessari.
 
-## 4. Parametri
+Prima dei fissaggi, ogni round protegge gli unici interventi rimasti per
+singole aree e controlla che il dominio candidato copra tutte le aree.
+Per il recovery del precheck si può usare `retry_with_larger_domain`: ogni
+tentativo aggiunge un intervento dal ranking dello stesso round senza
+ricampionare. Raggiunto il cap o esaurito il budget, un dominio ancora
+scoperto non viene passato al solver. Gli identificativi `area_N` usano la
+numerazione originale da 1. La copertura garantisce l'esistenza di un piano
+ammissibile, non la conservazione dell'ottimo originale.
 
-- $c_i \ge 0$: giornate richieste dall'intervento $i$.
-- $a_{ri} \in \{0,1\}$: indica se l'intervento $i$ copre l'area $r$.
-- $I$ e $R$: catalogo degli interventi e insieme delle aree obbligatorie.
+## 4. CLI unificata
 
-## 5. Directory degli artifact
+```bash
+poetry run python -m qreduce.experiments.internal_audit.run --help
+```
 
-Non applicabile: l’esperimento non produce ancora artifact.
+Acquisire dalla OR-Library i file `scp41.txt`, `scp42.txt`, `scp51.txt`,
+`scp61.txt` e `scpa1.txt` nel percorso locale
+`data/benchmarks/or_library/set_covering/`. Il
+[manifest](../../data/benchmarks/or_library/set_covering/manifest.json)
+riporta URL, dimensioni, gruppi e SHA-256 dei file originali. I file `.txt`
+sono ignorati da Git. I dati sono benchmark a righe: intestazione con il
+numero di aree e interventi, costi, e per ogni area il numero e gli indici
+degli interventi che la coprono. I file `rail*` a colonne non sono supportati.
+La CLI e UIX non scaricano istanze durante un run.
 
-## 6. Note specifiche
+Dalla root del repository, generare il catalogo locale e aprire il
+[configuratore UIX](../../uix/experiment_internal_audit.html). Se si aggiunge
+o rimuove un file, rigenerare il catalogo e ricaricare la pagina.
 
-Nel grafo ausiliario, archi tra interventi simili indicano ridondanza, non
-incompatibilità. Una riduzione può proteggere gli interventi indispensabili e
-verificare che ogni area resti copribile; in caso contrario occorre ampliare il
-dominio o segnalare il fallimento. La copribilità non preserva necessariamente
-il piano a costo minimo.
+```bash
+poetry run python -m qreduce.experiments.internal_audit.catalog instances
+instance=data/benchmarks/or_library/set_covering/scp41.txt
+poetry run python -m qreduce.experiments.internal_audit.run "$instance" --run-id scp41-base
+poetry run python -m qreduce.experiments.internal_audit.run "$instance" --run-id scp41-reduced \
+  --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing \
+  --overlap-threshold 0.3 --recovery-policy-on-domain-too-small retry_with_larger_domain \
+  --max-recovery-attempts 30
+poetry run python -m qreduce.experiments.internal_audit.catalog runs
+```
+
+Il benchmark esegue entrambe le configurazioni con lo stesso solver classico:
+
+```bash
+poetry run python -m qreduce.experiments.internal_audit.benchmark "$instance" \
+  --prefix scp41-pair --overlap-threshold 0.3
+```
+
+## 5. Parametri
+
+| Parametro | Significato e default |
+| --- | --- |
+| `-h`, `--help` | Mostra l'aiuto. |
+| `instance` | Percorso posizionale al file OR-Library locale. |
+| `--run-id` | Identificatore obbligatorio e univoco nella root di output. |
+| `--output-root` | Root degli artifact, `outputs/internal_audit`. |
+| `--log-config` | File YAML; in assenza si usa `QREDUCE_LOG_CONFIG` o il default locale. |
+| `--seed` | Seed, 7. |
+| `--max-reduction-rounds` | Numero massimo di round, 0 (baseline); il workflow si arresta al primo successo. |
+| `--overlap-threshold` | Soglia di Jaccard in (0, 1], 0,5. |
+| `--candidate-domain-min-items` | Cardinalità minima, 1. |
+| `--candidate-domain-max-items` | Cap; se omesso coincide col numero di interventi dell'istanza. |
+| `--num-source-mis-candidates` | Candidati MIS da aggregare, 1. |
+| `--target-binary-variables` | Soglia di arresto sulle binarie residue, 1. |
+| `--min-reduction-ratio` | Frazione minima di riduzione per proseguire, 0,1. |
+| `--protect-all` | Protegge tutte le binarie nel dominio, disattivato. |
+| `--recovery-policy-on-domain-too-small` | Precheck del dominio: `fail` (default) o `retry_with_larger_domain`. |
+| `--recovery-policy-on-infeasible` | Inammissibilità riportata dal solver: `fail` (default) o `retry_with_larger_domain`. |
+| `--max-recovery-attempts` | Budget per round, 0; con retry serve almeno 1. |
+| `--classical-solver-id` | `scip` (default) o `cplex` se disponibile. |
+| `--mis-solver-id` | `dwave_simulated_annealing`, da specificare solo con riduzione attiva. |
+| `--mis-num-reads` | Letture del simulatore, 1. |
+| `--mis-num-sweeps` | Sweep del simulatore, default del backend. |
+| `--mis-embedding-profile` | `none` (default), `pegasus_p16` o `zephyr_z12`. |
+| `--mis-chain-strength` | Valore positivo finito per l'embedding Pegasus o Zephyr. |
+| `--max-end-to-end-runtime-seconds` | Limite pipeline, 60 secondi; 0 lo disabilita. |
+| `--classical-time-limit-seconds` | Limite per solve, 60 secondi; 0 lo disabilita. Il budget globale può comunque limitarlo. |
+| `--model-export` | Esporta il modello risolto, disattivato. |
+
+## 6. Directory degli artifact
+
+Gli artifact comuni sono pubblicati in `outputs/internal_audit/<run-id>/`
+(modificabile con `--output-root`). I metadata identificano istanza, SHA-256,
+dimensioni, formulazione e policy; `config_used.json` contiene la configurazione
+risolta. Il risultato include il vettore completo, i fissaggi cumulativi, i
+conteggi iniziali e residui, i tempi, la diagnosi e gli esiti del recovery.
+Il post-check verifica binarietà, fissaggi e copertura e ricalcola il costo
+sul piano discreto. UIX mostra il piano e il costo solo se verificati.
+
+`catalog instances` e `catalog runs` generano rispettivamente
+`internal_audit_instances.js` e `internal_audit_runs.js` nella root di output
+predefinita. Con output personalizzato, la scheda **Confronto** suggerisce
+`catalog runs --output-root` con il percorso impostato nel configuratore.
+Il confronto richiede lo stesso hash e la
+stessa formulazione. Il report `<prefix>-benchmark.json` distingue il delta
+rispetto al costo verificato della baseline, il delta rispetto a un eventuale
+ottimo pubblicato (non registrato nel catalogo iniziale) e il gap del solver
+sul solo modello risolto. In particolare, gap zero sul residuo non prova
+l'ottimalità sul modello intero. Se un run fallisce, il benchmark conserva
+il report diagnostico e restituisce codice di uscita `1`.
 
 ## 7. Riferimenti
 

@@ -15,7 +15,7 @@ var QReduceCommon = (function () {
   const sharpeUiSolver = "dwave_simulated_annealing";
   const misBackendCatalog = [
     { label: "D-Wave", options: [
-      { value: "dwave_simulated_annealing", label: "Simulated annealing locale", families: ["portfolio_mv", "portfolio_sr", "facility_location"] }
+      { value: "dwave_simulated_annealing", label: "Simulated annealing locale", families: ["portfolio_mv", "portfolio_sr", "facility_location", "internal_audit"] }
     ] },
     { label: "IBM", options: [
       { value: "ibm_local_simulator", label: "Simulatore locale Aer", families: ["portfolio_mv"] },
@@ -832,7 +832,7 @@ var QReduceCommon = (function () {
     var host = document.querySelector("aside.summary");
     if (!form || !host || $("favoritesPanel")) return;
     // The D-Wave-only configurator starts with a separate local archive.
-    var key = ["portfolio_sr", "facility_location"].includes(family) ? "qreduce.uix.favorites.v2." + family
+    var key = ["portfolio_sr", "facility_location", "internal_audit"].includes(family) ? "qreduce.uix.favorites.v2." + family
       : "qreduce.uix.favorites.v1." + family;
     var storage = null;
     var blocked = false;
@@ -977,7 +977,7 @@ var QReduceCommon = (function () {
             throw new Error("Campo mancante: " + field.id);
           }
           var saved = savedFields[field.id];
-          if (family === "facility_location" && field.id === "instancePath") {
+          if (["facility_location", "internal_audit"].includes(family) && field.id === "instancePath") {
             saved = savedFields[field.id] = catalogInstancePath(field, saved);
           }
           if (family === "portfolio_sr" && field.id === "misSolver" && saved !== sharpeUiSolver) {

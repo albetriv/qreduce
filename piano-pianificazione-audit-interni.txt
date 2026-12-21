@@ -1,0 +1,117 @@
+PIANO DI IMPLEMENTAZIONE — PIANIFICAZIONE DEGLI AUDIT INTERNI
+
+La famiglia si chiamerà internal_audit, come già indicato nella scheda di
+anteprima UIX. Seguirà il pattern di Facility Location: CLI di famiglia,
+benchmark locali indicizzati, configuratore statico con tendina «Istanza e
+identità», artifact di run e confronto tra baseline e riduzione.
+
+L’unico Markdown da modificare durante l’implementazione sarà
+docs/experiments/pianificazione-audit-interni.md. Non modificare il README
+principale, l’indice Markdown degli esperimenti, le specifiche o le guide
+delle altre famiglie. L’indice Markdown manterrà quindi la classificazione
+attuale; sarà aggiornata la scheda nella home UIX. I percorsi sotto sono
+relativi alla root del workspace QReduce.
+
+1. ISTANZE OR-LIBRARY E CATALOGO LOCALE
+
+- Usare data/benchmarks/or_library/set_covering/. Insieme iniziale proposto:
+  scp41.txt, scp42.txt, scp51.txt, scp61.txt e scpa1.txt. Coprono quattro
+  gruppi classici con lo stesso formato per righe. Lasciare fuori rail*
+  dalla prima versione: sono molto più grandi e usano un formato per colonne.
+- Come per Facility Location, acquisire i .txt in locale e ignorarli da
+  Git, versionando manifest.json con provenienza, gruppo, dimensioni e
+  SHA-256. Registrare valori di riferimento solo se verificati e distinguerli
+  dalla baseline locale. Nessun download automatico da UIX o durante un run.
+- Scrivere un parser sparso: legge numero di aree, numero di interventi,
+  costi e, per ogni area, la lista degli interventi che la coprono. Gestisce
+  gli indici a base 1 e rifiuta input troncati, costi non validi, indici fuori
+  intervallo o duplicati, aree senza copertura e token in eccesso.
+- Implementare catalog.py con i sottocomandi instances e runs. Il primo
+  indicizza in ordine stabile i file locali accettati dal parser e genera
+  atomicamente outputs/internal_audit/internal_audit_instances.js. Ogni
+  voce include ID, percorso relativo e dimensioni. Il secondo indicizza
+  solo gli artifact validi della famiglia. UIX legge i cataloghi generati,
+  senza tentare di enumerare il filesystem dal browser.
+- Fonte per il formato: https://people.brunel.ac.uk/~mastjjb/jeb/orlib/scpinfo.html
+
+2. MODELLO, RIDUZIONE E CLI
+
+Creare src/qreduce/experiments/internal_audit/ seguendo la separazione
+di Facility Location: models.py, datasets.py, formulation.py, adapter.py,
+graph_policy.py, postcheck.py, run.py, catalog.py, analysis.py e benchmark.py.
+Riutilizzare runner, workflow e formato artifact condivisi, senza introdurre
+nuove dipendenze o backend.
+
+1. Baseline MILP: una binaria per intervento, costo pari alle giornate
+   richieste e un vincolo di copertura per ogni area obbligatoria. Con
+   --max-reduction-rounds 0 (default), il solver classico risolve il modello
+   completo senza costruire il grafo. L’istanza è un argomento posizionale;
+   identità, logging, limiti di tempo e output seguono Facility Location.
+2. Policy di grafo specifica: un nodo per intervento. Il peso premia la
+   copertura di aree con pochi candidati, tenendo conto del costo. Gli archi
+   collegano interventi con elevata sovrapposizione, misurata con una soglia
+   di Jaccard. Usare l’indice sparso area → interventi per non confrontare
+   coppie senza aree in comune. Un arco indica ridondanza euristica, non
+   incompatibilità nel MILP: due audit simili possono entrambi essere necessari.
+3. Protezioni, precheck e recovery: a ogni round proteggere gli interventi
+   che sono l’unica copertura disponibile per un’area. Prima dei fissaggi,
+   verificare che il dominio candidato copra tutte le aree e riportare gli
+   identificativi di quelle scoperte. Se configurato, il recovery esistente
+   aggiunge un intervento per tentativo dal ranking del round, senza un nuovo
+   campionamento. Se il cap o il budget impedisce di ripristinare la copertura,
+   terminare con una diagnosi senza risolvere un residuo noto come inammissibile.
+4. Residuo e post-check: fissare a zero solo gli interventi esclusi, mantenendo
+   costi e vincoli originali. Dopo il solve ricostruire il vettore completo e
+   verificare binarietà, fissaggi cumulativi, copertura e costo ricalcolato.
+   In assenza di altri vincoli, almeno un intervento per area garantisce che
+   esista un piano ammissibile, non che l’ottimo originale sia preservato.
+5. Artifact e benchmark: registrare identità e hash dell’istanza,
+   configurazione, dimensioni iniziali e residue, audit selezionati, costo
+   verificato, tempi, esito del recovery e stato del solver. benchmark.py
+   eseguirà baseline e riduzione sulla stessa istanza con lo stesso solver
+   classico. Distinguere differenza dalla baseline, differenza da un eventuale
+   ottimo di riferimento e gap del solver sul modello risolto.
+
+3. UIX: SCHEDA, TENDINA E CONFRONTO
+
+- In uix/index.html, trasformare l’anteprima esistente in una scheda navigabile
+  come Facility Location. Aggiungere uix/experiment_internal_audit.html con
+  le tab Esperimento, Riduzione, Solver e Confronto, conservando stili e
+  componenti condivisi.
+- In «Istanza e identità», usare un vero <select> alimentato dal catalogo,
+  con etichette come «scp41.txt — 200 aree, 1.000 interventi». Il valore è
+  il percorso relativo da passare alla CLI. Selezionare per default la prima
+  voce valida. Al cambio d’istanza aggiornare il riepilogo e rivalidare i
+  limiti del dominio candidato. Niente upload o campo a testo libero.
+- Se il catalogo è assente, vuoto o senza voci valide, disabilitare tendina
+  e generazione del comando, spiegando come rigenerarlo dalla root. Se un
+  file viene rimosso dopo l’indicizzazione, la CLI deve dare un errore chiaro.
+- Riprendere da Facility Location l’anteprima del comando, la copia e
+  l’import/export dei preferiti, registrando la nuova famiglia nei punti
+  condivisi necessari. La tab Confronto mostrerà baseline e run ridotti
+  della stessa istanza, verificata tramite hash, con costo, copertura,
+  binarie residue, tempi, stato e gap. Un run fallito o senza soluzione
+  verificata non verrà mostrato come piano valido.
+
+4. DOCUMENTAZIONE E CRITERI DI ACCETTAZIONE
+
+Aggiornare solo docs/experiments/pianificazione-audit-interni.md:
+formulazione, provenienza e acquisizione delle istanze, comandi per i
+cataloghi, esempi baseline/riduzione, parametri allineati a --help,
+artifact e interpretazione dei risultati. Nel test di contratto documentale
+riclassificare la scheda da proposta a eseguibile senza toccare altri Markdown.
+
+- Test Python: parser, cataloghi, baseline con ottimo noto su fixture,
+  protezioni, perdita di copertura, recovery riuscito o esaurito, fissaggi
+  multi-round e post-check. Fixture locali, senza dipendenza dalla rete.
+- Test UIX: navigazione dalla home, tendina popolata e vuota, cambio istanza,
+  comandi baseline e riduzione, preferiti, confronto e regressioni di
+  Facility Location.
+- Prova end-to-end con scp41.txt: indicizzare il file locale, selezionarlo
+  dalla tendina, eseguire i comandi generati per baseline e riduzione,
+  indicizzare i run e verificarne la visualizzazione in UIX. La prova deve
+  mostrare un piano verificato oppure, per il run ridotto, una diagnosi
+  corretta se la copertura non può essere ripristinata. Non è necessario
+  dimostrare un vantaggio prestazionale per accettare l’integrazione.
+- Controllo finale del diff: pianificazione-audit-interni.md deve essere
+  l’unico file Markdown modificato.

@@ -75,7 +75,7 @@ test('all experiment configurators link back to the catalog section', () => {
   const index = readPage(indexUrl);
   const catalog = index.querySelector('#configuratore');
   const experimentLinks = [...catalog.querySelectorAll('a.catalog-card-link')];
-  const expectedPages = ['facility_location', 'portfolio_mv', 'portfolio_sr']
+  const expectedPages = ['facility_location', 'internal_audit', 'portfolio_mv', 'portfolio_sr']
     .map(name => `experiment_${name}.html`);
   assert.deepEqual(experimentLinks.map(link => link.getAttribute('href')).sort(), expectedPages);
 
@@ -92,7 +92,6 @@ test('catalog previews explicitly lack a configurator but retain their documenta
     'Asset Liability Management',
     'Riassicurazione passiva',
     'Cessione di crediti deteriorati',
-    'Pianificazione degli audit interni',
   ]);
 
   for (const card of previews) {
@@ -123,7 +122,7 @@ test('the foundations slide introduces active domain reduction and explains thre
   assert.match(scope, /decisioni binarie di selezione o attivazione/);
   assert.match(scope, /riduzione del dominio attivo/);
   assert.deepEqual([...principles.querySelectorAll('li > strong')].map(label => label.textContent), [
-    'Ridurre lo spazio di ricerca senza risolvere il problema originale',
+    'Restringere la ricerca prima di risolvere il problema',
     'Utilizzare il quantum computing per il problema del grafo',
     'Core riusabile per diversi problemi e su diversi backend',
   ]);
@@ -131,7 +130,7 @@ test('the foundations slide introduces active domain reduction and explains thre
   assert.equal(paragraphs.length, 3);
   const [reduction, quantum, backend] = paragraphs
     .map(paragraph => paragraph.textContent.replace(/\s+/g, ' ').trim());
-  assert.match(reduction, /grafo di incompatibilità.*variabili decisionali originali lasciare libere/);
+  assert.match(reduction, /grafo di conflitti e ridondanze.*variabili decisionali originali lasciare libere/);
   assert.match(reduction, /non codifica direttamente né la funzione obiettivo né i vincoli/);
   assert.match(quantum, /problema ausiliario sul grafo \(MWIS\).*QPU/);
   assert.match(quantum, /vincoli originali non diventano penalità/);
@@ -275,13 +274,13 @@ test('the alternate workflow highlights the engine only in the reduced path', ()
     'Risoluzione sul problema ridotto');
 });
 
-test('the final slide combines the workflow comparison with the three active experiments', () => {
+test('the final slide combines the workflow comparison with the four active experiments', () => {
   const index = readPage(indexUrl);
   const slide = [...index.querySelectorAll('#home [data-home-slide]')].at(-1);
   assert.equal(slide.getAttribute('aria-labelledby'), 'engine-experiments-title');
   assert.match(slide.textContent, /Un esperimento è un caso d’uso completo/);
   assert.equal(slide.querySelectorAll('.home-path').length, 2);
-  assert.equal(slide.querySelector('.home-experiments-title').textContent, 'Tre esperimenti completati');
+  assert.equal(slide.querySelector('.home-experiments-title').textContent, 'Quattro esperimenti completati');
   const hrefs = links => [...links].map(link => link.getAttribute('href'));
   assert.deepEqual(hrefs(slide.querySelectorAll('.home-experiments a')),
     hrefs(index.querySelectorAll('#configuratore a.catalog-card-link')));

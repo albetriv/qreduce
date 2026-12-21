@@ -123,6 +123,10 @@ _FACILITY = {
     "capacity-difference": "capacityDifference",
 }
 
+_AUDIT = {flag: field for flag, field in _FACILITY.items()
+          if flag not in {"alpha", "epsilon", "profile-fraction", "capacity-difference"}}
+_INSTANCE_FAMILIES = {"facility_location", "internal_audit"}
+
 # Initial values of all favorite fields, including inactive controls.
 _DEFAULTS = {
     "portfolio_mv": {
@@ -261,10 +265,15 @@ _DEFAULTS = {
         "modelExport": False,
     },
 }
+_DEFAULTS["internal_audit"] = {
+    key: value for key, value in _DEFAULTS["facility_location"].items()
+    if key not in {"alpha", "epsilon", "profileFraction", "capacityDifference"}
+} | {"runId": "scp41_001", "outputRoot": "outputs/internal_audit"}
 _MODULES = {
     "qreduce.experiments.portfolio_mv": "portfolio_mv",
     "qreduce.experiments.portfolio_sr": "portfolio_sr",
     "qreduce.experiments.facility_location.run": "facility_location",
+    "qreduce.experiments.internal_audit.run": "internal_audit",
 }
 
 _SELECTS = {
@@ -291,9 +300,8 @@ _SOLVERS = {
     "portfolio_sr": {
         "dwave_simulated_annealing",
     },
-    "facility_location": {
-        "dwave_simulated_annealing",
-    },
+    "facility_location": {"dwave_simulated_annealing"},
+    "internal_audit": {"dwave_simulated_annealing"},
 }
 
 
@@ -353,8 +361,8 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
     family = _MODULES[words[2]]
     fields = _DEFAULTS[family].copy()
     mapping = dict(_COMMON)
-    mapping.update(_FACILITY if family == "facility_location" else _PORTFOLIO)
-    if family != "facility_location":
+    mapping.update({"facility_location": _FACILITY, "internal_audit": _AUDIT}.get(family, _PORTFOLIO))
+    if family not in _INSTANCE_FAMILIES:
         mapping.update(_MV if family == "portfolio_mv" else _SR)
     invocation = words[:3]
     words = words[3:]
@@ -367,9 +375,9 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         mapping.update(_BRAKET)
         fields["misSolver"] = _BRAKET_SOLVER
     favorite_options = []
-    if family == "facility_location":
+    if family in _INSTANCE_FAMILIES:
         if not words or words[0].startswith("-"):
-            raise ValueError("Facility command requires an instance path")
+            raise ValueError("Experiment command requires an instance path")
         fields["instancePath"] = words.pop(0)
     seen = set()
     while words:
@@ -421,14 +429,17 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         fields["selectionMode"] = "explicit"
     if "mis-chain-strength" in seen:
         fields["chainStrengthMode"] = "manual"
-    if family == "facility_location":
-        from .facility_location.run import parse_args
+    if family in _INSTANCE_FAMILIES:
+        if family == "internal_audit":
+            from .internal_audit.run import parse_args
+        else:
+            from .facility_location.run import parse_args
 
         parse_args([fields["instancePath"], *favorite_options])
     for field, choices in _SELECTS.items():
         if field in fields and fields[field] not in choices:
             raise ValueError(f"Unsupported {field}: {fields[field]}")
-    rounds_key = "rounds" if family == "facility_location" else "maxRounds"
+    rounds_key = "rounds" if family in _INSTANCE_FAMILIES else "maxRounds"
     try:
         rounds = int(fields[rounds_key])
     except ValueError as exc:
@@ -486,7 +497,7 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
             raise ValueError("IBM options do not match the selected solver")
     if solver == "ibm_cloud_qpu" and not fields["ibmDevice"].strip():
         raise ValueError("IBM cloud solver requires --ibm-device")
-    if family != "facility_location" and not rounds:
+    if family not in _INSTANCE_FAMILIES and not rounds:
         reduction_flags = dwave_options | {
             "mis-solver-id",
             "pasqal-shots",

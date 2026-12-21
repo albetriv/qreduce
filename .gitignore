@@ -23,6 +23,7 @@ logs/
 
 # User-acquired OR-Library files remain external; do not delete local copies.
 /data/benchmarks/or_library/capacitated_facility_location/*.txt
+/data/benchmarks/or_library/set_covering/*.txt
 
 # Node.js (for UIX tests)
 node_modules/
