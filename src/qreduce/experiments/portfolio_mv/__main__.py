@@ -12,6 +12,7 @@ The execution mode is controlled by --max-reduction-rounds:
 import argparse
 import json
 import sys
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from qreduce.experiments.ibm_options import (
     IBM_QPU_DEFAULT_WAIT_SECONDS,
     validate_ibm_options,
 )
+from qreduce.experiments.portfolio_mv.certification.quality import QualityRequest
 from qreduce.experiments.portfolio_mv.execution import (
     DEFAULT_PORTFOLIO_OUTPUT_ROOT,
     run_portfolio_experiment,
@@ -37,6 +39,7 @@ from qreduce.logging_config import (
     configure_logging,
     get_default_config_path,
 )
+from qreduce.status import RunStatus
 
 # Valid recovery policy values from the configuration validator
 _VALID_RECOVERY_POLICIES = ("fail", "retry_with_larger_domain")
@@ -327,7 +330,55 @@ Examples:
         help="Maximum recovery attempts. Default: 0.",
     )
 
+    if not braket:
+        cert = parser.add_argument_group("Lean certification (single round only)")
+        cert.add_argument(
+            "--certification-mode", choices=("certified_bounded", "certified_exact"),
+            help="Enable certification. Required for all other certification options. Incompatible with model export.",
+        )
+        cert.add_argument("--certification-target", choices=("domain", "solution"),
+                          help="Guarantee target (default: domain).")
+        cert.add_argument(
+            "--max-absolute-loss", metavar="DECIMAL",
+            help="Absolute loss in MV objective units. Positive and required for bounded; zero or omitted for exact.",
+        )
+        cert.add_argument("--certification-policy", choices=("strict", "best_effort"),
+                          help="Adoption policy (default: strict).")
+        cert.add_argument(
+            "--uncertified-exclusion-policy", choices=("restore_uncertified", "fail", "allow_heuristic"),
+            help="Default: restore_uncertified. fail requires the original candidate without reinsertion. Explicit allow_heuristic requires best_effort.",
+        )
+        cert.add_argument(
+            "--certification-time-limit-seconds", type=float,
+            help="Zero or omitted means no additional cap. Never extends the overall experiment limit.",
+        )
+
     return parser
+
+
+def _certification_request(parser: argparse.ArgumentParser, args: argparse.Namespace) -> QualityRequest | None:
+    if args.certification_mode is None:
+        if any(value is not None for value in (
+            args.certification_target, args.max_absolute_loss, args.certification_policy,
+            args.uncertified_exclusion_policy, args.certification_time_limit_seconds,
+        )):
+            parser.error("Certification options require --certification-mode")
+        return None
+
+    if args.model_export or args.model_export_path is not None:
+        parser.error("--certification-mode is incompatible with --model-export and --model-export-path")
+    try:
+        return QualityRequest(
+            mode=args.certification_mode,
+            target=args.certification_target or "domain",
+            max_absolute_loss=args.max_absolute_loss,
+            policy=args.certification_policy or "strict",
+            uncertified_exclusion_policy=args.uncertified_exclusion_policy or "restore_uncertified",
+            time_limit_seconds=args.certification_time_limit_seconds,
+            max_reduction_rounds=1 if args.max_reduction_rounds is None else args.max_reduction_rounds,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
 
 
 def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -637,6 +688,7 @@ def main() -> int:
     if args.mis_solver_id == "aws_braket_hybrid":
         parser.error("Use 'braket preflight' or 'braket submit' for AWS Braket.")
     _validate_args(parser, args)
+    certification = _certification_request(parser, args)
 
     try:
         _configure_logging(args.log_config)
@@ -646,11 +698,24 @@ def main() -> int:
 
     command_line = log_run_command(args.run_id) if __name__ == "__main__" else None
 
+    kwargs = _portfolio_run_kwargs(args)
+    if certification is not None:
+        kwargs["certification"] = certification
     run = run_portfolio_experiment(
         args.run_id, output_root=args.output_root, command_line=command_line,
-        **_portfolio_run_kwargs(args),
+        **kwargs,
     )
     print(run.run_directory)
+    if certification is not None:
+        report = run.result.metrics.get("certification")
+        if not isinstance(report, Mapping):
+            print("Error: missing certification result.", file=sys.stderr)
+            return 1
+        action = report.get("adoption_action")
+        print(f"Certification: verification_status={report.get('verification_status')} "
+              f"adoption_action={action}", file=sys.stderr)
+        if action == "fail" or run.result.run_result.run_status == RunStatus.FAILED:
+            return 1
     return 0
 
 

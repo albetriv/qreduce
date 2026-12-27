@@ -74,9 +74,124 @@
     else { const parts = d.positions.map(x => ({label: labels[x.status] || x.status, value: x.count})); bar(positions, parts, parts.reduce((sum, x) => sum + x.value, 0)); }
   }
 
+  function certificationPanels(parent, runs) {
+    const grid = el(parent, 'div');
+    grid.className = 'comparison-grid mv-certification';
+    function panel(title) {
+      const section = el(grid, 'section');
+      section.className = 'card comparison-card';
+      el(section, 'h3', title);
+      return section;
+    }
+    const quality = panel('Certificazione della qualità');
+    const exclusions = panel('Efficacia delle esclusioni');
+    const unavailable = 'Non disponibile';
+    const statuses = {
+      verified: 'Verificato', insufficient_bound: 'Limite insufficiente',
+      not_run: 'Non eseguita', reference_unavailable: 'Riferimento non disponibile',
+      generation_failed: 'Generazione fallita', generation_timeout: 'Timeout di generazione',
+      invalid_certificate: 'Certificato non valido', verification_timeout: 'Timeout di verifica',
+      verifier_unavailable: 'Verificatore assente', unsupported_model: 'Modello non supportato'
+    };
+    const value = v => typeof v === 'string' && v.trim() || Number.isFinite(v) ? String(v) : unavailable;
+    const count = v => Number.isSafeInteger(v) && v >= 0;
+    // Display only. The decision and margin come from the exact Python check.
+    function short(v) {
+      const text = value(v);
+      if (text.length < 20 || !/^-?\d+\/[1-9]\d*$/.test(text)) return text;
+      const [a, b] = text.split('/').map(Number);
+      const decimal = a / b;
+      return Number.isFinite(decimal) && decimal !== 0 ? '≈ ' + decimal.toPrecision(7) : text;
+    }
+    function share(n, total) {
+      if (!count(total) || !total || !count(n) || n > total) return unavailable;
+      return (n / total).toLocaleString('it-IT', {style: 'percent', maximumFractionDigits: 2});
+    }
+    runs.forEach((run, i) => {
+      const c = run.certification;
+      const state = run.reduction.state === 'not_applicable' ? 'Non applicabile' :
+        c?.verification_status === 'not_requested' ? 'Disattivata' :
+        !c || typeof c !== 'object' || !Object.keys(c).length ? unavailable : null;
+      for (const host of [quality, exclusions]) {
+        el(host, 'h4', (i ? 'Confronto: ' : 'Baseline: ') + run.id);
+        if (state) el(host, 'p', state);
+      }
+      if (state) return;
+
+      const target = c.target === 'domain' ? 'dominio' : c.target === 'solution' ? 'soluzione' : null;
+      const adoptedLoss = c.solution_witness_adopted === false ? null : c.certified_max_solution_loss;
+      const bound = target && (c.target === 'domain' ? c.certified_max_domain_loss : adoptedLoss);
+      const heuristic = c.adoption_action === 'adopt_heuristic';
+      const insufficient = c.verification_status === 'insufficient_bound' || c.threshold_met === false;
+      // Only the recorded decision establishes compliance; percentages are presentation only.
+      let guarantee = unavailable;
+      if (heuristic) guarantee = 'Risultato euristico, senza garanzia richiesta';
+      else if (insufficient) guarantee = 'Rispetto della soglia non dimostrato';
+      else if (c.adoption_action === 'adopt_certified' && c.verification_status === 'verified' && c.threshold_met === true && value(bound) !== unavailable) {
+        guarantee = (c.mode === 'certified_exact' || bound === '0' ? 'Esatta' : 'Entro soglia') + ' (' + target + ')';
+      }
+      facts(quality, [
+        ['Modalità richiesta', value(c.mode)], ['Oggetto', target || unavailable],
+        ['Esito tecnico', Object.hasOwn(statuses, c.verification_status) ? statuses[c.verification_status] : value(c.verification_status)],
+        ['Garanzia', guarantee], ['Politica richiesta', value(c.policy)],
+        ['Esclusioni non certificate', value(c.uncertified_exclusion_policy)], ['Azione applicata', value(c.adoption_action)],
+        ['Soglia assoluta MV', value(c.max_absolute_loss ?? c.allowed_absolute_loss)], ['Limite sul dominio', short(c.certified_max_domain_loss)],
+        ['Limite sulla soluzione', short(adoptedLoss)],
+        ['Limite sul riferimento razionale', short(c.certified_max_reference_solution_loss)]
+      ]);
+      if (c.solution_witness_adopted === false && c.solution_witness) {
+        note(quality, 'Il riferimento razionale non è stato adottato. Il suo limite non certifica la soluzione numerica.');
+      } else if (c.solution_witness) note(quality, 'Il limite sulla soluzione riguarda il portafoglio razionale verificato, non i valori arrotondati del solver.');
+      if (c.adoption_action === 'fail') note(quality, 'Nessuna soluzione adottata.');
+      if (c.adoption_action === 'restore_original') note(quality, 'Ripristinato il dominio originale senza adottare la riduzione.');
+      if (insufficient) note(quality, 'Il rispetto della soglia non è dimostrato. Un limite insufficiente non dimostra una violazione.');
+      if (value(bound) !== unavailable) {
+        facts(quality, [['Margine', short(c.margin)]]);
+        const pct = c.budget_percent;
+        if (/^[1-9]\d*(?:\/[1-9]\d*)?$/.test(c.allowed_absolute_loss) && typeof pct === 'string' && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(pct)) {
+          const label = 'Budget: ' + pct + '% (limite superiore, non perdita effettiva)';
+          el(quality, 'p', label);
+          const bar = el(quality, 'progress');
+          bar.max = 100;
+          bar.value = Math.min(100, Number(pct));
+          bar.setAttribute('aria-label', label);
+        }
+      }
+      const details = el(quality, 'details');
+      el(details, 'summary', 'Dettagli tecnici e tempi della certificazione');
+      facts(details, [
+        ['Soglia esatta', c.allowed_absolute_loss], ['Margine esatto', c.margin],
+        ['Limite dominio esatto', c.certified_max_domain_loss], ['Limite soluzione esatto', adoptedLoss],
+        ['Limite riferimento esatto', c.certified_max_reference_solution_loss], ['Certificato del riferimento', c.reference_certificate_reference],
+        ['Fase insuccesso', c.failure_stage], ['Motivo', c.failure_reason],
+        ['SHA-256 verificatore', c.verifier_sha256], ['Certificati (byte)', c.certificate_bytes],
+        ['Avvio Lean incluso nella verifica (s)', c.startup_seconds],
+        ['Bound primale', c.primal_bound], ['Bound globale', c.global_bound], ['Metodo', c.method],
+        ['Bound condizionati generati', c.conditional_generated], ['Bound condizionati verificati', c.conditional_verified],
+        ['Versione verificatore', c.verifier_version], ['Riferimento certificato', c.certificate_reference], ['Diagnostica', c.diagnostic],
+        ['Grafo (s)', c.graph_seconds], ['MWIS (s)', c.mwis_seconds], ['Solve temporaneo (s)', c.temporary_solve_seconds],
+        ['Generazione (s)', c.generation_seconds], ['Verifica Lean (s)', c.verification_seconds],
+        ['Solve finale aggiuntivo (s)', c.final_solve_seconds], ['Durata effettiva complessiva (s)', c.total_seconds]
+      ].map(([label, v]) => [label, value(v)]));
+
+      const reduction = n => count(n) ? share(c.original_assets - n, c.original_assets) : unavailable;
+      facts(exclusions, [
+        ['Asset originali', value(c.original_assets)], ['Candidati MWIS', value(c.candidate_assets)],
+        ['Asset certificati', value(c.certified_assets)], ['Asset finali', value(c.final_assets)],
+        ['Esclusioni proposte', value(c.proposed_exclusions)], ['Esclusioni confermate', value(c.confirmed_exclusions)],
+        ['Reinserimenti', value(c.reinsertions)], ['Riduzione euristica', reduction(c.candidate_assets)],
+        ['Riduzione certificata', reduction(c.certified_assets)],
+        ['Quota confermata', c.proposed_exclusions === 0 ? 'Non applicabile' : share(c.confirmed_exclusions, c.proposed_exclusions)]
+      ]);
+      if (heuristic) note(exclusions, 'Risultato finale euristico, distinto dal dominio certificato.');
+      note(exclusions, 'Una prova globale riguarda il dominio nel suo insieme, non la dominanza di ogni singolo asset.');
+    });
+  }
+
   function render(r) {
     report.replaceChildren();
     dashboard(report, r);
+    certificationPanels(report, [r.baseline, r.comparison]);
     const technical = el(report, 'details');
     technical.className = 'card comparison-technical';
     el(technical, 'summary', 'Dettagli tecnici');

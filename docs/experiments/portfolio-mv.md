@@ -285,6 +285,83 @@ Qreduce tiene conto delle eventuali protezioni e applica
 aumentare il numero di candidati può cambiare quali asset entrano senza
 aumentare il tetto.
 
+### Certificazione Lean
+
+La CLI ordinaria di Portfolio MV accetta la certificazione facoltativa con un
+solo round, senza export del modello residuo. I sottocomandi Braket e di recupero
+non la supportano. Senza richiesta il solve resta euristico e non avvia Lean.
+Nella UIX statica aprire **02 · Riduzione**, attivare **Abilita certificazione
+matematica** e scegliere la garanzia. Il riepilogo è una richiesta, non un esito.
+I preferiti storici senza questi campi caricano la verifica disattivata.
+
+Preparazione una tantum dalla radice del repository: installare il gruppo
+`experiments` e predisporre Lean 4.24.0 con `lake` nel PATH. Compilare il progetto
+fidato separatamente dal run. In alternativa impostare `QREDUCE_LEAN_PROJECT`
+sulla directory assoluta di un build locale fidato dello stesso progetto
+(contiene `lean-toolchain` e `.lake/build/bin/repl` o `repl.exe`).
+
+```powershell
+poetry install --with experiments
+Push-Location lean
+lake build
+Pop-Location
+```
+
+Esempio nella venv attiva, con un identificatore di run nuovo:
+
+```powershell
+python -m qreduce.experiments.portfolio_mv --run-id mv_lean_01 --asset-count 12 `
+  --mis-solver-id dwave_simulated_annealing --max-reduction-rounds 1 `
+  --certification-mode certified_bounded --certification-target domain `
+  --max-absolute-loss 0.0001 --certification-policy strict `
+  --uncertified-exclusion-policy restore_uncertified --certification-time-limit-seconds 30
+python -m qreduce.experiments.portfolio_mv.run_catalog
+```
+
+- `certified_bounded` richiede una perdita assoluta decimale positiva, nelle
+  unità dell'obiettivo, non percentuale. `certified_exact` usa zero (omettere
+  la soglia oppure specificare `0`). `domain` confronta gli ottimi dei domini,
+  non dimostra l'ottimalità della soluzione numerica. `solution` riguarda il
+  portafoglio razionale verificato, di cui il risultato numerico è una proiezione.
+- `strict` non adotta una riduzione senza la garanzia richiesta. Con
+  `restore_uncertified` sono possibili reinserimenti e un nuovo solve, anche sul
+  dominio intero, senza attribuire una prova al semplice ripristino. `fail`
+  verifica il candidato senza reinserimenti: se la prova non basta, termina
+  senza adozione né solve aggiuntivo. Solo `best_effort` insieme a
+  `allow_heuristic` autorizza esplicitamente il ripiego euristico.
+- Il tempo di certificazione copre generazione e verifiche, esclusi i solve;
+  zero o omissione non aggiungono un limite. Resta il budget complessivo.
+  Nessun download o build automatico. La CLI segnala esito tecnico e adozione;
+  in caso di mancata adozione restituisce codice non nullo.
+
+Ricaricare **05 · Confronto** dopo la rigenerazione del catalogo. I pannelli
+leggono `run_result.json` (`metrics.certification`), separando limite dimostrato,
+esito dell'adozione e differenza osservata. Un limite insufficiente o un timeout
+non provano una violazione. La garanzia è congiunta, non di dominanza dei singoli
+asset. I domini originale, candidato, verificato e finale restano distinti.
+Il testimone `solution_witness` usa l'ordine degli asset originali; consultare
+`solution_witness_adopted` prima di attribuirlo al risultato. Il limite
+`certified_max_reference_solution_loss` riguarda il testimone, anche se non adottato.
+`certified_max_solution_loss` è valorizzato solo per la soluzione razionale adottata.
+Un rifiuto dopo il post-check usa `certification_failed`; `failure_stage` e
+`failure_reason` distinguono gli insuccessi. Un timeout del solve successivo
+non cambia l'esito tecnico della verifica precedente. I payload disponibili
+`certificate_initial.json` e `certificate_final.json` sono indicizzati per SHA-256
+nel manifest, non copiati nel catalogo. La presenza del file non implica validità.
+
+`certificate_bytes` somma le dimensioni dei payload salvati. `startup_seconds`
+è già incluso nella verifica. `verifier_sha256` identifica l'eseguibile locale
+letto all'avvio, non attesta la sua provenienza. Il checker opera sui valori
+razionali esatti dei coefficienti binari Python, non sui decimali prima della
+conversione. L'estrazione del modello, il parser JSON, il trasporto, il compilatore
+e il runtime nativo restano fidati. Il trasferimento continuo è parametrico
+rispetto all'immersione ordinata dei razionali e alle ipotesi dei teoremi.
+Il modello estratto in Python, la rappresentazione razionale dei dati, il
+trasporto JSON e il runtime nativo restano confini di fiducia; il solver numerico
+non costituisce la prova. Per i run storici non è necessario rieseguire il solve.
+
+Per il contesto scientifico, si vedano i [riferimenti sulla certificazione e verifica formale](#certificazione-e-verifica-formale).
+
 ## 6. Directory degli artifact
 
 La radice predefinita è `outputs/portfolio_mv`; `--output-root` la sostituisce.
@@ -320,3 +397,11 @@ numerica dei dati.
 - H. Markowitz, [Portfolio Selection](https://doi.org/10.1111/j.1540-6261.1952.tb01525.x), 1952: formulazione media-varianza.
 - R. Yalovetzky et al., [Quantum-Informed Portfolio Selection: An End-to-End Pipeline Validated on Trapped-Ion Hardware with Real Market Data](https://arxiv.org/abs/2607.01037), 2026: selezione di portafoglio tramite insiemi indipendenti su grafi di correlazione e riduzione ibrida quantistico-classica; approccio distinto dal modello media-varianza qui descritto.
 - [SCIP Optimization Suite](https://www.scipopt.org/doc/html/): documentazione dei metodi di ottimizzazione intera e non lineare.
+
+### Certificazione e verifica formale
+
+Questi lavori sono riferimenti di confronto, non dipendenze del checker di QReduce.
+
+- C. Song et al., [LeanVIPR: A Formally Verified Certificate Checker for Exact Mixed-Integer Programming](https://hocdot.github.io/assets/papers/song2026leanvipr.pdf), 2026: separa la produzione dei certificati dal loro controllo in Lean 4. LeanVIPR verifica certificati VIPR per la programmazione lineare mista intera; QReduce usa evidenze proprie per il modello quadratico di Portfolio MV.
+- A. Bentkamp, R. Fernández Mir e J. Avigad, [Verified Reductions for Optimization](https://arxiv.org/abs/2301.09347), 2023: formalizza in Lean la correttezza di riformulazioni di problemi di ottimizzazione. QReduce verifica invece un limite sulla perdita di obiettivo dovuta a una restrizione del dominio, senza richiedere che la perdita sia nulla.
+- A. Hoen et al., [Certifying MIP-based Presolve Reductions for 0-1 Integer Linear Programs](https://arxiv.org/abs/2401.09277), 2024: usa VeriPB per certificare riduzioni di presolve che preservano il valore ottimo di programmi lineari binari. QReduce non usa VeriPB e può certificare una restrizione del MIQP anche con perdita ammessa positiva.

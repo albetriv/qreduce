@@ -15,6 +15,13 @@ import pytest
 
 # Expected parameters for each configurator (exact list - no tolerance)
 PORTFOLIO_PARAMS = [
+    "certificationEnabled",
+    "certificationMode",
+    "certificationTarget",
+    "maxAbsoluteLoss",
+    "certificationPolicy",
+    "uncertifiedExclusionPolicy",
+    "certificationTimeLimitSeconds",
     "runId",
     "outputRoot",
     "logConfig",
@@ -295,7 +302,7 @@ class TestTooltipCSS:
     def common_css(self) -> str:
         """Load common.css content."""
         css_path = get_uix_path() / "assets" / "common.css"
-        return css_path.read_text()
+        return css_path.read_text(encoding="utf-8")
 
     def test_info_icon_class_exists(self, common_css: str) -> None:
         """Test that .info-icon class exists."""

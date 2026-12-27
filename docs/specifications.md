@@ -1816,6 +1816,7 @@ stage:
     restriction
     classical
     postcheck
+    certification
 
 adoption_status:
     adopted
@@ -1854,10 +1855,18 @@ classical_solver_failed
 classical_solver_infeasible
 classical_solver_time_limited
 postcheck_failed
+certification_failed
 unsupported_problem_structure
 ```
 
 Uno stato `success` richiede un risultato classico post-check feasible senza time limit e con adozione della soluzione. Uno stato `partial_success` deve descrivere precisamente quale parte del workflow ha prodotto un risultato valido e quale garanzia manca; include almeno il caso di incumbent feasible adottato dopo time limit. Uno stato `failed` richiede `adoption_status = not_adopted` o `unavailable`. Un errore di serializzazione degli artifact e` un errore globale del runner interno: il risultato in memoria resta disponibile al runner, ma nessuna directory finale incompleta viene pubblicata.
+
+In Portfolio MV il rifiuto dopo il post-check usa `certification` e
+`certification_failed`: conserva gli esiti numerici già osservati ma non pubblica
+una soluzione adottata. Un fallimento precedente mantiene la causa originale.
+La politica delle esclusioni `fail` non consente reinserimenti. Il limite
+`certified_max_solution_loss` è riservato al testimone razionale adottato;
+`certified_max_reference_solution_loss` può descrivere un riferimento non adottato.
 
 ## 20. Requisiti di test
 

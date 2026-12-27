@@ -12,6 +12,7 @@ from qreduce.artifacts.metadata import sha256_hex
 ARTIFACT_SCHEMA_VERSION = "1.1"
 COMMAND_LINE_FILENAME = "command_line.txt"
 UI_FAVORITE_FILENAME = "ui_favorite.json"
+CERTIFICATE_FILES = ("certificate_initial.json", "certificate_final.json")
 _REQUIRED_ARTIFACT_FILES = (
     "config_used.json",
     "experiment_metadata.json",
@@ -132,6 +133,13 @@ def load_experiment_run(run_directory: str | Path) -> ExperimentRunArtifacts:
     # Hash non-JSON artifacts as raw bytes.
     extra_hashes: dict[str, str] = {}
     expected_hashes = manifest.get("files")
+    if isinstance(expected_hashes, dict):
+        for filename in CERTIFICATE_FILES:
+            if filename in expected_hashes:
+                try:
+                    extra_hashes[filename] = sha256((directory / filename).read_bytes()).hexdigest()
+                except OSError as error:
+                    raise ExperimentArtifactError(f"Cannot load artifact {filename}.") from error
     if isinstance(expected_hashes, dict) and COMMAND_LINE_FILENAME in expected_hashes:
         try:
             command_bytes = (directory / COMMAND_LINE_FILENAME).read_bytes()

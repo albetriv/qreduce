@@ -21,6 +21,7 @@ class PipelineStage(StrEnum):
     RESTRICTION = "restriction"
     CLASSICAL = "classical"
     POSTCHECK = "postcheck"
+    CERTIFICATION = "certification"
 
 
 class TerminalReason(StrEnum):
@@ -61,6 +62,7 @@ class TerminalReason(StrEnum):
     CLASSICAL_SOLVER_INFEASIBLE = "classical_solver_infeasible"
     CLASSICAL_SOLVER_TIME_LIMITED = "classical_solver_time_limited"
     POSTCHECK_FAILED = "postcheck_failed"
+    CERTIFICATION_FAILED = "certification_failed"
     UNSUPPORTED_PROBLEM_STRUCTURE = "unsupported_problem_structure"
 
 

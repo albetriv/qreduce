@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 from tempfile import mkdtemp
+from time import perf_counter
 
 from qreduce.artifacts.metadata import (
     pretty_json,
@@ -18,6 +19,7 @@ from qreduce.artifacts.metadata import (
 )
 from qreduce.experiments.artifacts import (
     ARTIFACT_SCHEMA_VERSION,
+    CERTIFICATE_FILES,
     COMMAND_LINE_FILENAME,
     UI_FAVORITE_FILENAME,
 )
@@ -60,12 +62,17 @@ def run_experiment(
     output_root: str | Path = "outputs",
     experiment_metadata: Mapping[str, object] | None = None,
     command_line: str | None = None,
+    result_processor: Callable[
+        [ExperimentWorkflowResult, float], tuple[ExperimentWorkflowResult, dict[str, bytes]]
+    ] | None = None,
 ) -> ExperimentRun:
     """Run QReduce once and persist a complete artifact directory for notebook loading.
 
     A normalized QReduce failure is still a completed experiment and is persisted.
     A serialization or publication error raises and leaves no final run directory.
     If supplied, command_line is published as an optional text artifact.
+    A result processor receives the workflow and its monotonic start time before
+    publication. Only known evidence files can accompany the processed result.
 
     Behavior is determined by config.reduction.max_reduction_rounds:
     - 0: Classical-only baseline (no MIS, no reduction)
@@ -155,6 +162,8 @@ def run_experiment(
             # Keep backend writes in staging until publication.
             logger.debug("Invoking experiment workflow")
             try:
+                started = perf_counter()
+                evidence = {}
                 result = run_workflow(
                     problem,
                     adapter,
@@ -163,6 +172,8 @@ def run_experiment(
                     classical_solver_registry=classical_solver_registry,
                     _model_export_write_path=backend_write_path,
                 )
+                if result_processor is not None:
+                    result, evidence = result_processor(result, started)
             except Exception:
                 logger.exception("Experiment workflow execution failed")
                 raise
@@ -193,6 +204,7 @@ def run_experiment(
                     export_path,
                     is_external_export,
                     command_line,
+                    evidence,
                 )
                 os.replace(temporary_root, destination)
             except Exception:
@@ -226,6 +238,7 @@ def _write_artifacts(
     export_path: Path | None,
     external_export: bool,
     command_line: str | None,
+    evidence: Mapping[str, bytes] | None = None,
 ) -> None:
     config = result.resolved_config.to_dict()
     problem_data = redact_metadata(to_primitive(problem))
@@ -256,6 +269,11 @@ def _write_artifacts(
         ]
 
     content_hashes: dict[str, str] = {}
+    for filename, payload in (evidence or {}).items():
+        if filename not in CERTIFICATE_FILES:
+            raise ValueError(f"Unsupported evidence file: {filename}")
+        (directory / filename).write_bytes(payload)
+        content_hashes[filename] = sha256(payload).hexdigest()
     for filename, contents in files.items():
         _write_json(directory / filename, contents)
         content_hashes[filename] = sha256_hex(contents)

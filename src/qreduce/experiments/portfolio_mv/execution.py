@@ -17,6 +17,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from qreduce.experiments.configuration import ExperimentReductionPolicy
+from qreduce.experiments.portfolio_mv.certification.quality import QualityRequest
 from qreduce.experiments.portfolio_mv.inputs import (
     DEFAULT_PORTFOLIO_OUTPUT_ROOT,
     build_synthetic_portfolio_inputs,
@@ -63,6 +64,7 @@ def run_portfolio_experiment(
     min_selected_assets: int | None = None,
     max_selected_assets: int | None = None,
     command_line: str | None = None,
+    certification: QualityRequest | None = None,
 ) -> ExperimentRun:
     """Run and persist a synthetic portfolio experiment.
 
@@ -80,6 +82,7 @@ def run_portfolio_experiment(
     Args:
         run_id: Unique identifier for the run.
         command_line: Optional invocation to persist alongside the run artifacts.
+        certification: Optional single-pass quality request. No Lean session by default.
         ibm_shots: IBM local or cloud shot count. Defaults to 100 for Aer and 1024 for QPU.
         ibm_seed: Optional Aer simulator seed, incompatible with the IBM QPU.
         ibm_qaoa_reps: IBM QAOA depth, default 2.
@@ -172,15 +175,33 @@ def run_portfolio_experiment(
     if mis_solver_id == "ibm_cloud_qpu" and config.reduction.max_reduction_rounds <= 0:
         raise ValueError("ibm_cloud_qpu requires active reduction.")
 
+    processor = None
+    adapter = inputs.adapter
+    if certification is not None and certification.mode != "heuristic":
+        if config.reduction.max_reduction_rounds != 1:
+            raise ValueError("Certification requires max_reduction_rounds = 1.")
+        if model_export_enabled or model_export_path is not None:
+            raise ValueError("Certification does not support residual model export.")
+        from .certification.pipeline import TimedAdapter, process_candidate
+
+        adapter = TimedAdapter(inputs.graph_policy)
+
+        def processor(candidate, started):
+            return process_candidate(inputs.problem, adapter, certification, candidate, started)
+
+    elif config.reduction.max_reduction_rounds == 1:
+        experiment_metadata["certification"] = {"mode": "heuristic", "verification_status": "not_requested"}
+
     return run_experiment(
         UNIFIED_EXPERIMENT_ID,
         inputs.problem,
-        inputs.adapter,
+        adapter,
         config,
         output_root=output_root,
         ibm_client_factory=ibm_client_factory,
         experiment_metadata=experiment_metadata,
         command_line=command_line,
+        **({"result_processor": processor} if processor else {}),
     )
 
 

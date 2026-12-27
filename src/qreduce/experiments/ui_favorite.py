@@ -11,7 +11,7 @@ import json
 import math
 import re
 import shlex
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 _COMMON = {
     "run-id": "runId",
@@ -59,6 +59,14 @@ _MV = {
     "ibm-wait-timeout-seconds": "ibmWaitTimeout",
     "ibm-qaoa-reps": "ibmQaoaReps",
     "ibm-qaoa-maxiter": "ibmQaoaMaxiter",
+}
+_CERTIFICATION = {
+    "certification-mode": "certificationMode",
+    "certification-target": "certificationTarget",
+    "max-absolute-loss": "maxAbsoluteLoss",
+    "certification-policy": "certificationPolicy",
+    "uncertified-exclusion-policy": "uncertifiedExclusionPolicy",
+    "certification-time-limit-seconds": "certificationTimeLimitSeconds",
 }
 _BRAKET = {
     "device-arn": "braketCustomArn",
@@ -132,6 +140,13 @@ _DEFAULTS = {
     "portfolio_mv": {
         "runId": "ui_portfolio_001",
         "outputRoot": "outputs/portfolio_mv",
+        "certificationEnabled": False,
+        "certificationMode": "certified_bounded",
+        "certificationTarget": "domain",
+        "maxAbsoluteLoss": "",
+        "certificationPolicy": "strict",
+        "uncertifiedExclusionPolicy": "restore_uncertified",
+        "certificationTimeLimitSeconds": "",
         "logConfig": "",
         "assetCount": "30",
         "riskAversion": "1.0",
@@ -342,6 +357,28 @@ def _validate_braket_fields(fields, seen, rounds):
         raise ValueError("Braket final shots must cover the requested MIS candidates")
 
 
+def _restore_certification(fields, seen, rounds):
+    from qreduce.experiments.portfolio_mv.certification.quality import QualityRequest
+
+    if "certification-mode" not in seen or fields["certificationMode"] == "heuristic":
+        raise ValueError("A certified --certification-mode is required")
+    if seen & {"model-export", "model-export-path"}:
+        raise ValueError("Certification is incompatible with model export")
+    time = fields["certificationTimeLimitSeconds"]
+    QualityRequest(
+        mode=fields["certificationMode"],
+        target=fields["certificationTarget"],
+        policy=fields["certificationPolicy"],
+        uncertified_exclusion_policy=fields["uncertifiedExclusionPolicy"],
+        max_absolute_loss=fields["maxAbsoluteLoss"] or None,
+        time_limit_seconds=float(time) if time else None,
+        max_reduction_rounds=rounds,
+    )
+    fields["certificationEnabled"] = True
+    if fields["certificationMode"] == "certified_exact":
+        fields["maxAbsoluteLoss"] = "0"
+
+
 def favorite_from_command(command: str, name: str | None = None) -> dict:
     """Return an importable single-entry archive for a supported shell command.
 
@@ -353,7 +390,7 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         words = words[2:]
     if (
         len(words) < 3
-        or not re.fullmatch(r"python(?:3(?:\.\d+)?)?", Path(words[0]).name)
+        or not re.fullmatch(r"python(?:3(?:\.\d+)?)?(?:\.exe)?", PureWindowsPath(words[0]).name)
         or words[1] != "-m"
         or words[2] not in _MODULES
     ):
@@ -374,6 +411,8 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         words = words[2:]
         mapping.update(_BRAKET)
         fields["misSolver"] = _BRAKET_SOLVER
+    elif family == "portfolio_mv":
+        mapping.update(_CERTIFICATION)
     favorite_options = []
     if family in _INSTANCE_FAMILIES:
         if not words or words[0].startswith("-"):
@@ -446,6 +485,8 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         raise ValueError("Reduction rounds must be a non-negative integer") from exc
     if rounds < 0:
         raise ValueError("Reduction rounds must be a non-negative integer")
+    if seen.intersection(_CERTIFICATION):
+        _restore_certification(fields, seen, rounds)
     if fields["misSolver"] and fields["misSolver"] not in _SOLVERS[family]:
         raise ValueError(f"Unsupported misSolver: {fields['misSolver']}")
     if rounds and not fields["misSolver"]:

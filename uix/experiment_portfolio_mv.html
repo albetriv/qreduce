@@ -243,6 +243,63 @@
             </div>
 
             <div class="card" style="margin-top:20px">
+              <h3>Controllo della degradazione — Lean</h3>
+              <!-- PARAM_DESC: Richiede una prova matematica per un solo round, senza Braket né export del modello. La richiesta non garantisce che la prova riesca. -->
+              <div class="field">
+                <label for="certificationEnabled"><input id="certificationEnabled" type="checkbox" data-favorite-default="false"> Abilita certificazione matematica</label>
+                <p class="help" id="certificationReason" role="status"></p>
+              </div>
+              <div class="form-grid three">
+                <!-- PARAM_DESC: Limitata: richiede una soglia positiva. Esatta: non ammette alcuna perdita. -->
+                <div class="field">
+                  <label for="certificationMode">Modalità <span class="param">--certification-mode</span></label>
+                  <select id="certificationMode" data-favorite-default="certified_bounded" disabled>
+                    <option value="certified_bounded">Limitata</option>
+                    <option value="certified_exact">Esatta</option>
+                  </select>
+                </div>
+                <!-- PARAM_DESC: Dominio: limita la perdita dell'ottimo nel dominio ridotto. Soluzione: riguarda il valore della soluzione restituita. -->
+                <div class="field">
+                  <label for="certificationTarget">Garanzia su <span class="param">--certification-target</span></label>
+                  <select id="certificationTarget" data-favorite-default="domain" disabled>
+                    <option value="domain">Dominio</option>
+                    <option value="solution">Soluzione</option>
+                  </select>
+                </div>
+                <!-- PARAM_DESC: Perdita nelle unità dell'obiettivo MV, non in percentuale. Usare il punto decimale. -->
+                <div class="field">
+                  <label for="maxAbsoluteLoss">Perdita massima assoluta <span class="param">--max-absolute-loss</span></label>
+                  <input id="maxAbsoluteLoss" type="text" inputmode="decimal" data-favorite-default="" disabled>
+                  <p class="error"></p>
+                </div>
+                <!-- PARAM_DESC: strict richiede la prova per adottare la riduzione. best_effort consente di autorizzare esplicitamente l'adozione euristica. -->
+                <div class="field">
+                  <label for="certificationPolicy">Politica di adozione <span class="param">--certification-policy</span></label>
+                  <select id="certificationPolicy" data-favorite-default="strict" disabled>
+                    <option value="strict">strict</option>
+                    <option value="best_effort">best_effort</option>
+                  </select>
+                </div>
+                <!-- PARAM_DESC: restore_uncertified reinserisce gli asset non coperti. fail richiede la prova sul candidato senza reinserimenti. allow_heuristic autorizza l'adozione senza garanzia solo con best_effort. -->
+                <div class="field">
+                  <label for="uncertifiedExclusionPolicy">Esclusioni non certificate <span class="param">--uncertified-exclusion-policy</span></label>
+                  <select id="uncertifiedExclusionPolicy" data-favorite-default="restore_uncertified" disabled>
+                    <option value="restore_uncertified">restore_uncertified</option>
+                    <option value="fail">fail</option>
+                    <option value="allow_heuristic" disabled>allow_heuristic</option>
+                  </select>
+                  <p class="error"></p>
+                </div>
+                <!-- PARAM_DESC: Secondi disponibili per la certificazione. Zero o campo vuoto: nessun limite aggiuntivo. Non estende il limite globale della pipeline. -->
+                <div class="field">
+                  <label for="certificationTimeLimitSeconds">Tempo massimo di certificazione (s) <span class="param">--certification-time-limit-seconds</span></label>
+                  <input id="certificationTimeLimitSeconds" type="text" inputmode="decimal" data-favorite-default="" disabled>
+                  <p class="error"></p>
+                </div>
+              </div>
+            </div>
+
+            <div class="card" style="margin-top:20px">
               <h3>Recovery</h3>
               <div class="form-grid three">
                 <!-- PARAM_DESC: Comportamento quando il dominio candidato è troppo piccolo. fail: termina con errore. retry_with_larger_domain: riprova ampliando il dominio. Richiede recovery_attempts >= 1 se diverso da fail. Attivo solo con riduzione (rounds > 0). -->
@@ -615,6 +672,7 @@
         <ul class="summary-list">
           <li><span>Asset</span><strong id="summaryAssets">30</strong></li>
           <li><span>Riduzione</span><strong id="summaryReduction">1 round</strong></li>
+          <li><span>Garanzia richiesta</span><strong id="summaryCertification">Nessuna</strong></li>
           <li><span>Backend MIS</span><strong id="summaryMis">—</strong></li>
           <li><span>Backend classico</span><strong id="summaryClassical">scip</strong></li>
         </ul>

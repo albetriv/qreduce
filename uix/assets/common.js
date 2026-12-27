@@ -1122,7 +1122,9 @@ var QReduceCommon = (function () {
       }
       fields.forEach(function (field) {
         if (field.hasAttribute("data-favorite-default") && !Object.prototype.hasOwnProperty.call(entry.fields, field.id)) {
-          field.value = field.getAttribute("data-favorite-default");
+          var fallback = field.getAttribute("data-favorite-default");
+          if (field.type === "checkbox") field.checked = fallback === "true";
+          else field.value = fallback;
         }
       });
       form.querySelectorAll("input[data-favorite-ignore]").forEach(function (field) { field.checked = false; });

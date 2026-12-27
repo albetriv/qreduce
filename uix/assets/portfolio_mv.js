@@ -63,6 +63,13 @@
     ibmQaoaMaxiter: "",
     ibmQaoaReps: "",
     modelExport: false,
+    certificationEnabled: false,
+    certificationMode: "certified_bounded",
+    certificationTarget: "domain",
+    maxAbsoluteLoss: "",
+    certificationPolicy: "strict",
+    uncertifiedExclusionPolicy: "restore_uncertified",
+    certificationTimeLimitSeconds: "",
     modelExportPath: "",
     braketDevice: "",
     braketCustomArn: "",
@@ -97,6 +104,64 @@
 
   function isBraketActive() {
     return isReductionActive() && C.value("misSolver") === "aws_braket_hybrid";
+  }
+
+  var certificationFlags = {
+    certificationMode: "--certification-mode",
+    certificationTarget: "--certification-target",
+    maxAbsoluteLoss: "--max-absolute-loss",
+    certificationPolicy: "--certification-policy",
+    uncertifiedExclusionPolicy: "--uncertified-exclusion-policy",
+    certificationTimeLimitSeconds: "--certification-time-limit-seconds"
+  };
+
+  function certificationUnavailable() {
+    if (C.number("maxRounds") === 0) return "Non disponibile per la baseline.";
+    if (C.number("maxRounds") !== 1) return "Richiede un solo round di riduzione.";
+    if (isBraketActive()) return "Non disponibile con Braket.";
+    if (C.bool("modelExport")) return "Disattiva l'export del modello per richiedere la garanzia.";
+    return "";
+  }
+
+  function certificationActive() {
+    return C.bool("certificationEnabled") && !certificationUnavailable();
+  }
+
+  function updateCertification() {
+    var reason = certificationUnavailable();
+    C.$("certificationReason").textContent = reason;
+    var toggle = C.$("certificationEnabled");
+    toggle.disabled = !!reason;
+    if (reason) toggle.checked = false;
+    Object.keys(certificationFlags).forEach(function (id) {
+      C.$(id).disabled = !toggle.checked;
+    });
+    var exact = C.value("certificationMode") === "certified_exact";
+    if (toggle.checked && exact) {
+      C.$("maxAbsoluteLoss").value = "0";
+      C.$("maxAbsoluteLoss").disabled = true;
+    }
+    C.$("uncertifiedExclusionPolicy").querySelector('[value="allow_heuristic"]').disabled =
+      C.value("certificationPolicy") !== "best_effort";
+    C.$("summaryCertification").textContent = toggle.checked
+      ? [exact ? "Esatta" : "Limitata", C.value("certificationTarget"),
+         "soglia " + (C.value("maxAbsoluteLoss") || "mancante"), C.value("certificationPolicy"),
+         C.value("uncertifiedExclusionPolicy")].join(" · ") : "Nessuna";
+  }
+
+  function validateCertification(require) {
+    if (!certificationActive()) return;
+    var decimal = /^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+    var loss = C.value("maxAbsoluteLoss");
+    var time = C.value("certificationTimeLimitSeconds");
+    if (C.value("certificationMode") === "certified_bounded") {
+      require("maxAbsoluteLoss", decimal.test(loss) && /[1-9]/.test(loss.split(/[eE]/)[0]),
+        "Inserisci una perdita finita e positiva nelle unità dell'obiettivo MV.");
+    }
+    require("certificationTimeLimitSeconds", !time || (decimal.test(time) && Number.isFinite(Number(time))),
+      "Inserisci secondi finiti non negativi oppure lascia vuoto.");
+    require("uncertifiedExclusionPolicy", C.value("uncertifiedExclusionPolicy") !== "allow_heuristic" ||
+      C.value("certificationPolicy") === "best_effort", "allow_heuristic richiede best_effort.");
   }
 
   function braketTarget() {
@@ -224,6 +289,7 @@
       }
     }
 
+    validateCertification(require);
     if (isBraketActive()) {
       validateBraket(require);
     }
@@ -728,6 +794,13 @@
       args.push({ flag: "--classical-solver-id", value: classicalSolver });
     }
 
+    if (certificationActive()) {
+      Object.keys(certificationFlags).forEach(function (id) {
+        var value = C.value(id);
+        if (value) args.push({ flag: certificationFlags[id], value: value });
+      });
+    }
+
     // Model export
     if (C.bool("modelExport")) {
       args.push({ flag: "--model-export", value: true, isFlag: true });
@@ -884,6 +957,7 @@
     updateEnabled();
     var braketActive = isBraketActive();
     updateBraketControls(braketActive);
+    updateCertification();
     var isValid = validate();
     var preflight = braketActive && isValid ? braketCommand(false, "inline") : null;
     var confirm = C.$("braketBudgetConfirmed");
@@ -895,6 +969,8 @@
     const chain = C.chainStrengthState(isReductionActive(), isDwaveSolver());
     C.$("cliPreview").textContent = braketActive
       ? (preflight ? braketCommand(confirm.checked, C.getFormat()) : "Completa la configurazione Braket per generare il preflight.")
+      : certificationActive() && !isValid
+      ? "Configurazione non valida: correggere i campi evidenziati."
       : !chain.valid
       ? "Configurazione non valida: correggere la forza delle catene."
       : !C.validateMisReduction(isReductionActive())

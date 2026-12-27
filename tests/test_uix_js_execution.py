@@ -175,6 +175,24 @@ def facility_parser():
     return parse_args
 
 
+@pytest.mark.parametrize("mode,loss", [("certified_bounded", "1.00000000000000001e-50"), ("certified_exact", "0")])
+@pytest.mark.parametrize("target", ["domain", "solution"])
+def test_mv_certification_command(portfolio_parser, mode, loss, target):
+    from qreduce.experiments.portfolio_mv.__main__ import _certification_request
+
+    output = run_js_generator("portfolio", {
+        "runId": "cert_ui", "maxRounds": "1", "misSolver": "dwave_simulated_annealing",
+        "certificationEnabled": True, "certificationMode": mode, "certificationTarget": target,
+        "maxAbsoluteLoss": loss, "certificationTimeLimitSeconds": "0",
+    })
+    assert output["isValid"], output["errors"]
+    args = portfolio_parser.parse_args(extract_cli_args(output["command"]))
+    validate_portfolio_args(portfolio_parser, args)
+    request = _certification_request(portfolio_parser, args)
+    assert (request.mode, request.target, request.max_absolute_loss) == (mode, target, loss)
+    assert request.time_limit_seconds is None
+
+
 def extract_cli_args(command: str) -> list[str]:
     """Extract CLI arguments from a poetry run command.
 

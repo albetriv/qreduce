@@ -257,6 +257,64 @@ function entry(id, reduced, {omitFinalDomain = false, differentBounds = false} =
     assert.ok(!a.disabled && !b.disabled);
     assert.equal(a.options.length, entries.length + 1);
     assert.ok(tab.classList.contains('active'));
+    const priorErrors = errors.length; // Missing catalog was exercised above.
+    select(a, baseline);
+    select(b, 'second-id');
+    await waitFor(() => status.textContent === 'Confronto pronto.');
+    const quality = () => card('Certificazione della qualità');
+    const efficacy = () => card('Efficacia delle esclusioni');
+    const indicators = card('Confronto con la baseline').textContent;
+    assert.match(quality().textContent, /Non applicabile.*Non disponibile/);
+    async function showCertification(certification, metadata = false) {
+      const run = entry('second-id', true);
+      const file = metadata ? 'experiment_metadata.json' : 'run_result.json';
+      const doc = JSON.parse(run.files[file]);
+      (metadata ? doc : doc.metrics).certification = certification;
+      run.files[file] = JSON.stringify(doc);
+      await writeCatalog([entries[0], run]);
+      refresh.click();
+      await waitFor(() => !refresh.disabled);
+      assert.equal(card('Confronto con la baseline').textContent, indicators);
+    }
+    const disabled = {mode: 'heuristic', verification_status: 'not_requested'};
+    for (const metadata of [true, false]) {
+      await showCertification(disabled, metadata);
+      assert.match(quality().textContent, /Disattivata/);
+    }
+    const certified = {mode: 'certified_bounded', target: 'domain', verification_status: 'verified',
+      adoption_action: 'adopt_certified', threshold_met: true, allowed_absolute_loss: '1/3',
+      certified_max_domain_loss: '1/3', margin: '0', budget_percent: '100', original_assets: 4,
+      candidate_assets: 2, certified_assets: 3, final_assets: 3, proposed_exclusions: 2,
+      confirmed_exclusions: 1, reinsertions: 1, temporary_solve_seconds: 2, total_seconds: 3,
+      final_solve_seconds: null, diagnostic: '<img src=x>'};
+    await showCertification(certified);
+    assert.equal(fact(quality(), 'Garanzia'), 'Entro soglia (dominio)');
+    assert.equal(fact(quality(), 'Limite sulla soluzione'), 'Non disponibile');
+    assert.equal(fact(quality(), 'Margine'), '0');
+    assert.equal(quality().querySelector('progress').value, 100);
+    assert.equal(fact(quality(), 'Durata effettiva complessiva (s)'), '3');
+    assert.equal(fact(quality(), 'Solve finale aggiuntivo (s)'), 'Non disponibile');
+    assert.equal(quality().querySelector('img'), null);
+    assert.equal(fact(efficacy(), 'Riduzione certificata'), '25%');
+    assert.equal(fact(efficacy(), 'Quota confermata'), '50%');
+    assert.equal(fact(efficacy(), 'Reinserimenti'), '1');
+    await showCertification({...certified, solution_witness_adopted: false, solution_witness: {},
+      certified_max_solution_loss: '0', certified_max_reference_solution_loss: '1'});
+    assert.equal(fact(quality(), 'Limite sulla soluzione'), 'Non disponibile');
+    assert.equal(fact(quality(), 'Limite sul riferimento razionale'), '1');
+    assert.match(quality().textContent, /non è stato adottato/);
+    await showCertification({...certified, mode: 'certified_exact', target: 'solution', allowed_absolute_loss: '0',
+      certified_max_solution_loss: '0', proposed_exclusions: 0});
+    assert.equal(fact(quality(), 'Garanzia'), 'Esatta (soluzione)');
+    assert.equal(quality().querySelector('progress'), null);
+    assert.equal(fact(efficacy(), 'Quota confermata'), 'Non applicabile');
+    await showCertification({...certified, threshold_met: null});
+    assert.equal(fact(quality(), 'Garanzia'), 'Non disponibile');
+    await showCertification({...certified, verification_status: 'insufficient_bound', threshold_met: false,
+      adoption_action: 'adopt_heuristic', certified_max_domain_loss: '1/2', budget_percent: '150', margin: '-1/6'});
+    assert.match(quality().textContent, /Limite insufficiente.*Risultato euristico.*non dimostra una violazione.*150%/);
+    assert.match(efficacy().textContent, /finale euristico/);
+    assert.deepEqual(errors.slice(priorErrors), []);
     const obsolete = entry('obsolete', true);
     const obsoleteManifest = JSON.parse(obsolete.files['run_manifest.json']);
     obsoleteManifest.artifact_schema_version = '1.0';

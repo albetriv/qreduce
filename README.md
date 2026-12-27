@@ -211,6 +211,14 @@ D-Wave su Pegasus o Zephyr, **Forza delle catene** usa **Auto bilanciato** per
 default. Selezionare **Manuale** per emettere `--mis-chain-strength`. La scheda
 **Confronto** mostra il valore effettivo e la politica registrati negli artefatti.
 
+In **Portfolio MV**, con un solo round, **Riduzione** permette di richiedere
+una [certificazione Lean](docs/experiments/portfolio-mv.md#certificazione-lean)
+sul dominio o sulla soluzione. È disattivata per default. **Confronto** distingue
+i limiti verificati dalla differenza osservata rispetto alla baseline. Il browser
+non esegue Lean; il verificatore locale precompilato serve solo per la prova.
+Per verificare la proposta senza reinserimenti scegliere `--uncertified-exclusion-policy fail`.
+Una prova sul dominio non certifica la soluzione numerica del solver.
+
 In **Portfolio SR**, il tab **Riduzione** offre anche la policy opzionale
 **Clique di sostituibilità** (`--edge-mode substitution_cliques`). Cambia la
 costruzione degli archi, non il backend MIS; `near_duplicate` resta il default.

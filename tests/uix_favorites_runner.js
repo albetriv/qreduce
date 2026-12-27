@@ -105,8 +105,63 @@ async function verifyLegacyChainStrength() {
   }
 }
 
+async function verifyCertification() {
+  const { $, set, save, select, store, importData, w, errors } = launch();
+  const preview = () => $("cliPreview").textContent;
+  const original = preview();
+  assert.equal($("maxAbsoluteLoss").disabled, true);
+  save("Legacy");
+  const legacy = JSON.parse(store.get(key));
+  for (const id of Object.keys(legacy.entries[0].fields)) {
+    if (/^(certification|maxAbsoluteLoss|uncertified)/.test(id)) delete legacy.entries[0].fields[id];
+  }
+  legacy.entries[0].name = "Historical";
+  set("certificationEnabled", true);
+  for (const loss of ["", "NaN", "-1", "0", "0e1"]) {
+    set("maxAbsoluteLoss", loss);
+    assert.equal($("copyCommand").disabled, true);
+    assert.doesNotMatch(preview(), /python/);
+  }
+  set("maxAbsoluteLoss", "0.00010000000000000001");
+  assert.match(preview(), /--max-absolute-loss 0\.00010000000000000001/);
+  assert.doesNotMatch(preview(), /--certification-time/);
+  set("certificationTimeLimitSeconds", "-1");
+  assert.equal($("copyCommand").disabled, true);
+  set("certificationTimeLimitSeconds", "0");
+  set("uncertifiedExclusionPolicy", "allow_heuristic");
+  assert.equal($("copyCommand").disabled, true);
+  set("certificationPolicy", "best_effort");
+  set("certificationTarget", "solution");
+  const command = preview();
+  assert.match(command, /--uncertified-exclusion-policy allow_heuristic/);
+  assert.match($("summaryCertification").textContent, /solution.*best_effort/);
+  save("Lean");
+  set("certificationMode", "certified_exact");
+  assert.equal($("maxAbsoluteLoss").disabled, true);
+  assert.match(preview(), /--max-absolute-loss 0/);
+  for (const [id, value] of [["modelExport", true], ["maxRounds", "0"], ["maxRounds", "2"], ["misSolver", "aws_braket_hybrid"]]) {
+    set(id, value);
+    assert.equal($("certificationEnabled").disabled, true);
+    assert.doesNotMatch(preview(), /--certification|--max-absolute-loss/);
+    select("Lean");
+    $("loadFavorite").click();
+    assert.equal(preview(), command);
+  }
+  await importData(legacy);
+  select("Historical");
+  $("loadFavorite").click();
+  assert.equal($("certificationEnabled").checked, false);
+  assert.equal(preview(), original);
+  set("certificationEnabled", true);
+  $("resetDefaults").click();
+  assert.equal($("certificationEnabled").checked, false);
+  assert.deepEqual(errors, []);
+  w.close();
+}
+
 async function main() {
   if (family === "portfolio_mv") {
+    await verifyCertification();
     await verifyIbmLocal();
     await verifyRemovedGeneratorSelector();
   }

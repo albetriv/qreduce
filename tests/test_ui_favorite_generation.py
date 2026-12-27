@@ -11,6 +11,43 @@ from qreduce.experiments.ui_favorite import favorite_from_command
 ROOT = Path(__file__).resolve().parents[1]
 FACILITY_INSTANCE = "data/benchmarks/or_library/capacitated_facility_location/cap41.txt"
 MV_BASELINE_COMMAND = "python -m qreduce.experiments.portfolio_mv --run-id daily --max-reduction-rounds 0"
+MV_SINGLE = "python -m qreduce.experiments.portfolio_mv --run-id lean --mis-solver-id dwave_simulated_annealing"
+
+
+def test_windows_certification_favorite():
+    command = MV_SINGLE.replace("python", r"'D:\My Project\.venv\Scripts\python.exe'", 1)
+    entry = favorite_from_command(command + " --certification-mode certified_exact")["entries"][0]
+    assert entry["fields"]["certificationEnabled"] is True
+
+
+def test_certification_favorite():
+    fields = favorite_from_command(
+        MV_SINGLE + " --certification-mode certified_bounded --max-absolute-loss 0.00010000000000000001"
+        " --certification-target solution --certification-policy best_effort"
+        " --uncertified-exclusion-policy allow_heuristic --certification-time-limit-seconds 0"
+    )["entries"][0]["fields"]
+    assert fields["certificationEnabled"] is True
+    assert fields["maxAbsoluteLoss"] == "0.00010000000000000001"
+    assert fields["certificationTarget"] == "solution"
+    assert fields["certificationTimeLimitSeconds"] == "0"
+    exact = favorite_from_command(MV_SINGLE + " --certification-mode certified_exact")
+    assert exact["entries"][0]["fields"]["maxAbsoluteLoss"] == "0"
+    assert not favorite_from_command(MV_BASELINE_COMMAND)["entries"][0]["fields"]["certificationEnabled"]
+
+
+@pytest.mark.parametrize("options", [
+    "--max-absolute-loss 1", "--certification-mode certified_bounded",
+    "--certification-mode certified_exact --max-reduction-rounds 2",
+    "--certification-mode certified_exact --model-export-path stale.lp",
+    "--certification-mode certified_exact --model-export",
+    "--certification-mode certified_exact --uncertified-exclusion-policy allow_heuristic",
+    "--certification-mode certified_exact --certification-time-limit-seconds inf",
+])
+def test_invalid_certification_favorite(options):
+    with pytest.raises(ValueError):
+        favorite_from_command(f"{MV_SINGLE} {options}")
+
+
 BRAKET_COMMAND = (
     "poetry run python -m qreduce.experiments.portfolio_mv braket submit"
     " --run-id ptf_12_reduce_aws_sv1 --asset-count 12 --risk-aversion 0.1"

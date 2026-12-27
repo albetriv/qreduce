@@ -1,0 +1,11 @@
+name = "qreduce"
+version = "0.1.0"
+defaultTargets = ["repl", "QReduce"]
+
+[[lean_lib]]
+name = "QReduce"
+roots = ["QReduce", "Portfolio", "ScaledGram", "MVJson", "Transfer"]
+
+[[lean_exe]]
+name = "repl"
+root = "Repl"

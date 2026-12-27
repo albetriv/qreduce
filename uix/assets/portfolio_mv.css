@@ -1,3 +1,8 @@
+#summaryCertification {
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
 #configForm .field > label {
   margin-bottom: 3px;
 }
