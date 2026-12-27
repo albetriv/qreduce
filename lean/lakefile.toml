@@ -4,7 +4,7 @@ defaultTargets = ["repl", "QReduce"]
 
 [[lean_lib]]
 name = "QReduce"
-roots = ["QReduce", "Portfolio", "ScaledGram", "MVJson", "Transfer"]
+roots = ["QReduce", "Portfolio", "ScaledGram", "MVJson", "Transfer", "RuntimeLog"]
 
 [[lean_exe]]
 name = "repl"

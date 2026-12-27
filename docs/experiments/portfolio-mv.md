@@ -304,18 +304,8 @@ I limiti e la cardinalità devono anche permettere di soddisfare il budget di in
 
 ### 5.5 Politica di riduzione
 
-| Opzione | Significato, valori e default |
-|---|---|
-| `--max-reduction-rounds` | Intero non negativo; default `0`. Zero disabilita la riduzione, valori maggiori di 1 consentono più round. |
-| `--candidate-domain-min-items` | Minimo di elementi nel dominio candidato, intero non negativo; default 1. |
-| `--candidate-domain-max-items` | Massimo di elementi nel dominio candidato, intero non negativo non inferiore al minimo; default il massimo tra 3 e la parte intera inferiore dei tre quinti del numero di asset. |
-| `--num-source-mis-candidates` | Numero massimo di candidati MIS validi da aggregare in un unico dominio per round, intero almeno 1; default 1. Non modifica il numero di letture del backend. |
-| `--min-reduction-ratio` | Rapporto minimo di riduzione, reale finito tra 0 e 1; default 0.1. |
-| `--target-binary-variables` | Obiettivo sul numero di variabili binarie, intero non negativo; default 3. |
-| `--max-end-to-end-runtime-seconds` | Limite temporale complessivo condiviso, reale finito non negativo; default 60.0 secondi, 0 senza limite complessivo. |
-| `--recovery-policy-on-domain-too-small` | Politica per dominio troppo piccolo: `fail` (default) o `retry_with_larger_domain`. |
-| `--recovery-policy-on-infeasible` | Politica per problema non fattibile: `fail` (default) o `retry_with_larger_domain`. |
-| `--max-recovery-attempts` | Numero massimo di tentativi, intero non negativo; default 0. Se positivo richiede almeno una politica diversa da `fail`. |
+La politica di riduzione controlla come QReduce seleziona gli asset da mantenere
+nel dominio candidato a partire dai risultati del backend MIS.
 
 Con `--num-source-mis-candidates`, qreduce ordina i candidati validi per
 **peso MIS totale** decrescente (la somma dei pesi dei nodi inclusi, non dei
@@ -342,7 +332,114 @@ Qreduce tiene conto delle eventuali protezioni e applica
 aumentare il numero di candidati può cambiare quali asset entrano senza
 aumentare il tetto.
 
+| Opzione | Significato, valori e default |
+|---|---|
+| `--max-reduction-rounds` | Intero non negativo; default `0`. Zero disabilita la riduzione, valori maggiori di 1 consentono più round. |
+| `--candidate-domain-min-items` | Minimo di elementi nel dominio candidato, intero non negativo; default 1. |
+| `--candidate-domain-max-items` | Massimo di elementi nel dominio candidato, intero non negativo non inferiore al minimo; default il massimo tra 3 e la parte intera inferiore dei tre quinti del numero di asset. |
+| `--num-source-mis-candidates` | Numero massimo di candidati MIS validi da aggregare in un unico dominio per round, intero almeno 1; default 1. Non modifica il numero di letture del backend. |
+| `--min-reduction-ratio` | Rapporto minimo di riduzione, reale finito tra 0 e 1; default 0.1. |
+| `--target-binary-variables` | Obiettivo sul numero di variabili binarie, intero non negativo; default 3. |
+| `--max-end-to-end-runtime-seconds` | Limite temporale complessivo condiviso, reale finito non negativo; default 60.0 secondi, 0 senza limite complessivo. |
+| `--recovery-policy-on-domain-too-small` | Politica per dominio troppo piccolo: `fail` (default) o `retry_with_larger_domain`. |
+| `--recovery-policy-on-infeasible` | Politica per problema non fattibile: `fail` (default) o `retry_with_larger_domain`. |
+| `--max-recovery-attempts` | Numero massimo di tentativi, intero non negativo; default 0. Se positivo richiede almeno una politica diversa da `fail`. |
+
 ### Certificazione Lean
+
+#### Cos'è e perché serve
+
+La certificazione Lean fornisce una **garanzia matematica verificata** sulla qualità della
+riduzione del dominio. Quando QReduce esclude alcuni asset dal problema originale per
+creare un problema ridotto, l'ottimo del problema ridotto può essere peggiore dell'ottimo
+originale. La certificazione dimostra un **limite superiore su questa perdita**.
+
+Senza certificazione, la riduzione è euristica: può funzionare bene in pratica, ma non
+offre garanzie formali. Con certificazione, un verificatore indipendente (scritto in
+Lean 4 e compilato separatamente) controlla che le esclusioni proposte rispettino il
+budget di perdita richiesto.
+
+#### Come funziona
+
+Il processo coinvolge due componenti separati:
+
+1. **Python (QReduce)**: genera il certificato con tutti i dati necessari per la prova
+2. **Lean (REPL)**: verifica il certificato usando teoremi dimostrati formalmente
+
+```mermaid
+flowchart TB
+    subgraph Python ["Python - QReduce"]
+        P1["Problema originale<br/>n asset, covarianza, rendimenti"]
+        P2["Riduzione MIS<br/>propone esclusioni"]
+        P3["Solver classico<br/>risolve il residuo"]
+        P4["Generazione certificato<br/>bounds duali, testimone"]
+        P1 --> P2 --> P3 --> P4
+    end
+
+    subgraph Lean ["Lean 4 - REPL verificatore"]
+        L1["Decodifica certificato<br/>parsing JSON"]
+        L2["Verifica matematica<br/>check oppure checkScaled"]
+        L3["Verdetto<br/>accepted e valid"]
+        L1 --> L2 --> L3
+    end
+
+    P4 -->|"JSON stdin"| L1
+    L3 -->|"JSON stdout"| P5["Decisione adozione<br/>in Python"]
+
+    subgraph Teoremi ["Teoremi Lean - gia dimostrati"]
+        T1["certificate_checker_soundness"]
+        T2["dual_bounds"]
+        T3["joint_bounded_exclusion_limits_loss"]
+    end
+
+    L2 -.->|usa| Teoremi
+```
+
+#### Contenuto del certificato
+
+Il certificato JSON inviato al REPL contiene:
+
+| Sezione | Contenuto |
+|---|---|
+| **Problema** | Covarianza, rendimenti attesi, avversione al rischio, limiti per asset, cardinalità |
+| **Testimone** | Soluzione di riferimento (pesi `x`, selezioni `δ`) ammissibile nel residuo |
+| **Esclusioni** | Lista degli indici degli asset esclusi dalla riduzione |
+| **Evidenza duale** | Fattorizzazione della covarianza, moltiplicatori, intercept, slope, bonus per asset |
+| **Bounds** | Upper bound (dal testimone), lower bound (dalla dualità), perdite calcolate |
+| **Richiesta** | Target (`domain` o `solution`), budget di perdita ammessa |
+
+Tutti i valori numerici sono codificati come **razionali esatti** (`"numeratore/denominatore"`),
+non come decimali approssimati. Il verificatore Lean opera su aritmetica razionale esatta.
+
+#### Cosa dimostra il verificatore
+
+Il verificatore Lean esegue la funzione `check` (o `checkScaled` per l'ottimizzazione con
+denominatore comune). Se ritorna `true`, il teorema `certificate_checker_soundness` garantisce:
+
+1. **Il testimone è ammissibile** nel problema ristretto (esclusioni rispettate)
+2. **La perdita sul dominio** (ottimo ridotto − ottimo originale) ≤ `domainLoss`
+3. **La perdita sulla soluzione** (obiettivo testimone − ottimo originale) ≤ `solutionLoss`
+4. **Il budget è rispettato**: la perdita target ≤ `budget` richiesto
+
+La dimostrazione si basa sulla **dualità**: i moltiplicatori duali forniscono un lower bound
+sull'ottimo originale. La differenza tra upper bound (dal testimone) e lower bound limita
+la perdita massima. I `bonus` per ogni asset escluso certificano che nessuna soluzione
+che lo seleziona può essere significativamente migliore.
+
+#### Separazione delle responsabilità
+
+| Responsabilità | Componente |
+|---|---|
+| Generare i dati del certificato | Python |
+| Risolvere il MIQP residuo | Solver classico (CPLEX/SCIP) |
+| Verificare la correttezza matematica | Lean REPL |
+| Decisione di adozione | Python (secondo la policy) |
+
+Il solver classico **non è parte della prova**: fornisce solo il testimone numerico.
+La garanzia viene dalla verifica Lean sui valori razionali esatti. Il compilatore Lean,
+il runtime e il trasporto JSON restano confini di fiducia (trusted computing base).
+
+#### Parametri della certificazione
 
 | Opzione | Significato, valori e default |
 |---|---|
@@ -426,6 +523,48 @@ trasporto JSON e il runtime nativo restano confini di fiducia; il solver numeric
 non costituisce la prova. Per i run storici non è necessario rieseguire il solve.
 
 Per il contesto scientifico, si vedano i [riferimenti sulla certificazione e verifica formale](#certificazione-e-verifica-formale).
+
+### Logging del verificatore Lean
+
+Il verificatore Lean scrive eventi di fase su un file di log separato, indipendente
+dal log Python di QReduce. Il logger è configurabile tramite JSON e non interferisce
+con il protocollo JSON `stdin`/`stdout` del REPL.
+
+**Configurazione.** Il REPL cerca la configurazione con questa precedenza:
+
+1. Se la variabile d'ambiente `QREDUCE_LEAN_LOG_CONFIG` è impostata, carica il
+   JSON dal percorso assoluto indicato. Se il file non esiste o non è valido,
+   emette una diagnostica su `stderr` e procede senza logging.
+2. Altrimenti cerca `data/config/lean-logging.json` nella radice del checkout
+   relativa al binario. Se non disponibile, prosegue senza logging.
+
+**File di configurazione.** La configurazione di default scrive su `logs/lean-verifier.log`:
+
+```json
+{
+  "level": "info",
+  "file": "../../logs/lean-verifier.log"
+}
+```
+
+| Chiave | Significato |
+|---|---|
+| `level` | Livello minimo: `trace`, `debug`, `info`, `warn`, `error`. |
+| `file` | Percorso del file di log. Se relativo, è interpretato rispetto alla directory del JSON. |
+
+**Eventi registrati.** A livello `info` sono registrati: avvio e chiusura del REPL,
+inizio del controllo matematico (`check_start`) e verdetto con durata. A livello
+`debug` sono aggiunti: inizio e fine della decodifica del certificato, inizio e
+fine della preparazione del fattore scalato. Ogni evento include timestamp monotono,
+fase, operazione e, dove applicabile, ID richiesta e durata in millisecondi.
+
+Il file è scritto in append con flush dopo ogni evento. Un evento di inizio controllo
+è leggibile **prima** del verdetto, anche se il checker impiega minuti. Non sono
+previsti aggiornamenti periodici durante il calcolo.
+
+**Comportamento invariante.** Con logger attivo o disattivo, le stesse richieste
+producono le stesse risposte JSON. Il log è distinto da `qreduce.log` e segue
+una configurazione propria.
 
 ## 6. Directory degli artifact
 
