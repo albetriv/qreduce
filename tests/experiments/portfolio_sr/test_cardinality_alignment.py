@@ -5,12 +5,9 @@ from dataclasses import replace
 import pytest
 
 from qreduce.domains.contracts import FixingManifest
+from qreduce.experiments.cli import parse_args
 from qreduce.experiments.configuration import validate_experiment_config
-from qreduce.experiments.portfolio_sr.__main__ import (
-    _build_parser,
-    _build_reduction_policy,
-    _validate_args,
-)
+from qreduce.experiments.portfolio_sr._cli import _build_reduction_policy
 from qreduce.experiments.portfolio_sr.execution import (
     _build_classical_solve_options,
     _build_resolved_run_config,
@@ -30,19 +27,12 @@ from qreduce.solving.residual import (
 )
 
 
-@pytest.mark.parametrize("flags", [
-    ["--max-positions", "7"],
-    ["--max-selected-assets", "7"],
-    ["--max-positions", "7", "--max-selected-assets", "7"],
-])
-def test_alias_and_minimum_aware_default(flags):
-    parser = _build_parser()
-    args = parser.parse_args([
-        "--run-id", "alignment", "--mis-solver-id", "dwave_simulated_annealing",
-        "--min-selected-assets", "7", *flags,
+def test_minimum_aware_default():
+    args = parse_args("portfolio_sr", [
+        "--run-id", "alignment", "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing",
+        "--min-selected-assets", "7", "--max-selected-assets", "7",
     ])
-    _validate_args(parser, args)
-    assert args.max_positions == 7
+    assert args.max_selected_assets == 7
     policy = _build_reduction_policy(args, 10)
     assert (policy.candidate_domain_min_items, policy.candidate_domain_max_items) == (7, 7)
     assert policy.target_binary_variables == 3
@@ -54,18 +44,15 @@ def test_alias_and_minimum_aware_default(flags):
     ["--min-selected-assets", "7", "--candidate-domain-max-items", "6"],
 ])
 def test_cli_rejects_conflicting_cardinality(flags):
-    parser = _build_parser()
     with pytest.raises(SystemExit):
-        _validate_args(parser, parser.parse_args(["--run-id", "alignment", "--mis-solver-id", "dwave_simulated_annealing", *flags]))
+        parse_args("portfolio_sr", ["--run-id", "alignment", "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing", *flags])
 
 
 def test_baseline_inactive_candidate_cap_does_not_conflict_with_minimum():
-    parser = _build_parser()
-    args = parser.parse_args([
+    args = parse_args("portfolio_sr", [
         "--run-id", "alignment", "--max-reduction-rounds", "0",
         "--min-selected-assets", "7", "--candidate-domain-max-items", "2",
     ])
-    _validate_args(parser, args)
     policy = _build_reduction_policy(args, 10)
     _validate_reduction_cardinality(policy, args.min_selected_assets)
     config = _build_resolved_run_config(
@@ -77,9 +64,7 @@ def test_baseline_inactive_candidate_cap_does_not_conflict_with_minimum():
 
 
 def test_default_policy_enables_binary_target_without_cardinality():
-    parser = _build_parser()
-    args = parser.parse_args(["--run-id", "alignment", "--mis-solver-id", "dwave_simulated_annealing"])
-    _validate_args(parser, args)
+    args = parse_args("portfolio_sr", ["--run-id", "alignment", "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
     assert _build_reduction_policy(args, 10).target_binary_variables == 3
 
 

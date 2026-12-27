@@ -19,47 +19,40 @@ Transformed to a convex QP:
     subject to mu^T * x_scaled = 1
 """
 
-from qreduce.experiments.portfolio_sr.adapter import SharpePortfolioAdapter
-from qreduce.experiments.portfolio_sr.braket import SharpeBraketOptions
-from qreduce.experiments.portfolio_sr.datasets import (
-    SP500Dataset,
-    load_sp500_prices,
-)
-from qreduce.experiments.portfolio_sr.execution import (
-    run_sharpe_portfolio_experiment,
-    run_sharpe_portfolio_from_inputs,
-)
-from qreduce.experiments.portfolio_sr.inputs import (
-    SharpePortfolioInputs,
-    build_sharpe_portfolio_inputs,
-    default_graph_policy_for_sharpe,
-)
-from qreduce.experiments.portfolio_sr.models import (
-    ReturnConvention,
-    SectorConstraints,
-    SharpeGraphPolicy,
-    SharpePortfolioProblem,
-    TransformedSharpeProblem,
-)
+from importlib import import_module
 
-__all__ = [
-    # Models
-    "ReturnConvention",
-    "SP500Dataset",
-    "SectorConstraints",
-    "SharpeBraketOptions",
-    "SharpeGraphPolicy",
-    # Adapter
-    "SharpePortfolioAdapter",
-    "SharpePortfolioInputs",
-    "SharpePortfolioProblem",
-    "TransformedSharpeProblem",
-    # Inputs
-    "build_sharpe_portfolio_inputs",
-    "default_graph_policy_for_sharpe",
-    # Datasets
-    "load_sp500_prices",
-    # Execution
-    "run_sharpe_portfolio_experiment",
-    "run_sharpe_portfolio_from_inputs",
-]
+_EXPORTS = {
+    "adapter": ("SharpePortfolioAdapter",),
+    "datasets": ("SP500Dataset", "load_sp500_prices"),
+    "execution": (
+        "run_sharpe_portfolio_experiment",
+        "run_sharpe_portfolio_from_inputs",
+    ),
+    "inputs": (
+        "SharpePortfolioInputs",
+        "build_sharpe_portfolio_inputs",
+        "default_graph_policy_for_sharpe",
+    ),
+    "models": (
+        "ReturnConvention",
+        "SectorConstraints",
+        "SharpeGraphPolicy",
+        "SharpePortfolioProblem",
+        "TransformedSharpeProblem",
+    ),
+}
+_MODULE_BY_NAME = {name: module for module, names in _EXPORTS.items() for name in names}
+__all__ = [name for name in sorted(_MODULE_BY_NAME)]
+
+
+def __getattr__(name: str):
+    """Load domain exports on demand, leaving CLI help independent of solvers and NumPy."""
+    if name not in _MODULE_BY_NAME:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(f".{_MODULE_BY_NAME[name]}", __name__), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | set(__all__))

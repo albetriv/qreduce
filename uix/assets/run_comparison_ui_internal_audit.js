@@ -8,7 +8,7 @@
   const format = new Intl.NumberFormat("it-IT", { maximumFractionDigits: 3 });
   const display = (value, suffix = "") => Number.isFinite(value) ? format.format(value) + suffix : "—";
   const hash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-  const refreshCommand = "poetry run python -m qreduce.experiments.internal_audit.catalog runs";
+  const refreshCommand = "poetry run python -m qreduce.experiments.internal_audit --action catalog-runs";
 
   function append(parent, tag, text) {
     const node = document.createElement(tag);

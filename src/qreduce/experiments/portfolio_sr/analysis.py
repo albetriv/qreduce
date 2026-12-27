@@ -13,12 +13,9 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from qreduce.experiments.artifacts import ExperimentRunArtifacts, load_experiment_run
-
-if TYPE_CHECKING:
-    from qreduce.experiments.portfolio_sr.benchmark import BenchmarkResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -535,45 +532,4 @@ def extract_portfolio_weights(
         ticker: weight
         for ticker, weight in _solution_weights(artifacts).items()
         if weight >= weight_tolerance
-    }
-
-
-def summarize_benchmark_results(
-    results: Sequence[BenchmarkResult],
-) -> dict[str, Any]:
-    """Summarize a list of benchmark results.
-
-    Args:
-        results: List of BenchmarkResult from benchmark runs.
-
-    Returns:
-        Dictionary with summary statistics.
-    """
-    summaries = []
-
-    for r in results:
-        summary: dict[str, Any] = {
-            "method": r.method,
-            "run_id": r.run_id,
-            "is_success": r.is_success,
-            "sharpe_ratio": r.sharpe_ratio,
-            "retained_count": r.retained_ticker_count,
-            "prep_time": r.preparation_time_seconds,
-            "total_time": r.total_time_seconds,
-        }
-        summaries.append(summary)
-
-    # Find best Sharpe among successful runs
-    successful = [s for s in summaries if s["is_success"] and s["sharpe_ratio"] is not None]
-    best_sharpe = max((s["sharpe_ratio"] for s in successful), default=None)
-
-    # Compute baseline reference (first successful method)
-    baseline = next((s for s in summaries if s["method"] == "full_baseline" and s["is_success"]), None)
-
-    return {
-        "runs": summaries,
-        "best_sharpe": best_sharpe,
-        "baseline_sharpe": baseline["sharpe_ratio"] if baseline else None,
-        "successful_count": len(successful),
-        "total_count": len(summaries),
     }

@@ -80,7 +80,3 @@ def main() -> None:
         for row in rows:
             print(f"{name}={row['value']} {row['run_id']}: {row['run_status']}; "
                   f"baseline={row['baseline_run_status']}; criteria={'met' if row['meets_criteria'] else 'not met'}")
-
-
-if __name__ == "__main__":
-    main()

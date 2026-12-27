@@ -15,14 +15,14 @@
   };
   var IONQ_REGION = "us-east-1";
   var braketNumbers = {
-    braketReps: "--reps",
-    braketMaxEvaluations: "--max-evaluations",
-    braketEvaluationShots: "--evaluation-shots",
-    braketFinalShots: "--final-shots",
-    braketLocalWaitSeconds: "--local-wait-seconds",
-    braketRemoteRuntimeSeconds: "--remote-runtime-seconds",
+    braketReps: "--braket-reps",
+    braketMaxEvaluations: "--braket-max-evaluations",
+    braketEvaluationShots: "--braket-evaluation-shots",
+    braketFinalShots: "--braket-final-shots",
+    braketLocalWaitSeconds: "--braket-local-wait-seconds",
+    braketRemoteRuntimeSeconds: "--braket-remote-runtime-seconds",
   };
-  var previousPreflight = null;
+  var previousRemoteRun = null;
 
   // Default values for reset
   var defaults = {
@@ -41,7 +41,7 @@
     upperBound: "0.7",
     minSelectedAssets: "",
     maxSelectedAssets: "",
-    maxRounds: "1",
+    maxRounds: "0",
     minItems: "",
     maxItems: "",
     targetBinary: "",
@@ -75,6 +75,9 @@
     braketCustomArn: "",
     braketRegion: "",
     braketProfile: "",
+    braketInstanceType: "ml.m5.large",
+    braketS3Prefix: "qreduce/braket",
+    remoteSubmitConfirmed: false,
     braketReps: "1",
     braketMaxEvaluations: "12",
     braketEvaluationShots: "128",
@@ -202,6 +205,9 @@
         (!qpuArn || !qpuArn[2] || qpuArn[2] === target.region), "Indica una regione AWS compatibile con l'ARN.");
     }
     require("braketProfile", !C.value("braketProfile").startsWith("-"), "Il nome del profilo non può iniziare con un trattino.");
+    require("braketS3Prefix", !C.value("braketS3Prefix") || C.value("braketS3Prefix").split("/").every(function (part) {
+      return /^[A-Za-z0-9_.-]+$/.test(part) && part !== "." && part !== "..";
+    }), "Inserisci un prefisso S3 relativo.");
     Object.keys(braketNumbers).forEach(function (id) {
       var isWait = id === "braketLocalWaitSeconds";
       var value = C.number(id);
@@ -219,17 +225,19 @@
 
   function braketCommand(submit, format) {
     var target = braketTarget();
-    var args = portfolioCommandArgs();
+    var args = portfolioCommandArgs(submit ? "run" : "preflight");
     args.push(
-      { flag: "--device-arn", value: target.arn },
-      { flag: "--region", value: target.region },
-      { flag: "--profile", value: C.value("braketProfile") || null }
+      { flag: "--braket-device-arn", value: target.arn },
+      { flag: "--braket-region", value: target.region },
+      { flag: "--braket-profile", value: C.value("braketProfile") || null },
+      { flag: "--braket-instance-type", value: C.value("braketInstanceType") || null },
+      { flag: "--braket-s3-prefix", value: C.value("braketS3Prefix") || null }
     );
     Object.keys(braketNumbers).forEach(function (id) {
       args.push({ flag: braketNumbers[id], value: C.number(id) });
     });
-    if (submit) args.push({ flag: "--confirm-budget", value: true, isFlag: true });
-    return C.buildCommand(CLI + " braket " + (submit ? "submit" : "preflight"), args, format);
+    if (submit) args.push({ flag: "--confirm-remote-submit", value: true, isFlag: true });
+    return C.buildCommand(CLI, args, format);
   }
 
   /**
@@ -605,16 +613,17 @@
    * Generate the CLI command.
    * @returns {string}
    */
-  function portfolioCommandArgs() {
+  function portfolioCommandArgs(action = "run") {
     var reductionActive = isReductionActive();
 
     var args = [
-      { flag: "--run-id", value: C.value("runId") },
+      { flag: "--action", value: action },
     ];
+    if (action === "run") args.push({ flag: "--run-id", value: C.value("runId") });
 
     // Only include output-root if different from default
     var outputRoot = C.value("outputRoot");
-    if (outputRoot && outputRoot !== "outputs/portfolio_mv") {
+    if (action === "run" && outputRoot && outputRoot !== "outputs/portfolio_mv") {
       args.push({ flag: "--output-root", value: outputRoot });
     }
 
@@ -627,12 +636,6 @@
     // Asset count (always include since it's important)
     args.push({ flag: "--asset-count", value: C.number("assetCount") });
 
-    // Risk aversion if different from default
-    var riskAversion = C.number("riskAversion");
-    if (riskAversion !== null && riskAversion !== 1.0) {
-      args.push({ flag: "--risk-aversion", value: riskAversion });
-    }
-
     // Generation seed if different from default
     var genSeed = C.number("generationSeed");
     if (genSeed !== null && genSeed !== 42) {
@@ -643,6 +646,12 @@
     var observations = C.number("observationCount");
     if (observations !== null) {
       args.push({ flag: "--observation-count", value: observations });
+    }
+
+    // Risk aversion if different from default
+    var riskAversion = C.number("riskAversion");
+    if (riskAversion !== null && riskAversion !== 1.0) {
+      args.push({ flag: "--risk-aversion", value: riskAversion });
     }
 
     // Investment bounds (only if different from defaults)
@@ -663,26 +672,6 @@
     var maxSelected = C.number("maxSelectedAssets");
     if (maxSelected !== null) {
       args.push({ flag: "--max-selected-assets", value: maxSelected });
-    }
-
-    // Reduction policy - max-reduction-rounds is key
-    var maxRounds = C.number("maxRounds");
-    if (maxRounds !== null && maxRounds !== 1) {
-      args.push({ flag: "--max-reduction-rounds", value: maxRounds });
-    }
-
-    // Tempo massimo end-to-end is ALWAYS included if specified (applies to baseline too)
-    // Include 0 explicitly to signal unlimited
-    var runtime = C.number("maxEndToEndRuntime");
-    if (runtime !== null) {
-      args.push({ flag: "--max-end-to-end-runtime-seconds", value: runtime });
-    }
-
-    // Classical time limit is ALWAYS included if specified (applies to baseline too)
-    // Include 0 explicitly to signal unlimited
-    var classicalTimeLimit = C.number("classicalTimeLimit");
-    if (classicalTimeLimit !== null) {
-      args.push({ flag: "--classical-time-limit-seconds", value: classicalTimeLimit });
     }
 
     // Reduction-specific params only when reduction is active
@@ -710,6 +699,15 @@
         }
       }
 
+    }
+
+    // Reduction policy - max-reduction-rounds is key
+    var maxRounds = C.number("maxRounds");
+    if (maxRounds !== null && maxRounds !== 0) {
+      args.push({ flag: "--max-reduction-rounds", value: maxRounds });
+    }
+
+    if (reductionActive) {
       // Domain items
       var minItems = C.number("minItems");
       if (minItems !== null) {
@@ -736,25 +734,19 @@
         args.push({ flag: "--num-source-mis-candidates", value: numSourceMisCandidates });
       }
 
-      // Recovery policies (only if reduction is active)
-      var domainRecovery = C.value("domainRecovery");
-      if (domainRecovery !== "fail") {
-        args.push({ flag: "--recovery-policy-on-domain-too-small", value: domainRecovery });
-      }
+    }
 
-      var infeasibleRecovery = C.value("infeasibleRecovery");
-      if (infeasibleRecovery !== "fail") {
-        args.push({ flag: "--recovery-policy-on-infeasible", value: infeasibleRecovery });
-      }
+    // Tempo massimo end-to-end is ALWAYS included if specified (applies to baseline too)
+    // Include 0 explicitly to signal unlimited
+    var runtime = C.number("maxEndToEndRuntime");
+    if (runtime !== null) {
+      args.push({ flag: "--max-end-to-end-runtime-seconds", value: runtime });
+    }
 
-      var recoveryAttempts = C.number("recoveryAttempts");
-      if (recoveryAttempts !== null && recoveryAttempts > 0) {
-        args.push({ flag: "--max-recovery-attempts", value: recoveryAttempts });
-      }
-
+    if (reductionActive) {
       // MIS Solver (only matters if reduction is active)
+      args.push({ flag: "--mis-solver-id", value: C.value("misSolver") });
       C.appendIbmOptions(args, true);
-      if (!isBraketActive()) args.push({ flag: "--mis-solver-id", value: C.value("misSolver") });
 
       // D-Wave params (only if D-Wave solver AND reduction active)
       if (isDwaveSolver()) {
@@ -794,6 +786,31 @@
       args.push({ flag: "--classical-solver-id", value: classicalSolver });
     }
 
+    // Classical time limit is ALWAYS included if specified (applies to baseline too)
+    // Include 0 explicitly to signal unlimited
+    var classicalTimeLimit = C.number("classicalTimeLimit");
+    if (classicalTimeLimit !== null) {
+      args.push({ flag: "--classical-time-limit-seconds", value: classicalTimeLimit });
+    }
+
+    if (reductionActive) {
+      // Recovery policies (only if reduction is active)
+      var domainRecovery = C.value("domainRecovery");
+      if (domainRecovery !== "fail") {
+        args.push({ flag: "--recovery-policy-on-domain-too-small", value: domainRecovery });
+      }
+
+      var infeasibleRecovery = C.value("infeasibleRecovery");
+      if (infeasibleRecovery !== "fail") {
+        args.push({ flag: "--recovery-policy-on-infeasible", value: infeasibleRecovery });
+      }
+
+      var recoveryAttempts = C.number("recoveryAttempts");
+      if (recoveryAttempts > 0 && (domainRecovery !== "fail" || infeasibleRecovery !== "fail")) {
+        args.push({ flag: "--max-recovery-attempts", value: recoveryAttempts });
+      }
+    }
+
     if (certificationActive()) {
       Object.keys(certificationFlags).forEach(function (id) {
         var value = C.value(id);
@@ -802,7 +819,7 @@
     }
 
     // Model export
-    if (C.bool("modelExport")) {
+    if (action === "run" && C.bool("modelExport")) {
       args.push({ flag: "--model-export", value: true, isFlag: true });
       var exportPath = C.value("modelExportPath");
       if (exportPath) {
@@ -813,8 +830,10 @@
     return args;
   }
 
-  function generateCommand() {
-    return C.buildCommand(CLI, portfolioCommandArgs(), C.getFormat());
+  function generateCommand(confirm = false, format = C.getFormat()) {
+    var args = portfolioCommandArgs();
+    if (confirm) args.push({ flag: "--confirm-remote-submit", value: true, isFlag: true });
+    return C.buildCommand(CLI, args, format);
   }
 
   /**
@@ -959,11 +978,17 @@
     updateBraketControls(braketActive);
     updateCertification();
     var isValid = validate();
-    var preflight = braketActive && isValid ? braketCommand(false, "inline") : null;
+    var otherRemote = isReductionActive() && (isPasqalCloudSolver() || C.value("misSolver") === "ibm_cloud_qpu");
+    var preflight = braketActive && isValid;
     var confirm = C.$("braketBudgetConfirmed");
-    if (!preflight || preflight !== previousPreflight) confirm.checked = false;
-    previousPreflight = preflight;
+    var remoteConfirm = C.$("remoteSubmitConfirmed");
+    var remoteRun = !isValid ? null : braketActive ? braketCommand(true, "inline")
+      : otherRemote ? generateCommand(true, "inline") : null;
+    if (!remoteRun || remoteRun !== previousRemoteRun) confirm.checked = remoteConfirm.checked = false;
+    previousRemoteRun = remoteRun;
     confirm.disabled = !preflight;
+    C.$("remoteSubmitField").hidden = !otherRemote;
+    remoteConfirm.disabled = !otherRemote || !isValid;
 
     // Update preview
     const chain = C.chainStrengthState(isReductionActive(), isDwaveSolver());
@@ -975,7 +1000,9 @@
       ? "Configurazione non valida: correggere la forza delle catene."
       : !C.validateMisReduction(isReductionActive())
       ? "Configurazione MIS non valida: correggere i campi evidenziati."
-      : generateCommand();
+      : otherRemote && !remoteConfirm.checked
+      ? "Conferma l'invio remoto per generare il comando."
+      : generateCommand(otherRemote);
 
     // Update summary
     C.$("summaryRunId").textContent = C.value("runId") || "run ID mancante";
@@ -999,7 +1026,7 @@
     // Update validation display
     C.updateValidationBadge(isValid);
     C.updateValidationStatus(isValid);
-    C.setButtonsEnabled(isValid, ["copyCommand"]);
+    C.setButtonsEnabled(isValid && (!otherRemote || remoteConfirm.checked), ["copyCommand"]);
 
   }
 
@@ -1040,14 +1067,8 @@
     C.initTooltips();
 
     C.$("copyCommand").addEventListener("click", function () {
-      var command;
-      if (isBraketActive()) {
-        update();
-        if (!C.$("copyCommand").disabled) command = C.$("cliPreview").textContent;
-      } else if (validate()) {
-        command = generateCommand();
-      }
-      if (command) C.copy(command, "Comando CLI copiato negli appunti.");
+      update();
+      if (!C.$("copyCommand").disabled) C.copy(C.$("cliPreview").textContent, "Comando CLI copiato negli appunti.");
     });
 
     C.$("resetDefaults").addEventListener("click", resetDefaults);

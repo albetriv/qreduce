@@ -342,10 +342,9 @@ class TestModeTransitions:
             {"action": "reset"},
         ])
         assert [step["copyDisabled"] for step in steps] == [
-            True, False, True, False, False, False, configurator == "portfolio",
+            True, False, True, False, False, False, False,
         ]
-        if configurator == "portfolio_sr":
-            assert "--mis-solver-id dwave_simulated_annealing" in steps[6]["command"]
+        assert "--mis-solver-id" not in steps[6]["command"]
         for index in (1, 4, 6):
             assert flag not in steps[index]["command"]
         for index in (3, 5):

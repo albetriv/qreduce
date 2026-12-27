@@ -139,7 +139,7 @@ poetry install --without experiments,notebooks
 
 ## Workflow end-to-end degli esperimenti
 
-Portfolio MV, Portfolio SR e Facility Location formulano il problema,
+Portfolio MV, Portfolio SR, Facility Location e Internal Audit formulano il problema,
 applicano i fissaggi, risolvono il residuo con un solver classico (CPLEX o
 SCIP, secondo l'esperimento e la configurazione) e verificano la soluzione
 contro i vincoli originali e i fissaggi. Nei workflow inclusi, le QPU sono
@@ -149,14 +149,21 @@ L'orchestratore sperimentale gestisce round e recovery; la baseline non
 chiama il core né richiede un backend MWIS. I dettagli sul residuo sono nella
 [guida agli esperimenti](docs/experiments/README.md).
 
+Ogni famiglia ha un solo comando pubblico: `poetry run python -m qreduce.experiments.<famiglia>`.
+Le operazioni si selezionano con `--action` (`run` è il default), senza
+sottocomandi né argomenti posizionali. Tutte le CLI eseguono per default la baseline classica.
+Per ridurre il problema, specificare un numero positivo di round e il solver MIS,
+per esempio `--max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing`. Vedi la
+[sintassi delle CLI](docs/experiments/README.md#prove-cli-locali).
+
 Per [Facility Location](docs/experiments/facility-location.md), la baseline è
 predefinita e la riduzione usa esclusivamente D-Wave Local Simulated Annealing.
 Per usare il configuratore HTML da filesystem, eseguire dalla root del
 repository:
 
 ```bash
-poetry run python -m qreduce.experiments.facility_location.catalog instances
-poetry run python -m qreduce.experiments.facility_location.catalog runs
+poetry run python -m qreduce.experiments.facility_location --action catalog-instances
+poetry run python -m qreduce.experiments.facility_location --action catalog-runs
 ```
 
 Il primo comando abilita la selezione delle istanze numeriche locali ed è
@@ -238,7 +245,7 @@ valle. La baseline senza riduzione mostra **Non applicabile**; un round senza gr
 registrato mostra **Non disponibile**. Non occorre rieseguire i round che hanno
 già un grafo registrato.
 
-Nei tre report, la scheda **Confronto con la baseline** mostra tre termometri:
+Nei report delle quattro famiglie, la scheda **Confronto con la baseline** mostra tre termometri:
 qualità della soluzione verificata, riduzione delle variabili logiche libere
 (binarie, intere e continue) e tempo del solve finale degli esperimenti. Il
 timer di SCIP e CPLEX include preparazione e costruzione del modello, non
@@ -258,12 +265,12 @@ rigenerato dei run, eseguire dalla root del repository con l'ambiente del proget
 attivo, poi premere **↻** nella scheda **Confronto** per ricaricarlo:
 
 ```bash
-python -m qreduce.experiments.portfolio_mv.run_catalog
+python -m qreduce.experiments.portfolio_mv --action catalog-runs
 ```
 
 Il comando legge gli output già pubblicati in `outputs/portfolio_mv` e genera
 `outputs/portfolio_mv/run_catalog.js`, uno snapshot locale non tracciato da Git.
-Per MV, SR e Facility Location, il catalogo dei run include solo cartelle
+Il catalogo dei run include solo cartelle
 valide direttamente sotto la root dell'esperimento. Non entra nei contenitori:
 ad esempio `outputs/portfolio_mv/stability/` conserva i punti degli studi
 senza mostrarli nel confronto. Rigenerare il catalogo dopo aver spostato dei run;

@@ -1,16 +1,18 @@
 """Publish a local, static UIX catalog of completed mean–variance runs."""
 
-import argparse
 import json
 import os
 import re
-import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from qreduce.experiments.artifacts import ExperimentArtifactError, load_experiment_run
-from qreduce.experiments.catalog_paths import direct_run_directories
-from qreduce.experiments.portfolio_mv.execution import UNIFIED_EXPERIMENT_ID
+from qreduce.experiments.catalog_paths import (
+    direct_run_directories,
+    require_supported_solvers,
+)
+from qreduce.experiments.portfolio_mv.constants import UNIFIED_EXPERIMENT_ID
+from qreduce.solving.solver_ids import BuiltinMISSolverId
 
 _BASE_FILES = (
     "run_manifest.json", "problem.json", "run_result.json",
@@ -28,6 +30,7 @@ def write_catalog(output_root: Path, destination: Path) -> tuple[int, list[str]]
             artifacts = load_experiment_run(directory)
             if artifacts.manifest["experiment_id"] != UNIFIED_EXPERIMENT_ID:
                 continue
+            require_supported_solvers(artifacts, tuple(BuiltinMISSolverId))
             run_id = artifacts.manifest["run_id"]
             if run_id != directory.name:
                 skipped.append(f"{directory.name}: manifest run_id does not match the directory name")
@@ -37,7 +40,7 @@ def write_catalog(output_root: Path, destination: Path) -> tuple[int, list[str]]
             ))
             files = {name: (directory / name).read_bytes().decode("utf-8") for name in names}
             entries.append({"id": run_id, "files": files})
-        except (ExperimentArtifactError, OSError, UnicodeError) as error:
+        except (ExperimentArtifactError, OSError, ValueError) as error:
             skipped.append(f"{directory.name}: {error}")
 
     # A classic script loads from file:// without fetch. Artifact text is JSON-escaped,
@@ -52,24 +55,3 @@ def write_catalog(output_root: Path, destination: Path) -> tuple[int, list[str]]
     finally:
         temporary_path.unlink(missing_ok=True)
     return len(entries), skipped
-
-
-def main(argv: list[str] | None = None) -> int:
-    """Refresh the UIX catalog without running a solver."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-root", type=Path, default=Path("outputs/portfolio_mv"))
-    parser.add_argument("--catalog", type=Path, default=Path("outputs/portfolio_mv/run_catalog.js"))
-    args = parser.parse_args(argv)
-    try:
-        count, skipped = write_catalog(args.output_root, args.catalog)
-    except OSError as error:
-        print(f"Cannot update UIX catalog: {error}", file=sys.stderr)
-        return 1
-    for message in skipped:
-        print(f"Skipped {message}", file=sys.stderr)
-    print(f"{count} run(s) indexed: {args.catalog.resolve()}")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

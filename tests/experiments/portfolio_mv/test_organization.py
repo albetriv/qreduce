@@ -55,15 +55,14 @@ def test_cli_risk_aversion_reaches_execution(monkeypatch, value):
     from qreduce.experiments.portfolio_mv import __main__ as cli
 
     seen = []
-    monkeypatch.setattr(cli, "configure_logging", lambda *args: "configured")
-    monkeypatch.setattr(cli, "run_portfolio_experiment", lambda *args, **kwargs: (
+    monkeypatch.setattr(execution, "run_portfolio_experiment", lambda *args, **kwargs: (
         seen.append(kwargs) or SimpleNamespace(run_directory="run")
     ))
-    argv = ["portfolio_mv", "--run-id", "risk-test", "--mis-solver-id", "dwave_simulated_annealing"]
+    argv = ["portfolio_mv", "--run-id", "risk-test", "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"]
     if value is not None:
         argv.extend(["--risk-aversion", value])
     monkeypatch.setattr(sys, "argv", argv)
-    assert cli.main() == 0
+    assert cli.main(argv[1:]) == 0
     assert seen[0]["risk_aversion"] == (1.0 if value is None else float(value))
     assert seen[0]["command_line"] is None
 
@@ -75,8 +74,8 @@ def test_invalid_cli_risk_aversion_never_starts_experiment(monkeypatch, value):
     def unexpected_run(*args, **kwargs):
         pytest.fail("Invalid input must not start an experiment")
 
-    monkeypatch.setattr(cli, "run_portfolio_experiment", unexpected_run)
-    monkeypatch.setattr(sys, "argv", ["portfolio_mv", "--run-id", "invalid", f"--risk-aversion={value}"])
+    monkeypatch.setattr(execution, "run_portfolio_experiment", unexpected_run)
+    monkeypatch.setattr(sys, "argv", ["portfolio_mv", "--run-id", "invalid", "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing", f"--risk-aversion={value}"])
     with pytest.raises(SystemExit) as error:
         cli.main()
     assert error.value.code == 2
@@ -107,14 +106,14 @@ def test_portfolio_cli_output_root(monkeypatch):
         seen.append(kwargs.get("output_root"))
         return SimpleNamespace(run_directory="run")
 
-    monkeypatch.setattr(cli_module, "run_portfolio_experiment", capture_run)
-    argv = ["experiment", "--run-id", "test", "--mis-solver-id", "dwave_simulated_annealing", "--asset-count", "6"]
+    monkeypatch.setattr(execution, "run_portfolio_experiment", capture_run)
+    argv = ["experiment", "--run-id", "test", "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing", "--asset-count", "6"]
     monkeypatch.setattr(sys, "argv", argv)
     cli_module.main()
     assert seen == ["outputs/portfolio_mv"]
 
     seen.clear()
-    argv = ["experiment", "--run-id", "test", "--mis-solver-id", "dwave_simulated_annealing", "--asset-count", "6", "--output-root", "custom"]
+    argv = ["experiment", "--run-id", "test", "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing", "--asset-count", "6", "--output-root", "custom"]
     monkeypatch.setattr(sys, "argv", argv)
     cli_module.main()
     assert seen == ["custom"]
@@ -152,13 +151,13 @@ def test_unified_cli_max_reduction_rounds_options(monkeypatch):
         captured_policies.append(kwargs.get("reduction_policy"))
         return SimpleNamespace(run_directory="run")
 
-    monkeypatch.setattr(cli_module, "run_portfolio_experiment", capture_policy)
+    monkeypatch.setattr(execution, "run_portfolio_experiment", capture_policy)
 
-    # Default (single-pass) - no explicit reduction_policy when using defaults
-    argv = ["experiment", "--run-id", "default", "--mis-solver-id", "dwave_simulated_annealing", "--asset-count", "6"]
+    # Default (classical baseline)
+    argv = ["experiment", "--run-id", "default", "--asset-count", "6"]
     monkeypatch.setattr(sys, "argv", argv)
     cli_module.main()
-    assert captured_policies[-1] is None  # Uses default from inputs builder
+    assert captured_policies[-1].max_reduction_rounds == 0
 
     # Classical-only
     argv = ["experiment", "--run-id", "classical", "--asset-count", "6", "--max-reduction-rounds", "0"]
@@ -197,7 +196,7 @@ def test_cli_recovery_policy_uses_valid_values(monkeypatch):
         captured_policies.append(kwargs.get("reduction_policy"))
         return SimpleNamespace(run_directory="run")
 
-    monkeypatch.setattr(cli_module, "run_portfolio_experiment", capture_policy)
+    monkeypatch.setattr(execution, "run_portfolio_experiment", capture_policy)
 
     argv = [
         "experiment",
@@ -235,9 +234,9 @@ def test_cli_zero_values_are_preserved(monkeypatch, arg_name, arg_value, expecte
         captured_policies.append(kwargs.get("reduction_policy"))
         return SimpleNamespace(run_directory="run")
 
-    monkeypatch.setattr(cli_module, "run_portfolio_experiment", capture_policy)
+    monkeypatch.setattr(execution, "run_portfolio_experiment", capture_policy)
 
-    argv = ["experiment", "--run-id", "zero-test", "--mis-solver-id", "dwave_simulated_annealing", "--asset-count", "6", arg_name, arg_value]
+    argv = ["experiment", "--run-id", "zero-test", "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing", "--asset-count", "6", arg_name, arg_value]
     monkeypatch.setattr(sys, "argv", argv)
     cli_module.main()
 
@@ -258,7 +257,7 @@ def test_cli_recovery_policy_passes_real_validator(monkeypatch, tmp_path):
         captured_policies.append(kwargs.get("reduction_policy"))
         return SimpleNamespace(run_directory=str(tmp_path / "run"))
 
-    monkeypatch.setattr(cli_module, "run_portfolio_experiment", capture_policy)
+    monkeypatch.setattr(execution, "run_portfolio_experiment", capture_policy)
 
     argv = [
         "experiment",
@@ -295,11 +294,11 @@ def test_cli_zero_runtime_is_accepted_as_unlimited(monkeypatch, tmp_path):
         captured_policies.append(kwargs.get("reduction_policy"))
         return SimpleNamespace(run_directory=str(tmp_path / "run"))
 
-    monkeypatch.setattr(cli_module, "run_portfolio_experiment", capture_policy)
+    monkeypatch.setattr(execution, "run_portfolio_experiment", capture_policy)
 
     argv = [
         "experiment",
-        "--run-id", "zero-budget-test", "--mis-solver-id", "dwave_simulated_annealing",
+        "--run-id", "zero-budget-test", "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing",
         "--asset-count", "6",
         "--max-end-to-end-runtime-seconds", "0",
     ]

@@ -19,7 +19,7 @@ from qreduce.experiments.facility_location.postcheck import validate_solution
 
 @pytest.mark.parametrize("options, diagnostic", [
     (["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing", "--mis-num-reads", "0"],
-     "--mis-num-reads must be an integer >= 1"),
+     "--mis-num-reads must be a positive integer"),
     (["--mis-num-reads", "32"],
      "--mis-num-reads requires active reduction"),
     (["--max-reduction-rounds", "1", "--mis-solver-id", "ibm_local_simulator"], "invalid choice"),
@@ -29,8 +29,8 @@ from qreduce.experiments.facility_location.postcheck import validate_solution
 def test_cli_rejects_invalid_mis_options(tmp_path, options, diagnostic):
     output = tmp_path / "runs"
     result = subprocess.run(
-        [sys.executable, "-m", "qreduce.experiments.facility_location.run",
-         str(tmp_path / "missing-instance"), "--run-id", "invalid", "--output-root", str(output), *options],
+        [sys.executable, "-m", "qreduce.experiments.facility_location",
+         "--instance", str(tmp_path / "missing-instance"), "--run-id", "invalid", "--output-root", str(output), *options],
         capture_output=True, text=True, timeout=30, check=False,
     )
     assert result.returncode == 2, result.stdout + result.stderr

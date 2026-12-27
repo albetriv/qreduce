@@ -1,7 +1,6 @@
 import json
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -11,7 +10,7 @@ from qreduce.experiments.ui_favorite import favorite_from_command
 ROOT = Path(__file__).resolve().parents[1]
 FACILITY_INSTANCE = "data/benchmarks/or_library/capacitated_facility_location/cap41.txt"
 MV_BASELINE_COMMAND = "python -m qreduce.experiments.portfolio_mv --run-id daily --max-reduction-rounds 0"
-MV_SINGLE = "python -m qreduce.experiments.portfolio_mv --run-id lean --mis-solver-id dwave_simulated_annealing"
+MV_SINGLE = "python -m qreduce.experiments.portfolio_mv --run-id lean --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing"
 
 
 def test_windows_certification_favorite():
@@ -49,16 +48,16 @@ def test_invalid_certification_favorite(options):
 
 
 BRAKET_COMMAND = (
-    "poetry run python -m qreduce.experiments.portfolio_mv braket submit"
+    "poetry run python -m qreduce.experiments.portfolio_mv --action run --max-reduction-rounds 1 --mis-solver-id aws_braket_hybrid"
     " --run-id ptf_12_reduce_aws_sv1 --asset-count 12 --risk-aversion 0.1"
     " --observation-count 120 --lower-bound 0.04 --upper-bound 0.3"
     " --min-selected-assets 4 --max-selected-assets 7 --max-end-to-end-runtime-seconds 0"
     " --classical-time-limit-seconds 0 --graph-edge-mode correlation_only"
     " --correlation-threshold 0.88 --candidate-domain-min-items 1 --candidate-domain-max-items 7"
     " --target-binary-variables 3 --min-reduction-ratio 0.1 --num-source-mis-candidates 1"
-    " --classical-solver-id cplex --device-arn arn:aws:braket:::device/quantum-simulator/amazon/sv1"
-    " --region us-east-1 --reps 2 --max-evaluations 25 --evaluation-shots 512"
-    " --final-shots 1024 --local-wait-seconds 600 --remote-runtime-seconds 600 --confirm-budget"
+    " --classical-solver-id cplex --braket-device-arn arn:aws:braket:::device/quantum-simulator/amazon/sv1"
+    " --braket-region us-east-1 --braket-reps 2 --braket-max-evaluations 25 --braket-evaluation-shots 512"
+    " --braket-final-shots 1024 --braket-local-wait-seconds 600 --braket-remote-runtime-seconds 600 --confirm-remote-submit"
 )
 
 
@@ -77,18 +76,18 @@ BRAKET_COMMAND = (
         ),
         (
             "portfolio_mv",
-            "python -m qreduce.experiments.portfolio_mv --run-id qpu --mis-solver-id ibm_cloud_qpu --ibm-device device --ibm-qaoa-reps 3 --ibm-qaoa-maxiter=12",
+            "python -m qreduce.experiments.portfolio_mv --run-id qpu --max-reduction-rounds 1 --mis-solver-id ibm_cloud_qpu --ibm-device device --ibm-qaoa-reps 3 --ibm-qaoa-maxiter=12 --confirm-remote-submit",
             {"ibmQaoaReps": "3", "ibmQaoaMaxiter": "12"},
         ),
         (
             "portfolio_sr",
-            "python -m qreduce.experiments.portfolio_sr --run-id sr --explicit-tickers AAPL,MSFT --max-selected-assets 2 --mis-solver-id dwave_simulated_annealing",
+            "python -m qreduce.experiments.portfolio_sr --run-id sr --explicit-tickers AAPL,MSFT --max-selected-assets 2 --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing",
             {"selectionMode": "explicit", "maxPositions": "2"},
         ),
         (
             "facility_location",
             (
-                f"python3 -m qreduce.experiments.facility_location.run {FACILITY_INSTANCE} --run-id f "
+                f"python3 -m qreduce.experiments.facility_location --instance {FACILITY_INSTANCE} --run-id f "
                 "--protect-all --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing "
                 "--mis-num-reads 32 --mis-num-sweeps 100 --mis-embedding-profile zephyr_z12 "
                 "--mis-chain-strength 1.5 --candidate-domain-max-items 20 "
@@ -158,9 +157,9 @@ setTimeout(() => {
     if command == BRAKET_COMMAND:
         regenerated, = favorite_from_command(result.stdout)["entries"]
         exported, = archive["entries"]
-        assert regenerated["fields"] == exported["fields"]
-        assert "braket preflight" in result.stdout
-        assert "--confirm-budget" not in result.stdout + exported["command"]
+        assert regenerated["fields"] | {"runId": exported["fields"]["runId"]} == exported["fields"]
+        assert "--action preflight" in result.stdout
+        assert "--confirm-remote-submit" not in result.stdout + exported["command"]
         assert "braketBudgetConfirmed" not in exported["fields"]
 
 
@@ -202,25 +201,21 @@ def test_mv_favorite_rejects_removed_generator_selector(command, option):
         favorite_from_command(f"{command} {option}")
 
 
-def test_cli_writes_json(tmp_path):
-    out = tmp_path / "favorite.json"
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "qreduce.experiments.ui_favorite",
-            "-o",
-            str(out),
-            "python -m qreduce.experiments.portfolio_sr --run-id example --max-reduction-rounds 0",
-        ],
-        check=True,
-    )
-    assert json.loads(out.read_text())["entries"][0]["name"] == "example"
+def test_archive_is_json_serializable():
+    archive = favorite_from_command(MV_BASELINE_COMMAND)
+    assert json.loads(json.dumps(archive))["entries"][0]["name"] == "daily"
+
+
+def test_multiline_ui_command():
+    command = "poetry run python -m qreduce.experiments.internal_audit \\\n  --action run \\\n  --run-id audit \\\n  --instance 'data/my instance.txt' \\\n  --max-reduction-rounds 0"
+    entry, = favorite_from_command(command)["entries"]
+    assert entry["format"] == "multiline"
+    assert entry["fields"]["instancePath"] == "data/my instance.txt"
 
 
 def test_facility_runtime_generates_current_favorite_field():
     archive = favorite_from_command(
-        "python -m qreduce.experiments.facility_location.run instance.txt "
+        "python -m qreduce.experiments.facility_location --instance instance.txt "
         "--run-id example --max-end-to-end-runtime-seconds 12"
     )
     fields = archive["entries"][0]["fields"]
@@ -232,12 +227,12 @@ def test_facility_runtime_generates_current_favorite_field():
     ("--ibm-shots 3", "Option not supported by the UI"),
     ("--mis-num-sweeps 5", "requires active reduction"),
     ("--max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing --mis-chain-strength 2",
-     "requires active reduction, mis_solver_id"),
+     "chain_strength requires active reduction"),
 ])
 def test_facility_favorite_rejects_invalid_mis_options(options, diagnostic):
     with pytest.raises(ValueError, match=diagnostic):
         favorite_from_command(
-            "python -m qreduce.experiments.facility_location.run instance.txt "
+            "python -m qreduce.experiments.facility_location --instance instance.txt "
             f"--run-id example {options}"
         )
 
@@ -245,12 +240,11 @@ def test_facility_favorite_rejects_invalid_mis_options(options, diagnostic):
 @pytest.mark.parametrize("solver,options", [
     ("dwave_simulated_annealing", ""),
     ("ibm_local_simulator", ""),
-    ("ibm_cloud_qpu", "--ibm-device device"),
 ])
-def test_mv_qaoa_defaults_are_empty_for_historical_favorites(solver, options):
+def test_mv_qaoa_defaults_are_empty(solver, options):
     archive = favorite_from_command(
         "python -m qreduce.experiments.portfolio_mv --run-id historical "
-        f"--mis-solver-id {solver} {options}"
+        f"--max-reduction-rounds 1 --mis-solver-id {solver} {options}"
     )
     fields = archive["entries"][0]["fields"]
     assert fields["ibmQaoaReps"] == ""
@@ -259,12 +253,12 @@ def test_mv_qaoa_defaults_are_empty_for_historical_favorites(solver, options):
 
 @pytest.mark.parametrize("solver,options", [
     ("ibm_local_simulator", ""),
-    ("ibm_cloud_qpu", "--ibm-device device"),
+    ("ibm_cloud_qpu", "--ibm-device device --confirm-remote-submit"),
 ])
 def test_mv_qaoa_flags_map_to_favorite_fields(solver, options):
     archive = favorite_from_command(
         "python -m qreduce.experiments.portfolio_mv --run-id variational "
-        f"--mis-solver-id {solver} {options} --ibm-qaoa-reps=4 --ibm-qaoa-maxiter 25"
+        f"--max-reduction-rounds 1 --mis-solver-id {solver} {options} --ibm-qaoa-reps=4 --ibm-qaoa-maxiter 25"
     )
     fields = archive["entries"][0]["fields"]
     assert fields["ibmQaoaReps"] == "4"
@@ -274,7 +268,7 @@ def test_mv_qaoa_flags_map_to_favorite_fields(solver, options):
 @pytest.mark.parametrize("flag", ["ibm-qaoa-reps", "ibm-qaoa-maxiter"])
 @pytest.mark.parametrize("family,arguments", [
     ("portfolio_sr", ""),
-    ("facility_location.run", "instance.txt"),
+    ("facility_location", "--instance instance.txt"),
 ])
 def test_qaoa_flags_are_mv_only(flag, family, arguments):
     with pytest.raises(ValueError, match="Option not supported by the UI"):
@@ -286,17 +280,15 @@ def test_qaoa_flags_are_mv_only(flag, family, arguments):
 
 @pytest.mark.parametrize("flag", ["ibm-qaoa-reps", "ibm-qaoa-maxiter"])
 def test_mv_qaoa_flags_require_ibm_solver(flag):
-    with pytest.raises(ValueError, match="IBM options require an IBM solver"):
+    with pytest.raises(ValueError, match="unrecognized arguments"):
         favorite_from_command(
-            f"python -m qreduce.experiments.portfolio_mv --run-id test --mis-solver-id dwave_simulated_annealing --{flag} 2"
+            f"python -m qreduce.experiments.portfolio_mv --run-id test --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing --{flag} 2"
         )
 
 
-def test_historical_cloud_favorite_with_depth_does_not_invent_budget():
-    archive = favorite_from_command(
-        "python -m qreduce.experiments.portfolio_mv --run-id historical "
-        "--mis-solver-id ibm_cloud_qpu --ibm-device device --ibm-qaoa-reps 3"
-    )
-    fields = archive["entries"][0]["fields"]
-    assert fields["ibmQaoaReps"] == "3"
-    assert fields["ibmQaoaMaxiter"] == ""
+def test_cloud_favorite_requires_explicit_budget():
+    with pytest.raises(ValueError, match="ibm_qaoa_maxiter"):
+        favorite_from_command(
+            "python -m qreduce.experiments.portfolio_mv --run-id cloud "
+            "--max-reduction-rounds 1 --mis-solver-id ibm_cloud_qpu --ibm-device device --ibm-qaoa-reps 3 --confirm-remote-submit"
+        )

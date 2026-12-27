@@ -4,11 +4,8 @@ from dataclasses import replace
 
 import pytest
 
-from qreduce.experiments.portfolio_sr.__main__ import (
-    _build_parser,
-    _graph_policy_from_args,
-    _validate_args,
-)
+from qreduce.experiments.cli import parse_args
+from qreduce.experiments.portfolio_sr._cli import _graph_policy_from_args
 from qreduce.experiments.portfolio_sr.graph_policy import (
     build_sharpe_reduction_graph,
     default_sharpe_graph_policy,
@@ -72,8 +69,9 @@ def test_bad_size(value):
 
 
 def test_cli_policy_defaults_and_legacy_serialization():
-    parser = _build_parser()
-    args = parser.parse_args(["--run-id", "test", "--edge-mode", "substitution_cliques"])
+    args = parse_args("portfolio_sr", [
+        "--run-id", "test", "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing", "--edge-mode", "substitution_cliques",
+    ])
     assert _graph_policy_from_args(args) == make_policy()
     assert _graph_policy_from_args(args).clique_max_distance == .48
     assert _graph_policy_from_args(args).clique_max_size == 8
@@ -86,9 +84,8 @@ def test_cli_policy_defaults_and_legacy_serialization():
     ["--edge-mode", "substitution_cliques", "--correlation-threshold", "0.80"],
 ])
 def test_cli_incompatible_flags(flags, capsys):
-    parser = _build_parser()
-    args = parser.parse_args(["--run-id", "test", *flags])
+    solver_args = [] if "--max-reduction-rounds" in flags else ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"]
     with pytest.raises(SystemExit) as exc:
-        _validate_args(parser, args)
+        parse_args("portfolio_sr", ["--run-id", "test", *solver_args, *flags])
     assert exc.value.code == 2
     assert "substitution_cliques" in capsys.readouterr().err

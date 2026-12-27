@@ -192,7 +192,17 @@ riduzione non garantisce di conservarne l'ottimo. La baseline non usa il grafo.
 ## 4. CLI unificata
 
 ```bash
-poetry run python -m qreduce.experiments.facility_location.run --help
+poetry run python -m qreduce.experiments.facility_location --action run --help
+```
+
+Esempi su un file OR-Library già presente (impostare `instance` al suo percorso):
+
+```bash
+poetry run python -m qreduce.experiments.facility_location --action run \
+  --instance "$instance" --run-id facility-base --max-reduction-rounds 0
+poetry run python -m qreduce.experiments.facility_location --action run \
+  --instance "$instance" --run-id facility-reduced --max-reduction-rounds 1 \
+  --mis-solver-id dwave_simulated_annealing
 ```
 
 ## 5. Parametri
@@ -201,10 +211,11 @@ poetry run python -m qreduce.experiments.facility_location.run --help
 
 | Parametro | Significato e condizioni |
 | --- | --- |
-| `instance` | Posizionale obbligatorio: percorso del file numerico OR-Library, codificato ASCII. Sono richieste dimensioni positive e il numero esatto di valori; i segnaposto `capacity` non sono supportati. |
+| `--instance` | Obbligatorio per `run`: percorso del file numerico OR-Library, codificato ASCII. Sono richieste dimensioni positive e il numero esatto di valori; i segnaposto `capacity` non sono supportati. |
 | `--run-id` | Obbligatorio: identificativo non vuoto dell'esecuzione. |
 | `--output-root` | Directory radice degli artifact; predefinita `outputs/facility_location`. |
 | `--log-config` | Percorso della configurazione YAML dei log; se omesso si usa `QREDUCE_LOG_CONFIG` oppure, se non impostata, `data/config/logging.yaml` se presente. |
+| `--action` | Operazione da eseguire; default `run`. |
 | `-h`, `--help` | Mostra la guida ed esce. |
 
 ### 5.2 Riduzione e solver
@@ -231,6 +242,7 @@ poetry run python -m qreduce.experiments.facility_location.run --help
 | `--max-recovery-attempts` | Intero non negativo, default `0`. Per ritentare servono riduzione attiva, almeno una policy di retry e un limite positivo. |
 | `--min-reduction-ratio` | Numero finito in `[0, 1]`, predefinito `0.1`: soglia minima della frazione di riduzione. |
 | `--model-export` | Flag, disattivato per default: richiede l'esportazione del modello classico residuo. |
+| `--model-export-path` | Percorso opzionale `.lp` o `.mps`; richiede `--model-export`. |
 
 
 ### 5.3 Policy del grafo
@@ -268,7 +280,7 @@ Per aggiornare il catalogo dagli artifact esistenti, eseguire dalla root del
 repository e ricaricare la pagina; non occorre rilanciare i solver:
 
 ```bash
-poetry run python -m qreduce.experiments.facility_location.catalog runs
+poetry run python -m qreduce.experiments.facility_location --action catalog-runs
 ```
 
 ## 7. Note specifiche

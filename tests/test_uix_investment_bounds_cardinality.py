@@ -11,13 +11,13 @@ minSelectedAssets, maxSelectedAssets) are correctly:
 import json
 import shlex
 import subprocess
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from qreduce.experiments.portfolio_mv.__main__ import (
-    _build_parser as build_portfolio_parser,
-)
+from qreduce.experiments.cli import parse_args
 
 
 def run_js_generator(configurator: str, field_values: dict) -> dict:
@@ -82,7 +82,7 @@ def extract_cli_args(command: str) -> list[str]:
 @pytest.fixture
 def portfolio_parser():
     """Return the portfolio CLI parser."""
-    return build_portfolio_parser()
+    return SimpleNamespace(parse_args=partial(parse_args, "portfolio_mv"))
 
 
 class TestInvestmentBoundsCLIGeneration:
@@ -407,8 +407,8 @@ class TestResetDefaults:
                 "_action": "reset",
             },
         )
-        # Reset clears bound errors and requires a fresh backend choice.
-        assert set(result["errors"]) == {"misSolver"}
+        # Reset restores a classical baseline without a backend.
+        assert not result["errors"]
 
     def test_reset_restores_all_four_new_fields(self):
         """Test that reset restores all four new fields in one operation."""
@@ -473,7 +473,7 @@ class TestBoundsWithReductionModes:
             },
         )
         assert result["isValid"] is True
-        assert "--max-reduction-rounds 0" in result["command"]
+        assert "--max-reduction-rounds" not in result["command"]
         assert "--lower-bound 0.05" in result["command"]
         assert "--upper-bound 0.25" in result["command"]
 
@@ -489,7 +489,7 @@ class TestBoundsWithReductionModes:
             },
         )
         assert result["isValid"] is True
-        assert "--max-reduction-rounds 0" in result["command"]
+        assert "--max-reduction-rounds" not in result["command"]
         assert "--min-selected-assets 5" in result["command"]
         assert "--max-selected-assets 15" in result["command"]
 

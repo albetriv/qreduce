@@ -7,13 +7,12 @@ import sys
 import pytest
 
 
-@pytest.mark.parametrize("experiment", ["portfolio_mv", "portfolio_sr"])
-def test_ibm_local_cli_end_to_end(experiment, tmp_path):
+def test_ibm_local_cli_end_to_end(tmp_path):
     pytest.importorskip("qiskit")
     pytest.importorskip("qiskit_aer")
     pytest.importorskip("pyscipopt")
     output = tmp_path / "runs"
-    module = f"qreduce.experiments.{experiment}"
+    module = "qreduce.experiments.portfolio_mv"
     args = [
         "--asset-count", "6", "--min-selected-assets", "1",
         "--max-selected-assets", "2", "--max-reduction-rounds", "1",
@@ -41,7 +40,6 @@ def test_ibm_local_cli_end_to_end(experiment, tmp_path):
     assert run_result["terminal_reason"] is None
 
 
-@pytest.mark.parametrize("experiment", ["portfolio_mv", "portfolio_sr"])
 @pytest.mark.parametrize("options,diagnostic", [
     (["--ibm-shots", "0"], "ibm_shots must be an integer between 1 and 100000"),
     (["--ibm-shots", "100001"], "ibm_shots must be an integer between 1 and 100000"),
@@ -49,10 +47,10 @@ def test_ibm_local_cli_end_to_end(experiment, tmp_path):
     (["--ibm-seed", "4294967296"], "ibm_seed must be an integer between 0 and 4294967295"),
     (["--ibm-shots", "1.5"], "argument --ibm-shots: invalid int value: '1.5'"),
 ])
-def test_ibm_cli_rejects_invalid_options(experiment, options, diagnostic, tmp_path):
-    module = f"qreduce.experiments.{experiment}"
+def test_ibm_cli_rejects_invalid_options(options, diagnostic, tmp_path):
+    module = "qreduce.experiments.portfolio_mv"
     output = tmp_path / "runs"
-    args = ["--run-id", "invalid", "--output-root", str(output), "--mis-solver-id", "ibm_local_simulator"]
+    args = ["--run-id", "invalid", "--output-root", str(output), "--max-reduction-rounds", "1", "--mis-solver-id", "ibm_local_simulator"]
     result = subprocess.run([sys.executable, "-m", module, *args, *options],
                             capture_output=True, text=True, timeout=30, check=False)
     assert result.returncode == 2, result.stdout + result.stderr
@@ -61,14 +59,13 @@ def test_ibm_cli_rejects_invalid_options(experiment, options, diagnostic, tmp_pa
     assert not output.exists()
 
 
-@pytest.mark.parametrize("experiment", ["portfolio_mv", "portfolio_sr"])
-def test_ibm_cli_rejects_options_for_other_solvers(experiment):
-    module = f"qreduce.experiments.{experiment}"
+def test_ibm_cli_rejects_options_for_other_solvers():
+    module = "qreduce.experiments.portfolio_mv"
     args = ["--run-id", "invalid", "--ibm-seed", "0", "--mis-solver-id", "dwave_simulated_annealing"]
     result = subprocess.run([sys.executable, "-m", module, *args],
                             capture_output=True, text=True, timeout=30, check=False)
     assert result.returncode != 0
-    assert "require ibm_local_simulator" in result.stderr
+    assert "--ibm-seed" in result.stderr
 
 
 @pytest.mark.parametrize("shots", [1, 100000])

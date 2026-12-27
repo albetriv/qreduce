@@ -23,7 +23,7 @@ def test_minimum_validation_default_and_reset():
         assert "lowerBound" in result["errors"]
     result = run_js_generator("portfolio_sr", {"runId": "test", "lowerBound": "0.6", "upperBound": "0.5"})
     assert not result["isValid"]
-    default = run_js_generator("portfolio_sr", {"runId": "test", "targetBinary": "2"})
+    default = run_js_generator("portfolio_sr", {"runId": "test", "maxRounds": "1", "targetBinary": "2"})
     assert "--lower-bound" not in default["command"]
     assert "--target-binary-variables 2" in default["command"]
     reset = run_js_generator("portfolio_sr", {"lowerBound": "0.2", "_action": "reset"})

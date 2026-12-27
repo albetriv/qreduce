@@ -6,10 +6,11 @@ from unittest.mock import Mock
 import pytest
 
 from qreduce.experiments.portfolio_mv import __main__ as cli
+from qreduce.experiments.portfolio_mv import execution
 from qreduce.experiments.portfolio_mv.certification.quality import QualityRequest
 from qreduce.status import RunStatus
 
-BASE = "--run-id test --mis-solver-id dwave_simulated_annealing"
+BASE = "--run-id test --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing"
 EXACT = "--certification-mode certified_exact"
 BOUNDED = "--certification-mode certified_bounded"
 
@@ -22,8 +23,7 @@ def runner(monkeypatch):
     runner.return_value.result.metrics = {
         "certification": {"verification_status": "verified", "adoption_action": "adopt_certified"}
     }
-    monkeypatch.setattr(cli, "run_portfolio_experiment", runner)
-    monkeypatch.setattr(cli, "_configure_logging", Mock())
+    monkeypatch.setattr(execution, "run_portfolio_experiment", runner)
     return runner
 
 
@@ -53,7 +53,7 @@ def test_exact_defaults_and_no_extra_cap(runner, monkeypatch, options):
 def test_bounded_preserves_decimal_and_explicit_policy(runner, monkeypatch):
     loss = "0.10000000000000000000100"
     assert invoke(monkeypatch, (
-        f"{BOUNDED} --max-absolute-loss {loss} --max-reduction-rounds 1 "
+        f"{BOUNDED} --max-absolute-loss {loss} "
         "--certification-target solution --certification-policy best_effort "
         "--uncertified-exclusion-policy allow_heuristic --certification-time-limit-seconds 2.5"
     )) == 0
@@ -81,11 +81,11 @@ def test_invalid_requests_never_run(runner, monkeypatch, options):
 
 
 @pytest.mark.parametrize("prefix", [
-    "recover-ibm --run-id test", "recover-pasqal --reference test",
-    "braket preflight --asset-count 12 --run-id test --device-arn test --region test --remote-runtime-seconds 1",
-    "braket ptf12 preflight --run-id test --device-arn test --region test --remote-runtime-seconds 1",
+    "--action recover --provider ibm --run-id test",
+    "--action recover --provider pasqal --pasqal-reference test",
+    "--action preflight --mis-solver-id aws_braket_hybrid",
 ])
-def test_unsupported_subcommands_reject_certification(runner, monkeypatch, prefix, capsys):
+def test_unsupported_actions_reject_certification(runner, monkeypatch, prefix, capsys):
     with pytest.raises(SystemExit) as exc:
         invoke(monkeypatch, EXACT, prefix)
     assert exc.value.code == 2

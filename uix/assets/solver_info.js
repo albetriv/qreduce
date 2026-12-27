@@ -69,7 +69,7 @@
         "QAOA variazionale su QPU reale: richiede <code>--ibm-qaoa-maxiter</code> positivo esplicito; profondità opzionale <code>--ibm-qaoa-reps</code> (default 2).",
         "Ogni solve può inviare fino a <code>maxiter + 1</code> job, ciascuno con gli shot configurati (default 1024); verifica quota e costi del tuo piano IBM.",
         "Richiede un dispositivo esplicito, credenziali IBM nel processo CLI e <code>poetry install --with experiments</code>.",
-        "La scadenza locale non annulla il job. Usa <code>recover-ibm</code> per recuperarlo senza un nuovo invio; il recupero non riprende l'ottimizzatore.",
+        "La scadenza locale non annulla il job. Usa <code>--action recover --provider ibm --run-id ID</code> per recuperarlo senza un nuovo invio; il recupero non riprende l'ottimizzatore.",
         "I campioni sono candidati euristici e non certificano ottimalità."
       ]
     },

@@ -147,11 +147,11 @@
             </div>
 
             <div class="form-grid three">
-              <!-- PARAM_DESC: Numero massimo di round di riduzione MWIS. 0 = baseline classica (solo solver classico, nessuna riduzione). 1 = single-pass (un round di riduzione, default). >1 = multi-round (iterazione fino al successo o esaurimento tentativi). -->
+              <!-- PARAM_DESC: Numero massimo di round di riduzione MWIS. 0 = baseline classica predefinita (solo solver classico, nessuna riduzione). 1 = single-pass (un round di riduzione). >1 = multi-round (iterazione fino al successo o esaurimento tentativi). -->
               <div class="field">
                 <label for="maxRounds">Round massimi <span class="param">--max-reduction-rounds</span></label>
-                <input id="maxRounds" type="number" min="0" step="1" value="1">
-                <p class="help">0 = baseline, 1 = single-pass, &gt;1 = multi-round</p>
+                <input id="maxRounds" type="number" min="0" step="1" value="0">
+                <p class="help">0 = baseline (default), 1 = single-pass, &gt;1 = multi-round</p>
                 <p class="error"></p>
               </div>
             </div>
@@ -246,7 +246,7 @@
               <h3>Controllo della degradazione — Lean</h3>
               <!-- PARAM_DESC: Richiede una prova matematica per un solo round, senza Braket né export del modello. La richiesta non garantisce che la prova riesca. -->
               <div class="field">
-                <label for="certificationEnabled"><input id="certificationEnabled" type="checkbox" data-favorite-default="false"> Abilita certificazione matematica</label>
+                <label for="certificationEnabled"><input id="certificationEnabled" type="checkbox" disabled data-favorite-default="false"> Abilita certificazione matematica</label>
                 <p class="help" id="certificationReason" role="status"></p>
               </div>
               <div class="form-grid three">
@@ -453,7 +453,7 @@
                   <div class="error" role="status"></div>
                 </div>
                 <div id="ibmQpuFields" hidden>
-                  <p>QAOA variazionale su QPU reale: ogni solve può inviare fino a <code>maxiter + 1</code> job remoti, ciascuno con il numero di shot configurato (default 1024). Verifica quota e costi prima di avviare. Il timeout locale non annulla il job; <code>recover-ibm</code> recupera il job, ma non riprende l'ottimizzatore.</p>
+                  <p>QAOA variazionale su QPU reale: ogni solve può inviare fino a <code>maxiter + 1</code> job remoti, ciascuno con il numero di shot configurato (default 1024). Verifica quota e costi prima di avviare. Il timeout locale non annulla il job; <code>--action recover --provider ibm --run-id ID</code> recupera il job, ma non riprende l'ottimizzatore.</p>
                   <!-- PARAM_DESC: Numero massimo di valutazioni per QAOA variazionale su QPU. Intero positivo; fino a maxiter + 1 job per solve, ciascuno con gli shot configurati. -->
                   <div class="field">
                     <label for="ibmQaoaMaxiter">Numero massimo di valutazioni QAOA <span class="param">--ibm-qaoa-maxiter</span></label>
@@ -560,6 +560,16 @@
                     <input id="braketRemoteRuntimeSeconds" type="number" min="1" step="1" value="600" data-favorite-default="600">
                     <p class="error"></p>
                   </div>
+                  <!-- PARAM_DESC: Tipo di istanza del container AWS. Default: ml.m5.large. -->
+                  <div class="field" data-param-owner="experiment">
+                    <label for="braketInstanceType">Istanza dell'Hybrid Job <span class="param">--braket-instance-type</span></label>
+                    <input id="braketInstanceType" value="ml.m5.large">
+                  </div>
+                  <!-- PARAM_DESC: Prefisso relativo per gli artefatti remoti; non è il nome del bucket. -->
+                  <div class="field" data-param-owner="experiment">
+                    <label for="braketS3Prefix">Prefisso S3 <span class="param">--braket-s3-prefix</span></label>
+                    <input id="braketS3Prefix" value="qreduce/braket">
+                  </div>
                 </div>
                 <!-- PARAM_DESC: Consenso locale e non persistente. Mostra il comando di invio, senza contattare AWS. -->
                 <div class="field" data-param-owner="experiment">
@@ -569,6 +579,11 @@
                   <input id="braketBudgetConfirmed" type="checkbox" data-favorite-ignore disabled>
                 </div>
               </fieldset>
+              <!-- PARAM_DESC: Consenso non persistente, richiesto per copiare il comando di invio IBM o Pasqal Cloud. -->
+              <div class="field" id="remoteSubmitField" data-param-owner="experiment" hidden>
+                <label for="remoteSubmitConfirmed">Autorizzo un nuovo invio remoto per questa configurazione.</label>
+                <input id="remoteSubmitConfirmed" type="checkbox" data-favorite-ignore disabled>
+              </div>
             </div>
 
             <!-- Dynamic MIS solver info panel container -->
@@ -628,7 +643,7 @@
               </button>
               <span class="tooltip-wrapper">
                 <button type="button" class="info-icon" aria-label="Informazioni sul catalogo" aria-expanded="false">i</button>
-                <span class="tooltip" role="tooltip">Questo pulsante ricarica il catalogo già presente su disco. Per aggiungere nuovi run al catalogo, esegui prima:<br><code style="display:block;margin-top:6px;font-size:0.78rem;">poetry run python -m qreduce.experiments.portfolio_mv.run_catalog</code></span>
+                <span class="tooltip" role="tooltip">Questo pulsante ricarica il catalogo già presente su disco. Per aggiungere nuovi run al catalogo, esegui prima:<br><code style="display:block;margin-top:6px;font-size:0.78rem;">poetry run python -m qreduce.experiments.portfolio_mv --action catalog-runs</code></span>
               </span>
             </div>
           </div>

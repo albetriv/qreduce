@@ -39,12 +39,12 @@ test('catalog dropdown, baseline command, reduction limits and missing catalog',
     const app = launch(t, catalog);
     assert.equal(app.$('instancePath').disabled, true);
     assert.equal(app.$('copyCommand').disabled, true);
-    assert.match(app.cli(), /internal_audit.catalog instances/);
+    assert.match(app.cli(), /internal_audit --action catalog-instances/);
   }
   const {$, cli, set} = launch(t, instances);
   assert.equal($('instancePath').tagName, 'SELECT');
   assert.equal($('instancePath').options[0].textContent, 'scp41.txt — 200 aree, 1.000 interventi');
-  assert.match(cli(), /internal_audit.run .*scp41.txt --run-id scp41_001$/);
+  assert.match(cli(), /internal_audit --action run --run-id scp41_001 --instance .*scp41\.txt$/);
   set('rounds', '1');
   set('misSolver', 'dwave_simulated_annealing');
   set('minItems', '1500');
@@ -52,7 +52,7 @@ test('catalog dropdown, baseline command, reduction limits and missing catalog',
   set('instancePath', instances[1].path);
   assert.match($('summaryInstance').textContent, /2\.000 interventi/);
   assert.equal($('maxItems').placeholder, '2000');
-  assert.match(cli(), /scp51.txt.*--max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing/);
+  assert.match(cli(), /scp51.txt.*--max-reduction-rounds 1.*--mis-solver-id dwave_simulated_annealing/);
   set('maxItems', '3000');
   assert.equal($('copyCommand').disabled, true);
 });
@@ -86,7 +86,7 @@ test('favorite export/import restores a catalog path and regenerated command', a
 
 test('comparison suggests the catalog command for the configured output root', t => {
   const {w, $, set} = launch(t, instances);
-  const base = 'poetry run python -m qreduce.experiments.internal_audit.catalog runs';
+  const base = 'poetry run python -m qreduce.experiments.internal_audit --action catalog-runs';
   const hint = $('comparisonPanel').querySelector('.help code');
   assert.equal(hint.textContent, base);
 

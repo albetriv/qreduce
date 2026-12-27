@@ -690,80 +690,36 @@ class TestIntegrationWithCardinality:
 
     def test_cli_argument_parsing(self) -> None:
         """CLI correctly parses cardinality and bounds arguments."""
-        from qreduce.experiments.portfolio_mv.__main__ import (
-            _build_parser,
-            _validate_args,
-        )
+        from qreduce.experiments.cli import parse_args
 
-        parser = _build_parser()
-
-        # Valid arguments
-        args = parser.parse_args([
-            "--run-id", "test", "--mis-solver-id", "dwave_simulated_annealing",
-            "--lower-bound", "0.05",
-            "--upper-bound", "0.25",
-            "--min-selected-assets", "5",
-            "--max-selected-assets", "10",
+        args = parse_args("portfolio_mv", [
+            "--run-id", "test", "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing",
+            "--lower-bound", "0.05", "--upper-bound", "0.25",
+            "--min-selected-assets", "5", "--max-selected-assets", "10",
         ])
-        _validate_args(parser, args)
-
         assert args.lower_bound == 0.05
         assert args.upper_bound == 0.25
         assert args.min_selected_assets == 5
         assert args.max_selected_assets == 10
 
-    def test_cli_rejects_invalid_bounds(self) -> None:
-        """CLI rejects invalid bounds combinations."""
-        from qreduce.experiments.portfolio_mv.__main__ import (
-            _build_parser,
-            _validate_args,
-        )
+    @pytest.mark.parametrize("options", [
+        ["--lower-bound", "0.5", "--upper-bound", "0.3"],
+        ["--min-selected-assets", "10", "--max-selected-assets", "5"],
+    ])
+    def test_cli_rejects_invalid_bounds_or_cardinality(self, options) -> None:
+        from qreduce.experiments.cli import parse_args
 
-        parser = _build_parser()
-
-        # upper_bound < lower_bound (now strictly less than)
-        args = parser.parse_args([
-            "--run-id", "test", "--mis-solver-id", "dwave_simulated_annealing",
-            "--lower-bound", "0.5",
-            "--upper-bound", "0.3",
-        ])
-        with pytest.raises(SystemExit):
-            _validate_args(parser, args)
+        with pytest.raises(SystemExit) as exc:
+            parse_args("portfolio_mv", [
+                "--run-id", "test", "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing", *options,
+            ])
+        assert exc.value.code == 2
 
     def test_cli_accepts_equal_bounds(self) -> None:
-        """CLI accepts lower_bound == upper_bound for fixed investment."""
-        from qreduce.experiments.portfolio_mv.__main__ import (
-            _build_parser,
-            _validate_args,
-        )
+        from qreduce.experiments.cli import parse_args
 
-        parser = _build_parser()
-
-        # lower_bound == upper_bound is valid (fixed investment per selected asset)
-        args = parser.parse_args([
-            "--run-id", "test", "--mis-solver-id", "dwave_simulated_annealing",
-            "--lower-bound", "0.10",
-            "--upper-bound", "0.10",
+        args = parse_args("portfolio_mv", [
+            "--run-id", "test", "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing",
+            "--lower-bound", "0.10", "--upper-bound", "0.10",
         ])
-        _validate_args(parser, args)  # Should not raise
-
-        assert args.lower_bound == 0.10
-        assert args.upper_bound == 0.10
-
-    def test_cli_rejects_invalid_cardinality(self) -> None:
-        """CLI rejects invalid cardinality combinations."""
-        from qreduce.experiments.portfolio_mv.__main__ import (
-            _build_parser,
-            _validate_args,
-        )
-
-        parser = _build_parser()
-
-        # min > max
-        args = parser.parse_args([
-            "--run-id", "test", "--mis-solver-id", "dwave_simulated_annealing",
-            "--min-selected-assets", "10",
-            "--max-selected-assets", "5",
-        ])
-        with pytest.raises(SystemExit):
-            _validate_args(parser, args)
+        assert args.lower_bound == args.upper_bound == 0.10

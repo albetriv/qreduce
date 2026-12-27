@@ -11,18 +11,23 @@ that argparse accepts those commands.
 import argparse
 import re
 import shlex
+from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from qreduce.experiments.portfolio_mv.__main__ import (
-    _build_parser as build_portfolio_parser,
-)
-from qreduce.experiments.portfolio_sr.__main__ import (
-    _build_parser as build_portfolio_sr_parser,
-)
-from qreduce.experiments.portfolio_sr.__main__ import _graph_policy_from_args
+from qreduce.experiments.cli import parse_args
+from qreduce.experiments.portfolio_sr._cli import _graph_policy_from_args
+
+
+def build_portfolio_parser():
+    return SimpleNamespace(parse_args=partial(parse_args, "portfolio_mv"))
+
+
+def build_portfolio_sr_parser():
+    return SimpleNamespace(parse_args=partial(parse_args, "portfolio_sr"))
 
 
 class TestPortfolioCLICommands:
@@ -56,7 +61,7 @@ class TestPortfolioCLICommands:
         assert args.near_duplicate_max_relative_variance_difference == 0.10
         assert args.mis_solver_id is None
         assert args.classical_solver_id == "scip"
-        assert args.max_reduction_rounds is None  # None means use default (1)
+        assert args.max_reduction_rounds == 0
         assert args.model_export is False
 
     @pytest.mark.parametrize("legacy_option", [["--data-generator-version", "1"], ["--data-generator-version=3"]])
@@ -74,9 +79,9 @@ class TestPortfolioCLICommands:
         assert args.max_reduction_rounds == 0
 
     def test_single_pass_command(self, parser: argparse.ArgumentParser) -> None:
-        """Test single-pass command (default behavior)."""
+        """Test explicit single-pass command."""
         cmd = "--run-id single001 --asset-count 12 --graph-edge-mode correlation_only"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.run_id == "single001"
         assert args.asset_count == 12
         assert args.graph_edge_mode == "correlation_only"
@@ -84,7 +89,7 @@ class TestPortfolioCLICommands:
     def test_multi_round_command(self, parser: argparse.ArgumentParser) -> None:
         """Test multi-round command (rounds > 1)."""
         cmd = "--run-id multi001 --max-reduction-rounds 3 --asset-count 50"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--mis-solver-id", "dwave_simulated_annealing"])
         assert args.run_id == "multi001"
         assert args.max_reduction_rounds == 3
         assert args.asset_count == 50
@@ -93,7 +98,7 @@ class TestPortfolioCLICommands:
         """Test D-Wave solver with num_reads and num_sweeps."""
         cmd = (
             "--run-id dwave001 "
-            "--mis-solver-id dwave_simulated_annealing "
+            "--max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing "
             "--mis-num-reads 100 "
             "--mis-num-sweeps 1000"
         )
@@ -105,7 +110,7 @@ class TestPortfolioCLICommands:
     def test_cplex_solver(self, parser: argparse.ArgumentParser) -> None:
         """Test CPLEX solver selection."""
         cmd = "--run-id cplex001 --classical-solver-id cplex"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.classical_solver_id == "cplex"
 
     def test_recovery_options(self, parser: argparse.ArgumentParser) -> None:
@@ -117,7 +122,7 @@ class TestPortfolioCLICommands:
             "--recovery-policy-on-domain-too-small retry_with_larger_domain "
             "--max-recovery-attempts 5"
         )
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--mis-solver-id", "dwave_simulated_annealing"])
         assert args.recovery_policy_on_infeasible == "retry_with_larger_domain"
         assert args.recovery_policy_on_domain_too_small == "retry_with_larger_domain"
         assert args.max_recovery_attempts == 5
@@ -125,14 +130,14 @@ class TestPortfolioCLICommands:
     def test_model_export_internal(self, parser: argparse.ArgumentParser) -> None:
         """Test model export without path (internal)."""
         cmd = "--run-id export001 --model-export"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.model_export is True
         assert args.model_export_path is None
 
     def test_model_export_external(self, parser: argparse.ArgumentParser) -> None:
         """Test model export with external path."""
         cmd = "--run-id export002 --model-export --model-export-path /tmp/model.lp"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.model_export is True
         assert args.model_export_path == "/tmp/model.lp"
 
@@ -146,7 +151,7 @@ class TestPortfolioCLICommands:
             "--min-reduction-ratio 0.15 "
             "--max-end-to-end-runtime-seconds 120"
         )
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.candidate_domain_min_items == 2
         assert args.candidate_domain_max_items == 20
         assert args.target_binary_variables == 5
@@ -159,7 +164,7 @@ class TestPortfolioCLICommands:
             "--run-id multicand001 "
             "--num-source-mis-candidates 5"
         )
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.num_source_mis_candidates == 5
 
     def test_num_source_mis_candidates_default(
@@ -167,7 +172,7 @@ class TestPortfolioCLICommands:
     ) -> None:
         """Test that num-source-mis-candidates defaults to None (CLI) / 1 (backend)."""
         cmd = "--run-id multicand002"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         # CLI default is None; the backend applies default 1 when needed
         assert args.num_source_mis_candidates is None
 
@@ -180,7 +185,7 @@ class TestPortfolioCLICommands:
             "--near-duplicate-max-relative-return-difference 0.05 "
             "--near-duplicate-max-relative-variance-difference 0.08"
         )
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.graph_edge_mode == "near_duplicate"
         assert args.correlation_threshold == 0.85
         assert args.near_duplicate_max_relative_return_difference == 0.05
@@ -189,13 +194,13 @@ class TestPortfolioCLICommands:
     def test_unlimited_timeout_zero(self, parser: argparse.ArgumentParser) -> None:
         """Test that timeout=0 (unlimited) is accepted."""
         cmd = "--run-id unlimited001 --classical-time-limit-seconds 0"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.classical_time_limit_seconds == 0.0
 
     def test_unlimited_runtime_zero(self, parser: argparse.ArgumentParser) -> None:
         """Test that runtime=0 (unlimited) is accepted."""
         cmd = "--run-id unlimited002 --max-end-to-end-runtime-seconds 0"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.max_end_to_end_runtime_seconds == 0.0
 
     def test_both_unlimited_zero(self, parser: argparse.ArgumentParser) -> None:
@@ -205,7 +210,7 @@ class TestPortfolioCLICommands:
             "--classical-time-limit-seconds 0 "
             "--max-end-to-end-runtime-seconds 0"
         )
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.classical_time_limit_seconds == 0.0
         assert args.max_end_to_end_runtime_seconds == 0.0
 
@@ -238,19 +243,19 @@ class TestPortfolioCLICommands:
     def test_run_id_with_special_chars(self, parser: argparse.ArgumentParser) -> None:
         """Test run ID with underscores and numbers."""
         cmd = "--run-id ui_portfolio_001_test"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.run_id == "ui_portfolio_001_test"
 
     def test_custom_output_root(self, parser: argparse.ArgumentParser) -> None:
         """Test custom output root path."""
         cmd = "--run-id test001 --output-root /custom/path/outputs"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.output_root == "/custom/path/outputs"
 
     # Pasqal backend tests
     def test_pasqal_solver_selection(self, parser: argparse.ArgumentParser) -> None:
         """Test Pasqal local backend selection."""
-        cmd = "--run-id pasqal001 --mis-solver-id pasqal_local --max-end-to-end-runtime-seconds 0"
+        cmd = "--run-id pasqal001 --max-reduction-rounds 1 --mis-solver-id pasqal_local --max-end-to-end-runtime-seconds 0"
         args = parser.parse_args(shlex.split(cmd))
         assert args.mis_solver_id == "pasqal_local"
         # Pasqal requires unlimited runtime (0) with reduction active
@@ -260,7 +265,7 @@ class TestPortfolioCLICommands:
         """Test Pasqal backend with custom shots parameter."""
         cmd = (
             "--run-id pasqal002 "
-            "--mis-solver-id pasqal_local "
+            "--max-reduction-rounds 1 --mis-solver-id pasqal_local "
             "--pasqal-shots 200 "
             "--max-end-to-end-runtime-seconds 0"
         )
@@ -275,7 +280,7 @@ class TestPortfolioCLICommands:
         When the UI generates a command with shots=100, it may omit the flag
         since it matches the backend's default behavior.
         """
-        cmd = "--run-id pasqal003"
+        cmd = "--run-id pasqal003 --max-reduction-rounds 1 --mis-solver-id pasqal_local --max-end-to-end-runtime-seconds 0"
         args = parser.parse_args(shlex.split(cmd))
         # CLI default is None; the backend applies default 100 when needed
         assert args.pasqal_shots is None
@@ -300,7 +305,7 @@ class TestPortfolioCLICommands:
 
         Note: Pasqal with reduction active requires explicit runtime=0.
         """
-        cmd = "--run-id pasqal005 --mis-solver-id pasqal_local --pasqal-shots 1 --max-end-to-end-runtime-seconds 0"
+        cmd = "--run-id pasqal005 --max-reduction-rounds 1 --mis-solver-id pasqal_local --pasqal-shots 1 --max-end-to-end-runtime-seconds 0"
         args = parser.parse_args(shlex.split(cmd))
         assert args.pasqal_shots == 1
         assert args.max_end_to_end_runtime_seconds == 0.0
@@ -311,7 +316,7 @@ class TestPortfolioCLICommands:
         UI input like 1e3 must be interpreted as 1000, not truncated to 1.
         This test verifies the CLI accepts the correct numeric value.
         """
-        cmd = "--run-id pasqal006 --mis-solver-id pasqal_local --pasqal-shots 1000 --max-end-to-end-runtime-seconds 0"
+        cmd = "--run-id pasqal006 --max-reduction-rounds 1 --mis-solver-id pasqal_local --pasqal-shots 1000 --max-end-to-end-runtime-seconds 0"
         args = parser.parse_args(shlex.split(cmd))
         assert args.pasqal_shots == 1000
         # Verify it's not truncated (parseInt('1e3') === 1, Number('1e3') === 1000)
@@ -322,7 +327,7 @@ class TestPortfolioCLICommands:
         cmd = (
             "--run-id pasqal_ui_001 "
             "--asset-count 10 "
-            "--mis-solver-id pasqal_local "
+            "--max-reduction-rounds 1 --mis-solver-id pasqal_local "
             "--pasqal-shots 100 "
             "--max-end-to-end-runtime-seconds 0 "
             "--graph-edge-mode near_duplicate "
@@ -346,7 +351,7 @@ class TestPortfolioSRCLICommands:
 
     def test_minimal_command(self, parser: argparse.ArgumentParser) -> None:
         """Test minimal command with only required arguments."""
-        cmd = "--run-id sr001"
+        cmd = "--run-id sr001 --max-reduction-rounds 0"
         args = parser.parse_args(shlex.split(cmd))
         assert args.run_id == "sr001"
 
@@ -375,7 +380,7 @@ class TestPortfolioSRCLICommands:
         assert policy.near_duplicate_max_variance_diff == 0.15
         assert args.mis_solver_id is None
         assert args.classical_solver_id == "scip"
-        assert args.max_reduction_rounds == 1
+        assert args.max_reduction_rounds == 0
         assert args.model_export is False
 
     def test_baseline_command_rounds_zero(self, parser: argparse.ArgumentParser) -> None:
@@ -388,30 +393,30 @@ class TestPortfolioSRCLICommands:
     def test_explicit_tickers(self, parser: argparse.ArgumentParser) -> None:
         """Test explicit ticker selection (mutually exclusive with asset-count)."""
         cmd = "--run-id explicit001 --explicit-tickers AAPL,MSFT,GOOGL"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.explicit_tickers == "AAPL,MSFT,GOOGL"
         # Note: when explicit-tickers is used, asset-count is not meaningful
 
     def test_asset_count_selection(self, parser: argparse.ArgumentParser) -> None:
         """Test asset count selection mode."""
         cmd = "--run-id count001 --asset-count 25 --selection-order sharpe_descending"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.asset_count == 25
         assert args.selection_order == "sharpe_descending"
 
     def test_date_range(self, parser: argparse.ArgumentParser) -> None:
         """Test date range parameters."""
         cmd = "--run-id dates001 --start-date 2022-01-01 --end-date 2024-12-31"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         from datetime import date
         assert args.start_date == date(2022, 1, 1)
         assert args.end_date == date(2024, 12, 31)
 
     def test_max_positions_cardinality(self, parser: argparse.ArgumentParser) -> None:
         """Test max positions (cardinality constraint)."""
-        cmd = "--run-id card001 --max-positions 10"
-        args = parser.parse_args(shlex.split(cmd))
-        assert args.max_positions == 10
+        cmd = "--run-id card001 --max-selected-assets 10"
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
+        assert args.max_selected_assets == 10
 
     def test_sector_constraints(self, parser: argparse.ArgumentParser) -> None:
         """Test sector constraints."""
@@ -420,7 +425,7 @@ class TestPortfolioSRCLICommands:
             "--sector-min 'Technology=0.10,Health Care=0.05' "
             "--sector-max 'Technology=0.30,Health Care=0.20'"
         )
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.sector_min == "Technology=0.10,Health Care=0.05"
         assert args.sector_max == "Technology=0.30,Health Care=0.20"
 
@@ -433,7 +438,7 @@ class TestPortfolioSRCLICommands:
             "--near-duplicate-max-return-diff 0.10 "
             "--near-duplicate-max-variance-diff 0.12"
         )
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.edge_mode == "near_duplicate"
         assert args.correlation_threshold == 0.90
         assert args.near_duplicate_max_return_diff == 0.10
@@ -451,7 +456,7 @@ class TestPortfolioSRCLICommands:
             "--candidate-domain-max-items 20 "
             "--max-end-to-end-runtime-seconds 180"
         )
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.num_source_mis_candidates == 3
         assert args.min_reduction_ratio == 0.15
         assert args.target_binary_variables == 5
@@ -469,7 +474,7 @@ class TestPortfolioSRCLICommands:
             "--recovery-policy-on-domain-too-small retry_with_larger_domain "
             "--max-recovery-attempts 5"
         )
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--mis-solver-id", "dwave_simulated_annealing"])
         assert args.recovery_policy_on_infeasible == "retry_with_larger_domain"
         assert args.recovery_policy_on_domain_too_small == "retry_with_larger_domain"
         assert args.max_recovery_attempts == 5
@@ -478,7 +483,7 @@ class TestPortfolioSRCLICommands:
         """Test D-Wave solver with parameters."""
         cmd = (
             "--run-id dwave001 "
-            "--mis-solver-id dwave_simulated_annealing "
+            "--max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing "
             "--mis-num-reads 100 "
             "--mis-num-sweeps 1000"
         )
@@ -487,37 +492,29 @@ class TestPortfolioSRCLICommands:
         assert args.mis_num_reads == 100
         assert args.mis_num_sweeps == 1000
 
-    def test_pasqal_solver_with_params(self, parser: argparse.ArgumentParser) -> None:
-        """Test Pasqal solver with shots parameter."""
-        cmd = (
-            "--run-id pasqal001 "
-            "--mis-solver-id pasqal_local "
-            "--pasqal-shots 150 "
-            "--max-end-to-end-runtime-seconds 0"
-        )
-        args = parser.parse_args(shlex.split(cmd))
-        assert args.mis_solver_id == "pasqal_local"
-        assert args.pasqal_shots == 150
-        assert args.max_end_to_end_runtime_seconds == 0
+    def test_unsupported_mis_backend(self, parser):
+        with pytest.raises(SystemExit) as exc:
+            parser.parse_args(["--run-id", "sr", "--max-reduction-rounds", "1", "--mis-solver-id", "pasqal_local"])
+        assert exc.value.code == 2
 
     def test_model_export_internal(self, parser: argparse.ArgumentParser) -> None:
         """Test model export without path (internal)."""
         cmd = "--run-id export001 --model-export"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.model_export is True
         assert args.model_export_path is None
 
     def test_model_export_external(self, parser: argparse.ArgumentParser) -> None:
         """Test model export with external path."""
         cmd = "--run-id export002 --model-export --model-export-path /tmp/model.lp"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.model_export is True
         assert args.model_export_path == "/tmp/model.lp"
 
     def test_log_config(self, parser: argparse.ArgumentParser) -> None:
         """Test log config parameter."""
         cmd = "--run-id log001 --log-config data/config/logging.yaml"
-        args = parser.parse_args(shlex.split(cmd))
+        args = parser.parse_args(shlex.split(cmd) + ["--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
         assert args.log_config == "data/config/logging.yaml"
 
     def test_full_command_as_ui_generates(self, parser: argparse.ArgumentParser) -> None:
@@ -533,7 +530,7 @@ class TestPortfolioSRCLICommands:
             "--annualization-factor 252 "
             "--selection-order alphabetical "
             "--upper-bound 0.8 "
-            "--max-positions 15 "
+            "--max-selected-assets 15 "
             "--edge-mode near_duplicate "
             "--correlation-threshold 0.85 "
             "--near-duplicate-max-return-diff 0.12 "
@@ -552,7 +549,7 @@ class TestPortfolioSRCLICommands:
         args = parser.parse_args(shlex.split(cmd))
         assert args.run_id == "sr_full_001"
         assert args.asset_count == 30
-        assert args.max_positions == 15
+        assert args.max_selected_assets == 15
         assert args.max_reduction_rounds == 2
         assert args.num_source_mis_candidates == 2
         assert args.target_binary_variables == 5
@@ -568,7 +565,7 @@ class TestPortfolioSRCLICommands:
             "--run-id baseline002 "
             "--max-reduction-rounds 0 "
             "--asset-count 20 "
-            "--max-positions 10 "
+            "--max-selected-assets 10 "
             "--classical-solver-id cplex"
         )
         args = parser.parse_args(shlex.split(cmd))
@@ -757,7 +754,7 @@ class TestUIXHtmlContent:
         """Test that facility_location configurator uses the correct CLI."""
         file = Path(__file__).parent.parent / "uix" / "assets" / "facility_location.js"
         content = file.read_text()
-        assert "qreduce.experiments.facility_location.run" in content, "should use facility_location.run"
+        assert "qreduce.experiments.facility_location" in content, "should use facility_location.run"
 
     def test_portfolio_has_back_link(self) -> None:
         """Test that portfolio page has back link to catalog."""

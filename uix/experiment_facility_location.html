@@ -50,9 +50,9 @@
             </div>
 
             <div class="form-grid">
-              <!-- PARAM_DESC: Percorso del file istanza OR-Library, relativo alla root del repository. Per aggiornare la tendina, esegui il comando seguente dalla root del repository, poi ricarica la pagina: poetry run python -m qreduce.experiments.facility_location.catalog instances -->
+              <!-- PARAM_DESC: Percorso del file istanza OR-Library, relativo alla root del repository. Per aggiornare la tendina, esegui il comando seguente dalla root del repository, poi ricarica la pagina: poetry run python -m qreduce.experiments.facility_location --action catalog-instances -->
               <div class="field full">
-                <label for="instancePath">Percorso istanza <span class="param">instance (posizionale)</span></label>
+                <label for="instancePath">Percorso istanza <span class="param">--instance</span></label>
                 <select id="instancePath" required></select>
                 <p class="help">Argomento posizionale. Esegui il comando dalla root del repository.</p>
                 <p class="error"></p>
@@ -355,6 +355,12 @@
                   <input id="modelExport" type="checkbox">
                   <span class="slider"></span>
                 </label>
+              </div>
+              <!-- PARAM_DESC: Percorso facoltativo per l’export; estensione .lp o .mps. Se omesso, usa la directory del run. -->
+              <div class="field">
+                <label for="modelExportPath">Percorso del modello <span class="param">--model-export-path</span></label>
+                <input id="modelExportPath" placeholder="residual_model.lp" disabled>
+                <p class="error"></p>
               </div>
             </div>
           </section>

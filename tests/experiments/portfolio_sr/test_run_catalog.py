@@ -6,17 +6,22 @@ import pytest
 
 from qreduce.artifacts.metadata import sha256_hex
 from qreduce.experiments.artifacts import ARTIFACT_SCHEMA_VERSION
+from qreduce.experiments.cli import main
 from qreduce.experiments.portfolio_mv.run_catalog import (
     write_catalog as write_mv_catalog,
 )
-from qreduce.experiments.portfolio_sr.run_catalog import main, write_catalog
+from qreduce.experiments.portfolio_sr.run_catalog import write_catalog
 
 
-def _run(root, name, *, experiment="sharpe_portfolio", schema=ARTIFACT_SCHEMA_VERSION, rounds=(), text=""):
+def _run(root, name, *, experiment="sharpe_portfolio", schema=ARTIFACT_SCHEMA_VERSION, rounds=(), text="", solver=None):
     directory = root / name
     directory.mkdir()
     files = {
-        "config_used.json": {"reduction": {"max_reduction_rounds": int(bool(rounds))}},
+        "config_used.json": {
+            "reduction": {"max_reduction_rounds": int(bool(rounds))},
+            "classical_solve": {"classical_solver_id": "scip"},
+            "mis_solver_id": solver or ("dwave_simulated_annealing" if rounds else None),
+        },
         "experiment_metadata.json": {"description": text},
         "problem.json": {"tickers": ["A"]},
         "run_result.json": {"status": "completed"},
@@ -119,10 +124,21 @@ def test_cli_reports_skips_and_missing_root(tmp_path, capsys):
     broken.mkdir()
     (broken / "run_manifest.json").write_text("{}", encoding="utf-8")
     destination = tmp_path / "catalog.js"
-    assert main(["--output-root", str(root), "--catalog", str(destination)]) == 0
+    assert main("portfolio_sr", ["--action", "catalog-runs", "--output-root", str(root), "--catalog", str(destination)]) == 0
     output = capsys.readouterr()
-    assert "1 run(s) indexed" in output.out
+    assert "1 entries" in output.out
     assert "Skipped broken:" in output.err
-    assert main(["--output-root", str(tmp_path / "absent"), "--catalog", str(destination)]) == 1
-    assert "Cannot update UIX catalog" in capsys.readouterr().err
     assert [entry["id"] for entry in _catalog(destination)] == ["ok"]
+    assert main("portfolio_sr", ["--action", "catalog-runs", "--output-root", str(tmp_path / "absent"), "--catalog", str(destination)]) == 0
+    assert "0 entries" in capsys.readouterr().out
+    assert _catalog(destination) == []
+
+def test_catalog_skips_runs_from_unsupported_backends(tmp_path):
+    _run(tmp_path, "remote", rounds=(0,), solver="aws_braket_hybrid")
+    _run(tmp_path, "local", rounds=(0,))
+    destination = tmp_path / "catalog.js"
+
+    count, skipped = write_catalog(tmp_path, destination)
+    assert count == 1
+    assert [entry["id"] for entry in _catalog(destination)] == ["local"]
+    assert skipped == ["remote: incompatible MIS solver 'aws_braket_hybrid'"]

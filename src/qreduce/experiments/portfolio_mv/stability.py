@@ -365,22 +365,19 @@ def _load_study(output_root, names, axes, baseline_id, center_id, point_ids, *,
 def _check_configs_before_write(root, planned, *, point_args=None, sweep_points=SWEEP_POINTS,
                                 check_inputs=False, anchors=(BASELINE_ID, CENTER_ID)):
     """Check existing points against the current preset even on a complete replay."""
-    from qreduce.experiments.portfolio_mv.__main__ import (
-        _build_parser,
-        _portfolio_run_kwargs,
-    )
+    from qreduce.experiments.cli import parse_args
+    from qreduce.experiments.portfolio_mv._cli import _portfolio_run_kwargs
     from qreduce.experiments.portfolio_mv.inputs import build_synthetic_portfolio_inputs
 
     # The loader validates existing correlation points even for other axes.
     checked = {run_id: (threshold, None) for threshold, run_id in sweep_points} | planned
     point_args = point_args or _point_args
-    parser = _build_parser()
     for run_id, (threshold, override) in checked.items():
         directory = _point_root(root, run_id, anchors)
         if not (directory / run_id).exists():
             continue
-        args = parser.parse_args(["--run-id", run_id, *point_args(threshold, override)])
-        kwargs = _portfolio_run_kwargs(args)
+        args = parse_args("portfolio_mv", ["--run-id", run_id, *point_args(threshold, override)])
+        kwargs = _portfolio_run_kwargs(args, solver=args.mis_solver_id)
         kwargs.pop("model_export_enabled")
         kwargs.pop("model_export_path")
         inputs = build_synthetic_portfolio_inputs(run_id, **kwargs)
@@ -420,7 +417,7 @@ def _run_missing(root, run_id, threshold=None, *, override=None, point_args=None
         return
     point_args = point_args or _point_args
     subprocess.run(
-        [sys.executable, "-m", "qreduce.experiments.portfolio_mv", "--run-id", run_id,
+        [sys.executable, "-m", "qreduce.experiments.portfolio_mv", "--action", "run", "--run-id", run_id,
          "--output-root", str(root), *point_args(threshold, override)],
         check=True,
     )
@@ -457,7 +454,3 @@ def main() -> None:
         for row in rows:
             print(f"{name}={row['value']} {row['run_id']}: {row['run_status']}; "
                   f"criteria={'met' if row['meets_criteria'] else 'not met'}")
-
-
-if __name__ == "__main__":
-    main()

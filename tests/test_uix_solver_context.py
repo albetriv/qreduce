@@ -9,6 +9,8 @@ from pathlib import Path
 import pytest
 from test_uix_js_execution import TestSolverInfoPanelDOMTransitions as _Transitions
 
+from qreduce.experiments.cli import parse_args
+
 PAGES = ("portfolio", "portfolio_sr", "facility_location")
 
 
@@ -70,8 +72,7 @@ def test_actual_solver_notices_and_baseline(page):
             "misBaselineNotice": {"count": 0},
             "misSolverInfoPanel": ({"visible": True, "includes": "Ocean"} if page != "portfolio"
                                    else {"exists": False}),
-            "ibmShots": ({"exists": False} if page == "facility_location" else
-                         {"visible": page == "portfolio", "disabled": page == "portfolio_sr"}),
+            "ibmShots": ({"visible": True, "disabled": False} if page == "portfolio" else {"exists": False}),
             "classicalSolverInfoPanel": {"includes": "SCIP", "excludes": "CPLEX"},
         }},
     ])
@@ -244,16 +245,7 @@ def test_pulser_dependency_belongs_to_experiments():
 
 @pytest.mark.parametrize("page", ("portfolio", "portfolio_sr"))
 def test_contextual_commands_pass_full_cli_validation(page):
-    if page == "portfolio":
-        from qreduce.experiments.portfolio_mv.__main__ import (
-            _build_parser,
-            _validate_args,
-        )
-    else:
-        from qreduce.experiments.portfolio_sr.__main__ import (
-            _build_parser,
-            _validate_args,
-        )
+    family = "portfolio_mv" if page == "portfolio" else page
     steps = [
         {"set": {"maxRounds": "1", "misSolver": "pasqal_local", "maxEndToEndRuntime": "0", "pasqalShots": "123"}},
     ] if page == "portfolio" else []
@@ -263,23 +255,12 @@ def test_contextual_commands_pass_full_cli_validation(page):
     ])
     for step in result["steps"]:
         tokens = shlex.split(step["command"])
-        parser = _build_parser()
-        args = parser.parse_args(tokens[tokens.index("-m") + 2:])
-        _validate_args(parser, args)
+        assert parse_args(family, tokens[tokens.index("-m") + 2:]).action == "run"
 
 
 @pytest.mark.parametrize("page", ("portfolio", "portfolio_sr"))
 def test_chain_strength_context_and_cli_roundtrip(page):
-    if page == "portfolio":
-        from qreduce.experiments.portfolio_mv.__main__ import (
-            _build_parser,
-            _validate_args,
-        )
-    else:
-        from qreduce.experiments.portfolio_sr.__main__ import (
-            _build_parser,
-            _validate_args,
-        )
+    family = "portfolio_mv" if page == "portfolio" else page
 
     hidden = {"chainStrengthControls": {"visible": False}, "misChainStrength": {"disabled": True}}
     steps = [
@@ -311,9 +292,7 @@ def test_chain_strength_context_and_cli_roundtrip(page):
             continue
         assert step["copyDisabled"] is False
         tokens = shlex.split(step["command"])
-        parser = _build_parser()
-        args = parser.parse_args(tokens[tokens.index("-m") + 2:])
-        _validate_args(parser, args)
+        args = parse_args(family, tokens[tokens.index("-m") + 2:])
         assert args.mis_chain_strength == (0.75 if index in (5, 6) else None)
 
 
@@ -326,15 +305,12 @@ def test_chain_strength_context_and_cli_roundtrip(page):
     ["--mis-chain-strength=0.75", "--max-reduction-rounds=0"],
 ])
 def test_cli_rejects_invalid_chain_strength(module, extra_args, capsys):
-    from importlib import import_module
-
-    cli = import_module(f"qreduce.experiments.{module}.__main__")
-    parser = cli._build_parser()
+    reduction = [] if "--max-reduction-rounds=0" in extra_args else [
+        "--max-reduction-rounds=1", "--mis-solver-id=dwave_simulated_annealing",
+        "--mis-embedding-profile=pegasus_p16",
+    ]
     with pytest.raises(SystemExit) as error:
-        args = parser.parse_args([
-            "--run-id=test", "--mis-solver-id=dwave_simulated_annealing",
-            "--mis-embedding-profile=pegasus_p16", *extra_args,
-        ])
-        cli._validate_args(parser, args)
+        parse_args(module, ["--run-id=test", *reduction, *extra_args])
     assert error.value.code == 2
-    assert "--mis-chain-strength:" in capsys.readouterr().err
+    option = "--mis-solver-id" if module == "portfolio_sr" and "--mis-solver-id=ibm_local_simulator" in extra_args else "--mis-chain-strength"
+    assert option in capsys.readouterr().err

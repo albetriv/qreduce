@@ -75,6 +75,9 @@ PORTFOLIO_PARAMS = [
     "braketLocalWaitSeconds",
     "braketRemoteRuntimeSeconds",
     "braketBudgetConfirmed",
+    "braketInstanceType",
+    "braketS3Prefix",
+    "remoteSubmitConfirmed",
     "modelExport",
     "modelExportPath",
 ]
@@ -105,6 +108,7 @@ FACILITY_LOCATION_PARAMS = [
     "chainStrengthMode",
     "misChainStrength",
     "modelExport",
+    "modelExportPath",
     "alpha",
     "epsilon",
     "profileFraction",
@@ -460,7 +464,7 @@ class TestTooltipJSExecution:
     def test_facility_location_instance_tooltip_shows_refresh_command(self) -> None:
         result = self.run_tooltip_test("facility_location")
         assert result["tooltipTexts"]["instancePath"].endswith(
-            "poetry run python -m qreduce.experiments.facility_location.catalog instances"
+            "poetry run python -m qreduce.experiments.facility_location --action catalog-instances"
         )
         hover = self.run_tooltip_test("facility_location", "hover_focus_click")
         assert hover["afterHoverActive"]
@@ -556,9 +560,9 @@ class TestTooltipJSExecution:
             f"Form controls without tooltips: {result.get('controlsWithoutTooltips', [])}"
 
     def test_portfolio_sr_all_form_controls_have_tooltips(self) -> None:
-        """Test tooltip coverage for the Portfolio SR form, including IBM Aer."""
+        """Test tooltip coverage for the Portfolio SR form."""
         result = self.run_tooltip_test("portfolio_sr", "form_controls")
-        assert {"ibmShots", "ibmSeed"} <= set(result["fieldsWithTooltips"])
+        assert {"misNumReads", "misNumSweeps"} <= set(result["fieldsWithTooltips"])
         assert result["allControlsHaveTooltips"], result["controlsWithoutTooltips"]
 
     def test_portfolio_pasqal_solver_catalog(self) -> None:

@@ -361,7 +361,7 @@
         status.textContent = message;
         // Show the generation command
         const cmdNote = document.createElement('code');
-        cmdNote.textContent = 'python -m qreduce.experiments.portfolio_sr.run_catalog';
+        cmdNote.textContent = 'python -m qreduce.experiments.portfolio_sr --action catalog-runs';
         cmdNote.style.display = 'block';
         cmdNote.style.marginTop = '0.5em';
         cmdNote.style.fontSize = '0.85rem';

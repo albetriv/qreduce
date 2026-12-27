@@ -215,7 +215,19 @@ garantisce di conservarne l'ottimo. La baseline non usa il grafo.
 ## 4. CLI unificata
 
 ```bash
-poetry run python -m qreduce.experiments.portfolio_sr --help
+poetry run python -m qreduce.experiments.portfolio_sr --action run --help
+poetry run python -m qreduce.experiments.portfolio_sr --action catalog-runs
+```
+
+Con il CSV locale disponibile, eseguire due run distinti per confrontare
+baseline e riduzione:
+
+```bash
+poetry run python -m qreduce.experiments.portfolio_sr --action run \
+  --run-id sr-base --asset-count 50 --max-reduction-rounds 0
+poetry run python -m qreduce.experiments.portfolio_sr --action run \
+  --run-id sr-reduced --asset-count 50 --max-reduction-rounds 1 \
+  --mis-solver-id dwave_simulated_annealing
 ```
 
 ## 5. Parametri
@@ -224,6 +236,7 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 
 | Parametro | Significato, valori e default |
 |---|---|
+| `--action` | Operazione da eseguire; default `run`. |
 | `-h`, `--help` | Mostra l'aiuto ed esce. |
 | `--run-id` | Identificativo della run; obbligatorio. |
 | `--log-config` | Percorso della configurazione YAML dei log; se omesso si usa `QREDUCE_LOG_CONFIG` oppure, se non impostata, `data/config/logging.yaml` se presente. |
@@ -246,7 +259,7 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 | `--upper-bound` | Limite uniforme per asset, finito e positivo; default 1.0. Valori maggiori di 1 sono ammessi ma ridondanti. |
 | `--lower-bound` | Peso minimo uniforme per titolo selezionato: finito, tra 0 e 1 e non superiore a ogni upper bound; default 0.0. Un peso è zero oppure almeno il minimo, anche senza cardinalità. |
 | `--min-selected-assets` | Minimo di asset selezionati, intero tra 0 e il numero di asset idonei del problema. Zero equivale all'omissione. Non può superare il massimo, se presente. |
-| `--max-selected-assets`, `--max-positions` | Massimo di asset selezionati, intero positivo non superiore al numero di asset del problema. Omesso: nessun massimo. `--max-positions` è l'alias di compatibilità; se si usano entrambe le opzioni i valori devono coincidere. |
+| `--max-selected-assets` | Massimo di asset selezionati, intero positivo non superiore al numero di asset del problema. Omesso: nessun massimo. Nelle API Python il parametro si chiama `max_positions`. |
 | `--risk-free-rate` | Tasso privo di rischio; default 0.0, unico valore attualmente accettato. |
 | `--sector-min`, `--sector-max` | Limiti opzionali come coppie `settore=valore` separate da virgole. Ogni valore è finito tra 0 e 1; per ogni settore minimo non superiore al massimo e somma dei minimi non superiore a 1. Un estremo omesso vale rispettivamente 0 o 1. Un minimo positivo richiede asset del settore nell'universo selezionato. |
 | `--edge-mode` | `correlation_only`, `near_duplicate` (default) o `substitution_cliques`: criterio degli archi del grafo di riduzione. |
@@ -260,19 +273,13 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 
 | Parametro | Significato, valori e default |
 |---|---|
-| `--mis-solver-id` | Obbligatorio con riduzione attiva. CLI e API accettano tutti i backend del catalogo (vedi sotto). La baseline non accetta questo parametro né le altre opzioni MIS. |
+| `--mis-solver-id` | Obbligatorio con riduzione attiva: unico valore ammesso `dwave_simulated_annealing`. La baseline non accetta questo parametro né le altre opzioni MIS. |
 | `--classical-solver-id` | Solver classico: `scip` (default) o `cplex`. |
 | `--classical-time-limit-seconds` | Limite in secondi per solve classico; default 60.0, zero disabilita il limite. |
-| `--ibm-shots` | Intero da `1` a `100000`; default `100` per Aer, `1024` per IBM QPU. |
-| `--ibm-seed` | Seed IBM Aer, intero tra `0` e `4294967295`; default `17`. Ammesso solo con `ibm_local_simulator`. |
-| `--ibm-qaoa-reps`, `--ibm-qaoa-maxiter` | Numero di livelli QAOA e limite delle valutazioni COBYLA; `--ibm-qaoa-maxiter` è obbligatorio per IBM QPU. |
-| `--ibm-device`, `--ibm-wait-timeout-seconds` | Dispositivo esplicito, obbligatorio per IBM QPU, e limite di attesa locale (default 60 secondi). |
-| `--pasqal-shots` | Intero positivo per Pasqal locale o cloud; default `100`. |
-| `--pasqal-emulator-service` | Servizio `emu_free`, da indicare esplicitamente con `pasqal_cloud_emulator`. |
 | `--mis-num-reads`, `--mis-num-sweeps` | Interi positivi opzionali per `dwave_simulated_annealing`; omessi usano i default del backend. |
 | `--mis-embedding-profile` | `none`, `pegasus_p16` o `zephyr_z12`; omesso non impone un profilo. I profili diversi da `none` richiedono `dwave_simulated_annealing` e riduzione attiva (`--max-reduction-rounds` maggiore di zero). |
 | `--mis-chain-strength` | Override finito e maggiore di zero, ammesso soltanto con riduzione attiva, `dwave_simulated_annealing` e profilo `pegasus_p16` o `zephyr_z12`. Omesso: Auto bilanciato (`0.375 * lambda_edge` effettiva del QUBO). |
-| `--max-reduction-rounds` | Intero non negativo; default 1. Zero disattiva la riduzione, uno abilita un round, valori superiori più round. |
+| `--max-reduction-rounds` | Intero non negativo; default `0`. Zero disattiva la riduzione, uno abilita un round, valori superiori più round. |
 | `--candidate-domain-min-items` | Minimo di asset nel dominio candidato; default 1. La cardinalità minima alza la soglia effettiva: gli asset mantenuti sono candidati, non selezioni obbligatorie. |
 | `--candidate-domain-max-items` | Massimo di asset nel dominio candidato; il default con riduzione è il maggiore tra 1, il minimo di selezioni richiesto e il 60% (arrotondato per difetto) della numerosità richiesta: numero di ticker espliciti, `--asset-count` oppure 50. Non è ricalcolato sugli asset effettivamente idonei. Con riduzione attiva, un valore esplicito non può essere inferiore a `--min-selected-assets`; nella baseline non limita le selezioni. |
 | `--num-source-mis-candidates` | Numero di candidati MIS sorgente considerati; default 1. |
@@ -288,28 +295,10 @@ poetry run python -m qreduce.experiments.portfolio_sr --help
 Con zero round il comando non contiene opzioni MIS. Il solver classico resta
 selezionabile separatamente (`scip` o `cplex`).
 
-La CLI e le API `run_sharpe_portfolio_experiment` e
-`run_sharpe_portfolio_from_inputs` supportano tutti i backend registrati. La UIX espone solo D-Wave.
-Le opzioni specifiche sono:
-
-| Backend | Opzioni specifiche |
-| --- | --- |
-| `dwave_simulated_annealing` | Campionamento, profilo di embedding e forza delle catene. |
-| `ibm_local_simulator` | Shot, seed, `--ibm-qaoa-reps` e `--ibm-qaoa-maxiter`. |
-| `ibm_cloud_qpu` | Richiede `--ibm-device` e `--ibm-qaoa-maxiter`; ammette shot, `--ibm-qaoa-reps` e `--ibm-wait-timeout-seconds` (default `60`). Il journal si trova in `.ibm-qpu-jobs/` sotto la radice degli artifact. |
-| `pasqal_local` | Shot; richiede `--max-end-to-end-runtime-seconds 0` (in Python, impostarlo nella policy di riduzione), perché l'emulatore locale non applica deadline. |
-| `pasqal_cloud_emulator` | Shot e `--pasqal-emulator-service emu_free` esplicito. I riferimenti persistono in `.pasqal-cloud-jobs/`. |
-| `aws_braket_hybrid` | Richiede target, regione e budget espliciti. Il preflight non invia job. |
-
-| Opzione Braket | Significato |
-| --- | --- |
-| `--braket-action` | `preflight` per la verifica preliminare, `submit` per l'invio. |
-| `--confirm-budget` | Conferma del budget, obbligatoria per `submit`. |
-| `--device-arn`, `--region` | Dispositivo e regione AWS, obbligatori. |
-| `--remote-runtime-seconds`, `--local-wait-seconds` | Limiti obbligatori per esecuzione remota e attesa locale. |
-| `--reps`, `--max-evaluations` | Profondità QAOA e limite delle valutazioni, obbligatori. |
-| `--evaluation-shots`, `--final-shots` | Shot per valutazione e campionamento finale, obbligatori. |
-| `--profile`, `--instance-type`, `--s3-prefix` | Profilo AWS, tipo di istanza e prefisso S3 facoltativi. |
+CLI, UIX e API `run_sharpe_portfolio_experiment` e
+`run_sharpe_portfolio_from_inputs` ammettono solo D-Wave Local Simulated
+Annealing come solver MIS. Non c'è selezione implicita del backend, né accesso
+a esecuzioni IBM, Pasqal o Braket, nemmeno tramite simulatori locali.
 
 ## 6. Directory degli artifact
 

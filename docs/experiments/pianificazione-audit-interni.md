@@ -47,7 +47,7 @@ ammissibile, non la conservazione dell'ottimo originale.
 ## 4. CLI unificata
 
 ```bash
-poetry run python -m qreduce.experiments.internal_audit.run --help
+poetry run python -m qreduce.experiments.internal_audit --action run --help
 ```
 
 Acquisire dalla OR-Library i file `scp41.txt`, `scp42.txt`, `scp51.txt`,
@@ -65,29 +65,28 @@ Dalla root del repository, generare il catalogo locale e aprire il
 o rimuove un file, rigenerare il catalogo e ricaricare la pagina.
 
 ```bash
-poetry run python -m qreduce.experiments.internal_audit.catalog instances
+poetry run python -m qreduce.experiments.internal_audit --action catalog-instances
 instance=data/benchmarks/or_library/set_covering/scp41.txt
-poetry run python -m qreduce.experiments.internal_audit.run "$instance" --run-id scp41-base
-poetry run python -m qreduce.experiments.internal_audit.run "$instance" --run-id scp41-reduced \
+poetry run python -m qreduce.experiments.internal_audit --action run \
+  --instance "$instance" --run-id scp41-base --max-reduction-rounds 0
+poetry run python -m qreduce.experiments.internal_audit --action run \
+  --instance "$instance" --run-id scp41-reduced \
   --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing \
   --overlap-threshold 0.3 --recovery-policy-on-domain-too-small retry_with_larger_domain \
   --max-recovery-attempts 30
-poetry run python -m qreduce.experiments.internal_audit.catalog runs
+poetry run python -m qreduce.experiments.internal_audit --action catalog-runs
 ```
 
-Il benchmark esegue entrambe le configurazioni con lo stesso solver classico:
-
-```bash
-poetry run python -m qreduce.experiments.internal_audit.benchmark "$instance" \
-  --prefix scp41-pair --overlap-threshold 0.3
-```
+I due run usano lo stesso solver classico (SCIP di default). Per confrontarli,
+selezionarli nella scheda **Confronto** dopo aver aggiornato il catalogo.
 
 ## 5. Parametri
 
 | Parametro | Significato e default |
 | --- | --- |
+| `--action` | Operazione da eseguire; default `run`. |
 | `-h`, `--help` | Mostra l'aiuto. |
-| `instance` | Percorso posizionale al file OR-Library locale. |
+| `--instance` | Percorso obbligatorio al file OR-Library locale per `run`. |
 | `--run-id` | Identificatore obbligatorio e univoco nella root di output. |
 | `--output-root` | Root degli artifact, `outputs/internal_audit`. |
 | `--log-config` | File YAML; in assenza si usa `QREDUCE_LOG_CONFIG` o il default locale. |
@@ -112,6 +111,7 @@ poetry run python -m qreduce.experiments.internal_audit.benchmark "$instance" \
 | `--max-end-to-end-runtime-seconds` | Limite pipeline, 60 secondi; 0 lo disabilita. |
 | `--classical-time-limit-seconds` | Limite per solve, 60 secondi; 0 lo disabilita. Il budget globale può comunque limitarlo. |
 | `--model-export` | Esporta il modello risolto, disattivato. |
+| `--model-export-path` | Percorso opzionale `.lp` o `.mps`; richiede `--model-export`. |
 
 ## 6. Directory degli artifact
 
@@ -123,10 +123,10 @@ conteggi iniziali e residui, i tempi, la diagnosi e gli esiti del recovery.
 Il post-check verifica binarietà, fissaggi e copertura e ricalcola il costo
 sul piano discreto. UIX mostra il piano e il costo solo se verificati.
 
-`catalog instances` e `catalog runs` generano rispettivamente
+`--action catalog-instances` e `--action catalog-runs` generano rispettivamente
 `internal_audit_instances.js` e `internal_audit_runs.js` nella root di output
 predefinita. Con output personalizzato, la scheda **Confronto** suggerisce
-`catalog runs --output-root` con il percorso impostato nel configuratore.
+`--action catalog-runs --output-root` con il percorso impostato nel configuratore.
 Il confronto richiede lo stesso hash e la
 stessa formulazione. Il report `<prefix>-benchmark.json` distingue il delta
 rispetto al costo verificato della baseline, il delta rispetto a un eventuale

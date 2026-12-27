@@ -28,16 +28,27 @@ def invoke(monkeypatch, tmp_path):
         "--min-selected-assets", "3", "--max-selected-assets", "7", "--correlation-threshold", "1",
         "--max-reduction-rounds", "3", "--candidate-domain-max-items", "12",
         "--max-end-to-end-runtime-seconds", "0", "--classical-solver-id", "scip",
-        "--device-arn", SV1_ARN, "--region", "us-east-1", "--remote-runtime-seconds", "600",
-        "--local-wait-seconds", "180", "--reps", "1", "--max-evaluations", "4",
-        "--evaluation-shots", "8", "--final-shots", "32",
+        "--braket-device-arn", SV1_ARN, "--braket-region", "us-east-1", "--braket-remote-runtime-seconds", "600",
+        "--braket-local-wait-seconds", "180", "--braket-reps", "1", "--braket-max-evaluations", "4",
+        "--braket-evaluation-shots", "8", "--braket-final-shots", "32",
     ]
-    monkeypatch.setattr(cli, "_configure_logging", lambda _: None)
 
     def run(action, *extra):
-        monkeypatch.setattr("sys.argv", ["portfolio_mv", "braket", action, *args, *extra])
+        selectors = (
+            ["--mis-solver-id", "aws_braket_hybrid"]
+            if action in {"run", "preflight"}
+            else ["--provider", "braket"]
+        )
+        if action == "preflight":
+            options = args[4:]
+        elif action == "cancel":
+            options = [*args[:4], *args[args.index("--braket-device-arn"):args.index("--braket-local-wait-seconds")]]
+        else:
+            options = args
+        argv = ["--action", action, *selectors, *options, *extra]
+        monkeypatch.setattr("sys.argv", ["portfolio_mv", *argv])
         monkeypatch.setattr("sys.orig_argv", [
-            "python", "-m", "qreduce.experiments.portfolio_mv", "braket", action, *args, *extra,
+            "python", "-m", "qreduce.experiments.portfolio_mv", *argv,
         ])
         return cli.main()
 
@@ -112,12 +123,14 @@ def test_preflight_validates_the_actual_problem(invoke, transport, tmp_path, cap
     assert report["classical_solver_id"] == "scip"
     assert calls == [("preflight", "round-0.sqlite3", 20)]
     assert not list(tmp_path.iterdir())
-    assert invoke("submit") == 1
-    assert "--confirm-budget" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as exc:
+        invoke("run")
+    assert exc.value.code == 2
+    assert "--confirm-remote-submit" in capsys.readouterr().err
     assert not submissions
 
 
-@pytest.mark.parametrize("action", ["preflight", "submit", "recover"])
+@pytest.mark.parametrize("action", ["preflight", "run", "recover"])
 def test_configurable_braket_rejects_removed_generator_option(invoke, monkeypatch, capsys, action):
     def unexpected_call(*args, **kwargs):
         pytest.fail("Generation or Braket backend invoked for a removed option")
@@ -136,13 +149,13 @@ def test_submit_and_recover_use_configured_inputs(invoke, transport, tmp_path, c
     pytest.importorskip("braket")
     pytest.importorskip("boto3")
     submissions, calls = transport
-    assert invoke("submit", "--confirm-budget") == 0
+    assert invoke("run", "--confirm-remote-submit") == 0
     saved = load_experiment_run(tmp_path / "custom_20")
     assert {"command_line.txt", "ui_favorite.json"} <= saved.manifest["files"].keys()
     command = (saved.run_directory / "command_line.txt").read_text()
-    assert "braket submit" in command and "--confirm-budget" in command
+    assert "--action run" in command and "--confirm-remote-submit" in command
     entry, = json.loads((saved.run_directory / "ui_favorite.json").read_text())["entries"]
-    assert "braket preflight" in entry["command"] and "--confirm-budget" not in entry["command"]
+    assert "--action preflight" in entry["command"] and "--confirm-remote-submit" not in entry["command"]
     assert entry["fields"]["braketDevice"] == "sv1"
     assert "braketBudgetConfirmed" not in entry["fields"]
     assert len(saved.problem["asset_ids"]) == 20
@@ -159,13 +172,13 @@ def test_submit_and_recover_use_configured_inputs(invoke, transport, tmp_path, c
     assert invoke("recover", "--classical-solver-id", "cplex") == 1
     assert "different configuration" in capsys.readouterr().err
     assert len(calls) == 1
-    assert invoke("recover", "--local-wait-seconds", "200", "--publish-run-id", "recovered") == 0
+    assert invoke("recover", "--braket-local-wait-seconds", "200", "--braket-publish-run-id", "recovered") == 0
     recovered = load_experiment_run(tmp_path / "recovered")
     assert "command_line.txt" in recovered.manifest["files"]
     assert "ui_favorite.json" not in recovered.manifest["files"]
     assert recovered.experiment_metadata["problem_identity"] == saved.experiment_metadata["problem_identity"]
     assert calls[-1] == ("recover", "round-0.sqlite3")
-    assert invoke("cancel", "--round-index", "0") == 0
+    assert invoke("cancel", "--braket-round-index", "0") == 0
     assert calls[-1] == ("cancel", "round-0.sqlite3")
 
 
@@ -206,7 +219,7 @@ def test_multiple_rounds_have_separate_jobs_and_recover_never_submits(
 
     monkeypatch.setattr(workflow_rounds, "_apply_proposal", force_continuation)
     policy = ("--recovery-policy-on-infeasible", "retry_with_larger_domain")
-    assert invoke("submit", *policy, "--confirm-budget") == 0
+    assert invoke("run", *policy, "--confirm-remote-submit") == 0
     assert list(submissions) == ["round-0.sqlite3", "round-1.sqlite3"]
     assert calls == [("preflight", "round-0.sqlite3", 20), ("preflight", "round-1.sqlite3", 12)]
     manifest = json.loads((tmp_path / "custom_20" / "run_manifest.json").read_text())
@@ -217,6 +230,6 @@ def test_multiple_rounds_have_separate_jobs_and_recover_never_submits(
     assert invoke("recover", *policy) == 0
     assert calls[-2:] == [("recover", "round-0.sqlite3"), ("recover", "round-1.sqlite3")]
     del submissions["round-1.sqlite3"]
-    assert invoke("recover", *policy, "--publish-run-id", "missing_round") == 1
+    assert invoke("recover", *policy, "--braket-publish-run-id", "missing_round") == 1
     assert calls[-2:] == [("recover", "round-0.sqlite3"), ("recover", "round-1.sqlite3")]
     assert list(submissions) == ["round-0.sqlite3"]

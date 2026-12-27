@@ -132,8 +132,10 @@ def _replay_command(source, family, output, run_id, flag, value):
 
 def _resolve_replay_config(command):
     """Resolve the same configuration as the portfolio CLIs without running a solver."""
+    from qreduce.experiments.cli import parse_args
+
     if command[2] == "qreduce.experiments.portfolio_mv":
-        from qreduce.experiments.portfolio_mv import __main__ as cli
+        from qreduce.experiments.portfolio_mv import _cli as cli
         from qreduce.experiments.portfolio_mv.execution import (
             configure_portfolio_inputs,
         )
@@ -141,12 +143,10 @@ def _resolve_replay_config(command):
             build_synthetic_portfolio_inputs,
         )
 
-        parser = cli._build_parser()
-        args = parser.parse_args(command[3:])
-        cli._validate_args(parser, args)
-        if args.mis_solver_id == "aws_braket_hybrid":
-            raise ValueError("AWS Braket requires its dedicated subcommand.")
-        kwargs = cli._portfolio_run_kwargs(args)
+        args = parse_args("portfolio_mv", command[3:])
+        if args.action != "run" or args.mis_solver_id in {"aws_braket_hybrid", "ibm_cloud_qpu", "pasqal_cloud_emulator"}:
+            raise ValueError("A sweep can only replay local runs.")
+        kwargs = cli._portfolio_run_kwargs(args, solver=args.mis_solver_id)
         export = kwargs.pop("model_export_enabled")
         path = kwargs.pop("model_export_path")
         inputs = build_synthetic_portfolio_inputs(args.run_id, **kwargs)
@@ -154,11 +154,11 @@ def _resolve_replay_config(command):
 
     if command[2] != "qreduce.experiments.portfolio_sr":
         raise ValueError(f"Unsupported sweep module: {command[2]}.")
-    from qreduce.experiments.portfolio_sr import __main__ as cli
+    from qreduce.experiments.portfolio_sr import _cli as cli
 
-    parser = cli._build_parser()
-    args = parser.parse_args(command[3:])
-    cli._validate_args(parser, args)
+    args = parse_args("portfolio_sr", command[3:])
+    if args.action != "run":
+        raise ValueError("A sweep can only replay runs.")
     return cli._resolved_config_from_args(args)
 
 
@@ -232,7 +232,3 @@ def main() -> None:
     _, rows = load_correlation_sweep(args.outputs, args.case)
     for row in rows:
         print(f"{row['threshold']:.2f} {row['run_id']}: {row['run_status']}; criteria={row['meets_criteria']}")
-
-
-if __name__ == "__main__":
-    main()

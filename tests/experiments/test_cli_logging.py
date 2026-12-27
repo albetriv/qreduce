@@ -18,7 +18,7 @@ def test_cli_command_unavailable(monkeypatch):
     assert log_run_command("log-test") is None
 
 
-@pytest.mark.parametrize("experiment", ["portfolio_mv", "portfolio_sr", "facility_location.run"])
+@pytest.mark.parametrize("experiment", ["portfolio_mv", "portfolio_sr", "facility_location"])
 def test_experiment_cli_logs_python_invocation(tmp_path, monkeypatch, experiment):
     pytest.importorskip("pyscipopt")
     repo_root = Path(__file__).resolve().parents[2]
@@ -31,10 +31,10 @@ def test_experiment_cli_logs_python_invocation(tmp_path, monkeypatch, experiment
     log_config = tmp_path / "logging config.yaml"
     log_config.write_text(yaml.safe_dump(config), encoding="utf-8")
 
-    if experiment == "facility_location.run":
+    if experiment == "facility_location":
         instance = tmp_path / "instance with spaces.txt"
         instance.write_text("3 1 5 0 5 0 5 0 8 0 0 0", encoding="ascii")
-        experiment_args = [str(instance), "--max-reduction-rounds", "0"]
+        experiment_args = ["--instance", str(instance), "--max-reduction-rounds", "0"]
     elif experiment == "portfolio_sr":
         experiment_args = [
             "--csv-path", str(repo_root / "data/yahoo/SP500.csv"),

@@ -1,4 +1,4 @@
-/** Configuratore CLI per qreduce.experiments.internal_audit.run. */
+/** Configuratore CLI per qreduce.experiments.internal_audit. */
 (function () {
   "use strict";
 
@@ -7,7 +7,7 @@
   const dwave = "dwave_simulated_annealing";
   const instances = new Map();
   const instanceHelp = "Catalogo istanze mancante o vuoto. Dalla root del repository esegui " +
-    "poetry run python -m qreduce.experiments.internal_audit.catalog instances, poi ricarica la pagina.";
+    "poetry run python -m qreduce.experiments.internal_audit --action catalog-instances, poi ricarica la pagina.";
 
   // [ID, CLI flag, min, max, integer, CLI default]. Empty optional fields use CLI defaults.
   const commonNumbers = [
@@ -21,6 +21,8 @@
     ["targetBinary", "--target-binary-variables", 0, Infinity, true],
     ["numSourceMisCandidates", "--num-source-mis-candidates", 1, Infinity, true],
     ["minReductionRatio", "--min-reduction-ratio", 0, 1, false, 0.1],
+  ];
+  const graphNumbers = [
     ["overlapThreshold", "--overlap-threshold", Number.MIN_VALUE, 1, false, 0.5],
   ];
   const dwaveNumbers = [
@@ -65,7 +67,7 @@
     const reduced = rounds > 0;
     const usesDwave = reduced && $("misSolver").value === dwave;
     const recovering = reduced && recoveryPolicies.some(([id]) => $(id).value !== "fail");
-    const numbers = commonNumbers.concat(reduced ? reductionNumbers : [], usesDwave ? dwaveNumbers : []);
+    const numbers = commonNumbers.concat(reduced ? [...graphNumbers, ...reductionNumbers] : [], usesDwave ? dwaveNumbers : []);
 
     $("graphBaselineNote").style.display = reduced ? "none" : "";
     $("graphPolicyCard").style.opacity = reduced ? "1" : "0.6";
@@ -126,35 +128,53 @@
     require("maxRecovery", !recovering || (Number.isSafeInteger(attempts) && attempts >= 1),
       "Il recovery richiede almeno un tentativo.");
 
+    const exportPath = C.value("modelExportPath");
+    $("modelExportPath").disabled = !C.bool("modelExport");
+    require("modelExportPath", !C.bool("modelExport") || !exportPath || /\.(lp|mps)$/i.test(exportPath),
+      "Il percorso deve terminare in .lp o .mps.");
+
     if (valid) {
-      const args = [{isPositional: true, value: path}, {flag: "--run-id", value: runId}];
+      const args = [{flag: "--action", value: "run"}, {flag: "--run-id", value: runId}];
       function add(flag, value) { args.push({flag, value}); }
       const root = C.value("outputRoot");
       const log = C.value("logConfig");
       const solver = $("solver").value;
       if (root && root !== "outputs/internal_audit") add("--output-root", root);
       if (log) add("--log-config", log);
-      if (solver !== "scip") add("--classical-solver-id", solver);
-      for (const [id, flag, , , , defaultValue] of numbers) {
-        const value = C.number(id);
-        if (value !== null && value !== defaultValue) add(flag, value);
-      }
-      if (reduced) {
-        add("--max-reduction-rounds", rounds);
-        add("--mis-solver-id", dwave);
-        for (const [id, flag] of recoveryPolicies) {
-          if ($(id).value !== "fail") add(flag, $(id).value);
+      add("--instance", path);
+      function emitNumbers(specs) {
+        for (const [id, flag, , , , defaultValue] of specs) {
+          const value = C.number(id);
+          if (value !== null && value !== defaultValue) add(flag, value);
         }
-        if (recovering) add("--max-recovery-attempts", attempts);
+      }
+      emitNumbers(commonNumbers.slice(0, 1)); // Model: seed.
+      if (reduced) {
+        emitNumbers(graphNumbers);
+        add("--max-reduction-rounds", rounds);
+        emitNumbers(reductionNumbers);
+      }
+      if (C.bool("protectAll")) args.push({flag: "--protect-all", value: true, isFlag: true});
+      emitNumbers(commonNumbers.slice(1, 2)); // Pipeline time limit.
+      if (reduced) {
+        add("--mis-solver-id", dwave);
+        emitNumbers(dwaveNumbers);
         const profile = $("embeddingProfile").value;
         if (profile !== "none") add("--mis-embedding-profile", profile);
         if (chain.manual) add("--mis-chain-strength", chain.strength);
       }
-      for (const [id, flag] of [["protectAll", "--protect-all"], ["modelExport", "--model-export"]]) {
-        if (C.bool(id)) args.push({flag, isFlag: true, value: true});
+      if (solver !== "scip") add("--classical-solver-id", solver);
+      emitNumbers(commonNumbers.slice(2)); // Classical time limit.
+      if (reduced) {
+        for (const [id, flag] of recoveryPolicies) {
+          if ($(id).value !== "fail") add(flag, $(id).value);
+        }
+        if (recovering) add("--max-recovery-attempts", attempts);
       }
+      if (C.bool("modelExport")) args.push({flag: "--model-export", value: true, isFlag: true});
+      if (C.bool("modelExport") && exportPath) add("--model-export-path", exportPath);
       $("cliPreview").textContent = C.buildCommand(
-        "poetry run python -m qreduce.experiments.internal_audit.run", args, C.getFormat());
+        "poetry run python -m qreduce.experiments.internal_audit", args, C.getFormat());
     } else {
       $("cliPreview").textContent = instances.size ? "Configurazione non valida: correggi i campi evidenziati." : instanceHelp;
     }

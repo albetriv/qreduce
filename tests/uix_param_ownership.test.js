@@ -13,7 +13,7 @@ const coreByExperiment = {
     'ibmSeed', 'ibmQaoaMaxiter', 'ibmQaoaReps', 'ibmDevice', 'ibmWaitTimeout', 'braketDevice',
     'braketPresetArn', 'braketCustomArn', 'braketReps', 'braketMaxEvaluations',
     'braketEvaluationShots', 'braketFinalShots', 'braketLocalWaitSeconds'],
-  portfolio_sr: [...baseCore, 'misNumReads', 'misNumSweeps', 'pasqalShots', 'ibmShots', 'ibmSeed'],
+  portfolio_sr: [...baseCore, 'misNumReads', 'misNumSweeps'],
   facility_location: [...baseCore, 'numReads', 'numSweeps'],
 };
 

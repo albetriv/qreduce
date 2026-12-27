@@ -308,13 +308,11 @@ def test_weight_encoding_mode_in_samples():
 def test_portfolio_pasqal_options_keep_all_distinct_samples():
     pytest.importorskip("numpy")
     from qreduce.experiments.portfolio_mv.inputs import build_synthetic_portfolio_inputs
-    from qreduce.experiments.portfolio_sr.execution import _build_mis_execution_options
 
     mv = build_synthetic_portfolio_inputs(
         "test", asset_count=6, mis_solver_id="pasqal_local", pasqal_shots=23
     )
-    sr = _build_mis_execution_options(mis_solver_id="pasqal_local", pasqal_shots=23)
-    assert mv.config.mis_execution.provider_parameters == sr.provider_parameters == {"shots": 23}
+    assert mv.config.mis_execution.provider_parameters == {"shots": 23}
 
 
 def test_compilation_includes_geometry_diagnostics():

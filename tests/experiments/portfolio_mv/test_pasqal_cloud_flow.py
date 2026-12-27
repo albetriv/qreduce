@@ -26,12 +26,12 @@ def cloud(monkeypatch, tmp_path):
     monkeypatch.setenv("PASQAL_PROJECT_ID", "fake-project")
     monkeypatch.delenv("PASQAL_SKIP_SSL_VERIFY", raising=False)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    monkeypatch.setattr(cli, "configure_logging", lambda *args: True)
 
     # Three correlated pairs give a small, nontrivial unit-disk graph with
     # exactly representable equal DMM detunings. Keep the real graph builder,
     # layout search, compiler and endpoint-fidelity verification in the flow.
     from dataclasses import replace
+
     from qreduce.experiments.portfolio_mv import execution
 
     build_inputs = execution.build_synthetic_portfolio_inputs
@@ -141,7 +141,7 @@ def _run(monkeypatch, tmp_path, *, explicit_shots=True, max_runtime=0):
     monkeypatch.setattr(sys, "argv", [
         "portfolio_mv", "--output-root", str(tmp_path), "--run-id", "cloud-run",
         "--asset-count", "6", "--graph-edge-mode", "correlation_only", "--correlation-threshold", "0.9",
-        "--mis-solver-id", "pasqal_cloud_emulator", "--pasqal-emulator-service", "emu_free",
+        "--max-reduction-rounds", "1", "--mis-solver-id", "pasqal_cloud_emulator", "--pasqal-emulator-service", "emu_free", "--confirm-remote-submit",
         "--max-end-to-end-runtime-seconds", str(max_runtime),
         *(["--pasqal-shots", "64"] if explicit_shots else []),
     ])
@@ -149,7 +149,7 @@ def _run(monkeypatch, tmp_path, *, explicit_shots=True, max_runtime=0):
 
 
 def _recover(monkeypatch, *args):
-    monkeypatch.setattr(sys, "argv", ["portfolio_mv", "recover-pasqal", *map(str, args)])
+    monkeypatch.setattr(sys, "argv", ["portfolio_mv", "--action", "recover", "--provider", "pasqal", *map(str, args)])
     return cli.main()
 
 
@@ -170,7 +170,7 @@ def test_automatic_cato_bundle_spans_submission_and_recovery(monkeypatch, tmp_pa
     assert "REQUESTS_CA_BUNDLE" not in os.environ
     calls.clear()
 
-    assert _recover(monkeypatch, "--reference", reference) == 0
+    assert _recover(monkeypatch, "--pasqal-reference", reference) == 0
     assert calls and all(method == "GET" for method, _ in calls)
     assert "REQUESTS_CA_BUNDLE" not in os.environ
     assert len(set(state["token_bundles"])) == 2
@@ -208,18 +208,18 @@ def test_cli_submission_and_recovery(monkeypatch, tmp_path, capsys, cloud, expli
     assert result.samples[0].occurrence_count == state["shots"] - 1
     capsys.readouterr()
     calls.clear()
-    assert _recover(monkeypatch, "--reference", reference) == 0
+    assert _recover(monkeypatch, "--pasqal-reference", reference) == 0
     decoded = json.loads(capsys.readouterr().out)
     assert decoded["samples"] == [
         {"delta": list(sample.delta), "occurrence_count": sample.occurrence_count} for sample in result.samples
     ]
     assert calls and all(method == "GET" for method, _ in calls)
-    assert _recover(monkeypatch, "--batch-id", "batch-1", "--project-id", "fake-project") == 0
+    assert _recover(monkeypatch, "--pasqal-batch-id", "batch-1", "--pasqal-project-id", "fake-project") == 0
     raw = json.loads(capsys.readouterr().out)
     assert raw["counts"] and raw["atom_order"] and not raw["node_order"] and not raw["samples"]
     calls.clear()
     monkeypatch.setenv("PASQAL_PROJECT_ID", "other-project")
-    assert _recover(monkeypatch, "--reference", reference) == 1
+    assert _recover(monkeypatch, "--pasqal-reference", reference) == 1
     assert not calls
 
 
@@ -243,7 +243,7 @@ def test_done_batch_without_all_results_is_not_success(monkeypatch, tmp_path, ca
     assert reference.is_file()
     assert "read_results" in (tmp_path / "cloud-run" / "run_result.json").read_text()
     calls.clear()
-    assert _recover(monkeypatch, "--reference", reference) == 1
+    assert _recover(monkeypatch, "--pasqal-reference", reference) == 1
     assert "Batch ID: batch-1" in capsys.readouterr().err
     assert calls and all(method == "GET" for method, _ in calls)
 
@@ -287,5 +287,5 @@ def test_remote_terminal_and_access_error_are_not_local_timeouts(monkeypatch, tm
     assert "TIMED_OUT" in report and "Local deadline expired" not in report
     state["access_denied"] = True
     calls.clear()
-    assert _recover(monkeypatch, "--reference", reference) == 1
+    assert _recover(monkeypatch, "--pasqal-reference", reference) == 1
     assert [method for method, _ in calls] == ["GET"]

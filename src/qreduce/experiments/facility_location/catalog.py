@@ -1,21 +1,21 @@
 """Generate local Facility Location UIX catalogs without starting any solver."""
 
-import argparse
 import json
 import os
-import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from qreduce.experiments.artifacts import ExperimentArtifactError, load_experiment_run
-from qreduce.experiments.catalog_paths import direct_run_directories
+from qreduce.experiments.catalog_paths import (
+    direct_run_directories,
+    require_supported_solvers,
+)
+from qreduce.experiments.mis_options import DWAVE
 
 from .analysis import comparison_record
 from .datasets import load_or_library
 
 INSTANCE_DIRECTORY = Path("data/benchmarks/or_library/capacitated_facility_location")
-OUTPUT_ROOT = Path("outputs/facility_location")
-FILENAMES = {kind: f"facility_location_{kind}.js" for kind in ("instances", "runs")}
 GLOBALS = {"instances": "QReduceFacilityLocationInstances", "runs": "QReduceFacilityLocationRuns"}
 
 
@@ -62,6 +62,7 @@ def write_run_catalog(output_root: Path, destination: Path) -> tuple[int, list[s
                 artifacts = load_experiment_run(directory)
                 if artifacts.manifest["experiment_id"] != "facility-location":
                     continue
+                require_supported_solvers(artifacts, (DWAVE,))
                 if artifacts.manifest["run_id"] != directory.name:
                     raise ValueError("manifest run_id does not match the directory name")
                 entries.append(comparison_record(artifacts))
@@ -69,31 +70,3 @@ def write_run_catalog(output_root: Path, destination: Path) -> tuple[int, list[s
                 skipped.append(f"{directory.name}: {error}")
     _publish(destination, "runs", entries)
     return len(entries), skipped
-
-
-def main(argv: list[str] | None = None) -> int:
-    """Build the selected catalog from the repository root."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    subcommands = parser.add_subparsers(dest="kind", required=True)
-    instances = subcommands.add_parser("instances", help="Index local OR-Library inputs")
-    runs = subcommands.add_parser("runs", help="Index validated run artifacts")
-    runs.add_argument("--output-root", type=Path, default=OUTPUT_ROOT)
-    for kind, command in (("instances", instances), ("runs", runs)):
-        command.add_argument("--catalog", type=Path, default=OUTPUT_ROOT / FILENAMES[kind])
-    args = parser.parse_args(argv)
-    try:
-        if args.kind == "instances":
-            count = write_instance_catalog(Path.cwd(), args.catalog)
-        else:
-            count, skipped = write_run_catalog(args.output_root, args.catalog)
-            for message in skipped:
-                print(f"Skipped {message}", file=sys.stderr)
-    except (OSError, ValueError) as error:
-        print(f"Cannot update UIX catalog: {error}", file=sys.stderr)
-        return 1
-    print(f"{count} {args.kind} indexed: {args.catalog.resolve()}")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

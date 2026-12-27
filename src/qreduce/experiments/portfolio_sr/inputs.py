@@ -25,6 +25,10 @@ from types import MappingProxyType
 
 from qreduce.experiments.configuration import ExperimentReductionPolicy
 from qreduce.experiments.portfolio_sr.adapter import SharpePortfolioAdapter
+from qreduce.experiments.portfolio_sr.constants import (
+    DEFAULT_REDUCTION_ROUNDS,
+    DEFAULT_SP500_CSV,
+)
 from qreduce.experiments.portfolio_sr.datasets import (
     ReturnStatistics,
     SP500Dataset,
@@ -38,10 +42,6 @@ from qreduce.experiments.portfolio_sr.models import (
     SharpeGraphPolicy,
     SharpePortfolioProblem,
 )
-
-# Default paths
-DEFAULT_SP500_CSV = Path("data/yahoo/SP500.csv")
-DEFAULT_OUTPUT_ROOT = Path("outputs/portfolio_sr")
 
 
 @dataclass(frozen=True, slots=True)
@@ -423,7 +423,7 @@ def _filter_sector_constraints(
 def default_reduction_policy(
     asset_count: int,
     *,
-    max_reduction_rounds: int = 1,
+    max_reduction_rounds: int = DEFAULT_REDUCTION_ROUNDS,
     has_cardinality: bool = False,
     min_selected_assets: int | None = None,
 ) -> ExperimentReductionPolicy:

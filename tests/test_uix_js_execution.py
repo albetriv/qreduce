@@ -10,16 +10,13 @@ and verify that:
 import json
 import shlex
 import subprocess
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from qreduce.experiments.portfolio_mv.__main__ import (
-    _build_parser as build_portfolio_parser,
-)
-from qreduce.experiments.portfolio_mv.__main__ import (
-    _validate_args as validate_portfolio_args,
-)
+from qreduce.experiments.cli import parse_args
 
 
 def run_js_generator(configurator: str, field_values: dict) -> dict:
@@ -74,7 +71,7 @@ def run_js_generator(configurator: str, field_values: dict) -> dict:
 @pytest.fixture
 def portfolio_parser():
     """Return the portfolio CLI parser."""
-    return build_portfolio_parser()
+    return SimpleNamespace(parse_args=partial(parse_args, "portfolio_mv"))
 
 
 @pytest.mark.parametrize("page,rounds,solver_flag", [
@@ -82,7 +79,7 @@ def portfolio_parser():
     ("portfolio_sr", "maxRounds", "--mis-solver-id"),
     ("facility_location", "rounds", "--mis-solver-id"),
 ])
-def test_mis_selection_is_required_only_for_reduction(page, rounds, solver_flag, monkeypatch):
+def test_mis_selection_is_required_only_for_reduction(page, rounds, solver_flag):
     fields = {rounds: "1", "runId": "uix_mis", "misSolver": ""}
     missing = run_js_generator(page, fields)
     message = "solo D-Wave" if page == "portfolio_sr" else "Seleziona un backend MIS"
@@ -97,32 +94,11 @@ def test_mis_selection_is_required_only_for_reduction(page, rounds, solver_flag,
     assert baseline["isValid"], baseline
     assert solver_flag not in shlex.split(baseline["command"])
 
-    from importlib import import_module
-    from types import SimpleNamespace
-
     for result, expected in ((active, fields["misSolver"]), (baseline, None)):
         tokens = shlex.split(result["command"])
-        module = tokens[4]
-        if page == "facility_location":
-            cli = import_module(module)
-            kwargs_seen = []
-
-            def fake_run(*args, seen=kwargs_seen, **kwargs):
-                seen.append(kwargs)
-                return SimpleNamespace(run_directory="fixture", result=SimpleNamespace(
-                    run_result=SimpleNamespace(run_status=SimpleNamespace(value="success"))))
-
-            monkeypatch.setattr(cli, "run", fake_run)
-            monkeypatch.setattr(cli, "configure_logging", lambda *_: True)
-            monkeypatch.setattr("sys.argv", tokens[4:])
-            cli.main()
-            assert kwargs_seen[0]["mis_solver_id"] == expected
-        else:
-            cli = import_module(module + ".__main__")
-            parser = cli._build_parser()
-            args = parser.parse_args(tokens[5:])
-            cli._validate_args(parser, args)
-            assert args.mis_solver_id == expected
+        args = parse_args(tokens[4].split(".")[-1], tokens[5:])
+        assert args.action == "run"
+        assert args.mis_solver_id == expected
 
 
 @pytest.mark.parametrize("value,expected", [("0", "Illimitato"), ("42", "42 s"), ("", "60 s")])
@@ -138,7 +114,7 @@ class TestPortfolioMisCandidates:
     @pytest.mark.parametrize("candidate_count", ["", "1", "5"])
     def test_command(self, format_name, candidate_count):
         result = run_js_generator("portfolio", {
-            "numSourceMisCandidates": candidate_count, "_format": format_name,
+            "maxRounds": "1", "numSourceMisCandidates": candidate_count, "_format": format_name,
         })
         assert result["isValid"], result
         assert not result["copyDisabled"]
@@ -151,7 +127,7 @@ class TestPortfolioMisCandidates:
 
     @pytest.mark.parametrize("candidate_count", ["0", "-1", "1.5", "abc"])
     def test_invalid_value_blocks_copy(self, candidate_count):
-        fields = {"numSourceMisCandidates": candidate_count}
+        fields = {"maxRounds": "1", "numSourceMisCandidates": candidate_count}
         if candidate_count == "abc":
             fields["_badInput"] = "numSourceMisCandidates"
         result = run_js_generator("portfolio", fields)
@@ -170,16 +146,12 @@ class TestPortfolioMisCandidates:
 @pytest.fixture
 def facility_parser():
     """Use the production parser and cross-option validation."""
-    from qreduce.experiments.facility_location.run import parse_args
-
-    return parse_args
+    return partial(parse_args, "facility_location")
 
 
 @pytest.mark.parametrize("mode,loss", [("certified_bounded", "1.00000000000000001e-50"), ("certified_exact", "0")])
 @pytest.mark.parametrize("target", ["domain", "solution"])
 def test_mv_certification_command(portfolio_parser, mode, loss, target):
-    from qreduce.experiments.portfolio_mv.__main__ import _certification_request
-
     output = run_js_generator("portfolio", {
         "runId": "cert_ui", "maxRounds": "1", "misSolver": "dwave_simulated_annealing",
         "certificationEnabled": True, "certificationMode": mode, "certificationTarget": target,
@@ -187,8 +159,7 @@ def test_mv_certification_command(portfolio_parser, mode, loss, target):
     })
     assert output["isValid"], output["errors"]
     args = portfolio_parser.parse_args(extract_cli_args(output["command"]))
-    validate_portfolio_args(portfolio_parser, args)
-    request = _certification_request(portfolio_parser, args)
+    request = args.certification_request
     assert (request.mode, request.target, request.max_absolute_loss) == (mode, target, loss)
     assert request.time_limit_seconds is None
 
@@ -237,7 +208,8 @@ class TestPortfolioRiskAversion:
     def test_reset_restores_default(self):
         result = run_js_generator("portfolio", {"riskAversion": "2.5", "_action": "reset"})
         assert float(result["currentValues"]["riskAversion"]) == 1.0
-        assert result["errors"]["misSolver"]
+        assert result["currentValues"]["maxRounds"] == "0"
+        assert "--mis-solver-id" not in result["command"]
         assert "--risk-aversion" not in result["command"]
 
 
@@ -275,7 +247,7 @@ class TestPortfolioJSValidation:
 
     def test_invalid_correlation_threshold_out_of_range(self):
         """Test that correlation threshold > 1 is rejected."""
-        result = run_js_generator("portfolio", {"runId": "test001", "correlationThreshold": "1.5"})
+        result = run_js_generator("portfolio", {"runId": "test001", "maxRounds": "1", "correlationThreshold": "1.5"})
         assert result["isValid"] is False
 
     def test_invalid_max_rounds_negative(self):
@@ -314,7 +286,7 @@ class TestPortfolioJSSolverSwitch:
             "portfolio",
             {
                 "runId": "test001",
-                "misSolver": "dwave_simulated_annealing",
+                "maxRounds": "1", "misSolver": "dwave_simulated_annealing",
                 "numReads": "100",
                 "numSweeps": "1000",
             },
@@ -376,8 +348,8 @@ class TestPortfolioJSBaselineRecovery:
             },
         )
         assert result["isValid"] is True
-        # Command should include --max-reduction-rounds 0
-        assert "--max-reduction-rounds 0" in result["command"]
+        # Zero rounds is the default and is omitted.
+        assert "--max-reduction-rounds" not in result["command"]
 
     def test_reduction_mode_with_recovery_requires_attempts(self):
         """Test that enabling recovery policy requires at least 1 attempt."""
@@ -454,7 +426,7 @@ class TestFacilityLocationJSValidation:
         result = run_js_generator("facility_location", {"_instanceCatalog": catalog})
         assert result["copyDisabled"]
         assert "Catalogo istanze mancante o vuoto" in result["errors"]["instancePath"]
-        assert "facility_location.catalog instances" in result["command"]
+        assert "facility_location --action catalog-instances" in result["command"]
         assert "facility_location.run" not in result["command"]
 
     def test_unlisted_instance_is_not_replaced_by_first_option(self):
@@ -490,7 +462,7 @@ class TestFacilityLocationJSValidation:
         """Test that minimal valid config passes validation."""
         result = run_js_generator("facility_location", {"runId": "test001"})
         assert result["isValid"] is True
-        assert "qreduce.experiments.facility_location.run" in result["command"]
+        assert "qreduce.experiments.facility_location --action run" in result["command"]
 
     def test_invalid_seed_float(self):
         """Test that float seed is rejected."""
@@ -580,8 +552,8 @@ class TestFacilityLocationJSCommandGeneration:
         parsed = facility_parser(args)
         assert parsed.run_id == "test001"
 
-    def test_positional_instance_path(self, facility_parser):
-        """Test that instance path is correctly placed as positional argument."""
+    def test_named_instance_path(self, facility_parser):
+        """Test that instance path is passed as a named option."""
         result = run_js_generator(
             "facility_location",
             {
@@ -741,7 +713,7 @@ class TestPortfolioModeTransitions:
         # Should be valid - disabled fields are ignored
         assert result["isValid"] is True
         # Command should not include any reduction-specific params except rounds
-        assert "--max-reduction-rounds 0" in result["command"]
+        assert "--max-reduction-rounds" not in result["command"]
         assert "--recovery-policy" not in result["command"]
         assert "--max-recovery-attempts" not in result["command"]
         assert "--candidate-domain-min-items" not in result["command"]
@@ -1271,13 +1243,12 @@ class TestPortfolioPasqalCloudBackend:
         }
         if shots is not None:
             fields["pasqalShots"] = str(shots)
-        result = run_js_generator("portfolio", fields)
+        result = run_js_generator("portfolio", {**fields, "remoteSubmitConfirmed": True})
         assert result["isValid"], result
         assert not result["copyDisabled"]
         tokens = extract_cli_args(result["command"])
         assert tokens.count("--pasqal-shots") == (shots is not None)
         args = portfolio_parser.parse_args(tokens)
-        validate_portfolio_args(portfolio_parser, args)
         assert args.mis_solver_id == "pasqal_cloud_emulator"
         assert args.pasqal_emulator_service == "emu_free"
         assert args.pasqal_shots == shots
@@ -1285,7 +1256,7 @@ class TestPortfolioPasqalCloudBackend:
 
     @pytest.mark.parametrize("shots", ["0", "-1", "1.5", "abc"])
     def test_invalid_shots_block_copy(self, shots):
-        fields = {"misSolver": "pasqal_cloud_emulator", "pasqalShots": shots}
+        fields = {"maxRounds": "1", "misSolver": "pasqal_cloud_emulator", "pasqalShots": shots}
         if shots == "abc":
             fields["_badInput"] = "pasqalShots"
         result = run_js_generator("portfolio", fields)
@@ -1295,7 +1266,7 @@ class TestPortfolioPasqalCloudBackend:
 
 
 class TestPortfolioSRPasqalBackend:
-    """Pasqal stays available through CLI/API, not the Sharpe configurator."""
+    """The Sharpe configurator rejects unsupported Pasqal solver selections."""
 
     @pytest.mark.parametrize("runtime", ["0", "120"])
     def test_pasqal_sr_is_rejected(self, runtime):
@@ -1361,11 +1332,14 @@ class TestSolverInfoPanelDOMTransitions:
         steps = [
             {"set": {"maxRounds": "1", "misSolver": "pasqal_cloud_emulator",
                      "pasqalShots": "250", "maxEndToEndRuntime": "60"}, "verify": {
-                "pasqalCloudParams": {"visible": True, "includes": "~/.pasqual/credentials"},
+                "pasqalCloudParams": {"visible": True, "includes": "emu_free"},
                 "misSolverInfoContainer": {"includes": "Pasqal Cloud (EMU_FREE)"},
                 "pasqalShots": {"visible": True, "disabled": False},
                 "pasqalRuntimeError": {"visible": False},
-                "cliPreview": {"includes": [*cloud_flags, "--pasqal-shots 250"]},
+                "copyCommand": {"disabled": True},
+            }},
+            {"set": {"remoteSubmitConfirmed": True}, "verify": {
+                "cliPreview": {"includes": [*cloud_flags, "--pasqal-shots 250", "--confirm-remote-submit"]},
             }},
             {"set": {"misSolver": "pasqal_local"}, "verify": {
                 "pasqalCloudParams": {"visible": False},
@@ -1387,18 +1361,19 @@ class TestSolverInfoPanelDOMTransitions:
                 "cliPreview": {"excludes": [*cloud_flags, "--pasqal-shots", "--mis-solver-id"]},
                 "copyCommand": {"disabled": False},
             }},
-            {"set": {"maxRounds": "1"}, "verify": {
+            {"set": {"maxRounds": "1", "remoteSubmitConfirmed": True}, "verify": {
                 "pasqalShots": {"value": "250", "disabled": False},
                 "cliPreview": {"includes": [*cloud_flags, "--pasqal-shots 250"]},
             }},
         ]
         result = self.run_transition_test("portfolio", steps)
-        assert result["success"], result
+        failures = [item for step in result["steps"] for item in step["verify"] if not item["match"]]
+        assert result["success"], failures
 
     def test_candidate_count_baseline_and_backend_transitions(self):
         """Baseline preserves the value but ignores its validation and flag."""
         steps = [
-            {"set": {"numSourceMisCandidates": "5", "misSolver": "dwave_simulated_annealing"}, "verify": {
+            {"set": {"maxRounds": "1", "numSourceMisCandidates": "5", "misSolver": "dwave_simulated_annealing"}, "verify": {
                 "numSourceMisCandidates": {"disabled": False},
                 "cliPreview": {"includes": "--num-source-mis-candidates 5"},
             }},
@@ -1424,7 +1399,7 @@ class TestSolverInfoPanelDOMTransitions:
                 "cliPreview": {"includes": "--num-source-mis-candidates 5"},
             }})
         steps.append({"action": "reset", "verify": {
-            "numSourceMisCandidates": {"value": "", "disabled": False},
+            "numSourceMisCandidates": {"value": "", "disabled": True},
             "cliPreview": {"excludes": "--num-source-mis-candidates"},
         }})
         result = self.run_transition_test("portfolio", steps)

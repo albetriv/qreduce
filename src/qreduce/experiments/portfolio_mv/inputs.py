@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, replace
 
-from qreduce.config import validate_chain_strength, validate_timeout_value
+from qreduce.config import validate_timeout_value
 from qreduce.experiments.configuration import (
     DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS,
     DEFAULT_END_TO_END_RUNTIME_SECONDS,
@@ -15,8 +15,9 @@ from qreduce.experiments.ibm_options import (
     IBM_QPU_DEFAULT_WAIT_SECONDS,
     validate_ibm_options,
 )
-from qreduce.experiments.mis_options import validate_mis_selection
+from qreduce.experiments.mis_options import DWAVE, validate_local_mis
 from qreduce.experiments.portfolio_mv.adapter import MeanVariancePortfolioAdapter
+from qreduce.experiments.portfolio_mv.constants import DEFAULT_PORTFOLIO_OUTPUT_ROOT
 from qreduce.experiments.portfolio_mv.models import (
     PortfolioGraphPolicy,
     PortfolioProblem,
@@ -29,10 +30,10 @@ from qreduce.models import (
     MISExecutionOptions,
     RunIdentity,
 )
+from qreduce.solving.solver_ids import BuiltinMISSolverId
 from qreduce.status import PostcheckMode
 
 SYNTHETIC_PORTFOLIO_EXPERIMENT_ID = "synthetic-portfolio-single-pass"
-DEFAULT_PORTFOLIO_OUTPUT_ROOT = "outputs/portfolio_mv"
 
 
 def validate_ibm_qaoa_options(solver: str, reps: int | None, maxiter: int | None) -> None:
@@ -216,7 +217,11 @@ def build_synthetic_portfolio_inputs(
     # Validate risk_aversion - raises TypeError for invalid types, ValueError for invalid values
     validate_risk_aversion(risk_aversion)
     reduction = reduction_policy if reduction_policy is not None else default_reduction_policy(asset_count)
-    validate_mis_selection(reduction.max_reduction_rounds, mis_solver_id)
+    validate_local_mis(
+        reduction.max_reduction_rounds, mis_solver_id, supported=tuple(BuiltinMISSolverId),
+        mis_num_reads=mis_num_reads, mis_num_sweeps=mis_num_sweeps,
+        mis_embedding_profile=mis_embedding_profile, mis_chain_strength=mis_chain_strength,
+    )
     validate_ibm_options(
         mis_solver_id, ibm_shots, ibm_seed,
         device=ibm_device, wait_timeout_seconds=ibm_wait_timeout_seconds,
@@ -358,18 +363,11 @@ def build_synthetic_portfolio_inputs(
             "pasqal_cloud_emulator requires explicit --pasqal-emulator-service selection."
         )
 
-    if mis_solver_id == "dwave_simulated_annealing" or mis_num_reads is not None or mis_num_sweeps is not None:
-        if mis_solver_id != "dwave_simulated_annealing":
-            raise ValueError(
-                "mis_num_reads and mis_num_sweeps require "
-                "mis_solver_id='dwave_simulated_annealing'."
-            )
+    if mis_solver_id == DWAVE:
         provider_parameters: dict[str, object] = {}
         if mis_num_reads is not None:
-            _require_positive_int(mis_num_reads, "mis_num_reads")
             provider_parameters["num_reads"] = mis_num_reads
         if mis_num_sweeps is not None:
-            _require_positive_int(mis_num_sweeps, "mis_num_sweeps")
             provider_parameters["num_sweeps"] = mis_num_sweeps
         config = replace(
             config,
@@ -379,26 +377,7 @@ def build_synthetic_portfolio_inputs(
             ),
         )
 
-    # Handle embedding profile for D-Wave simulated annealing
-    if mis_chain_strength is not None:
-        error = validate_chain_strength(
-            mis_chain_strength, embedding_profile=mis_embedding_profile, solver_id=mis_solver_id,
-        )
-        if error:
-            raise ValueError(error)
-
     if mis_embedding_profile is not None and mis_embedding_profile != "none":
-        if mis_solver_id != "dwave_simulated_annealing":
-            raise ValueError(
-                f"mis_embedding_profile='{mis_embedding_profile}' requires "
-                "mis_solver_id='dwave_simulated_annealing'."
-            )
-        valid_profiles = ("none", "pegasus_p16", "zephyr_z12")
-        if mis_embedding_profile not in valid_profiles:
-            raise ValueError(
-                f"Invalid mis_embedding_profile: {mis_embedding_profile!r}. "
-                f"Valid values: {', '.join(valid_profiles)}"
-            )
         compilation_parameters: dict[str, object] = {"embedding_profile": mis_embedding_profile}
         if mis_chain_strength is not None:
             compilation_parameters["chain_strength"] = mis_chain_strength

@@ -870,7 +870,7 @@ def test_runner_favorite_publication_and_integrity(tmp_path):
         "portfolio-reference", _problem(),
         MeanVariancePortfolioAdapter(PortfolioGraphPolicy("test", "1", 0.25, edge_mode="correlation_only")),
         _config("favorite-run"), output_root=tmp_path,
-        command_line="/opt/venv/bin/python3.12 -m qreduce.experiments.portfolio_mv --run-id favorite-run --mis-solver-id dwave_simulated_annealing",
+        command_line="/opt/venv/bin/python3.12 -m qreduce.experiments.portfolio_mv --run-id favorite-run --max-reduction-rounds 1 --mis-solver-id dwave_simulated_annealing",
     )
     path = run.run_directory / "ui_favorite.json"
     assert path.is_file()

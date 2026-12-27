@@ -7,7 +7,7 @@ const { JSDOM } = require("jsdom");
 const root = path.join(__dirname, "..", "uix");
 const family = process.argv[2];
 const previousKey = "qreduce.uix.favorites.v1." + family;
-const key = family === "portfolio_mv" ? previousKey : "qreduce.uix.favorites.v2." + family;
+const key = "qreduce.uix.favorites.v3." + family;
 const common = fs.readFileSync(path.join(root, "assets", "common.js"), "utf8");
 const html = fs.readFileSync(path.join(root, "experiment_" + family + ".html"), "utf8");
 
@@ -62,7 +62,12 @@ function launch(store = new Map(), mode = "normal", instanceCatalog = [
     field.dispatchEvent(new w.Event("input", { bubbles: true }));
     field.dispatchEvent(new w.Event("change", { bubbles: true }));
   }
-  if (family !== "facility_location") set("misSolver", "dwave_simulated_annealing");
+  if (family !== "facility_location") {
+    assert.equal($("maxRounds").value, "0");
+    assert.doesNotMatch($("cliPreview").textContent, /--mis-solver-id/);
+    set("maxRounds", "1");
+    set("misSolver", "dwave_simulated_annealing");
+  }
   function save(name) { set("favoriteName", name); $("saveFavorite").click(); }
   function select(name) { set("favoritesList", name); }
   async function importData(data) {
@@ -75,47 +80,11 @@ function launch(store = new Map(), mode = "normal", instanceCatalog = [
     failWrites: () => { failWrites = true; } };
 }
 
-async function verifyLegacyChainStrength() {
-  const source = launch();
-  source.save("Preferito precedente");
-  const archive = JSON.parse(source.store.get(key));
-  delete archive.entries[0].fields.chainStrengthMode;
-  delete archive.entries[0].fields.misChainStrength;
-  await new Promise(resolve => source.w.setTimeout(resolve, 0));
-  source.dom.window.close();
-
-  // Both startup and import accept older archives without the chain-strength controls.
-  for (const imported of [false, true]) {
-    const app = launch(imported ? new Map() : new Map([[key, JSON.stringify(archive)]]));
-    if (imported) {
-      await app.importData(archive);
-      assert.match(app.$("favoritesMessage").textContent, /Importati 1 preferiti/);
-    }
-    assert.equal(app.$("importFavorites").disabled, false);
-    app.set("chainStrengthMode", "manual");
-    app.set("misChainStrength", "2");
-    app.select(archive.entries[0].name);
-    assert.equal(app.$("loadFavorite").disabled, false);
-    app.$("loadFavorite").click();
-    assert.equal(app.$("chainStrengthMode").value, "auto");
-    assert.equal(app.$("misChainStrength").value, "");
-    assert.doesNotMatch(app.$("cliPreview").textContent, /--mis-chain-strength/);
-    assert.deepEqual(app.errors, []);
-    app.dom.window.close();
-  }
-}
-
 async function verifyCertification() {
   const { $, set, save, select, store, importData, w, errors } = launch();
   const preview = () => $("cliPreview").textContent;
   const original = preview();
   assert.equal($("maxAbsoluteLoss").disabled, true);
-  save("Legacy");
-  const legacy = JSON.parse(store.get(key));
-  for (const id of Object.keys(legacy.entries[0].fields)) {
-    if (/^(certification|maxAbsoluteLoss|uncertified)/.test(id)) delete legacy.entries[0].fields[id];
-  }
-  legacy.entries[0].name = "Historical";
   set("certificationEnabled", true);
   for (const loss of ["", "NaN", "-1", "0", "0e1"]) {
     set("maxAbsoluteLoss", loss);
@@ -147,11 +116,6 @@ async function verifyCertification() {
     $("loadFavorite").click();
     assert.equal(preview(), command);
   }
-  await importData(legacy);
-  select("Historical");
-  $("loadFavorite").click();
-  assert.equal($("certificationEnabled").checked, false);
-  assert.equal(preview(), original);
   set("certificationEnabled", true);
   $("resetDefaults").click();
   assert.equal($("certificationEnabled").checked, false);
@@ -163,7 +127,6 @@ async function main() {
   if (family === "portfolio_mv") {
     await verifyCertification();
     await verifyIbmLocal();
-    await verifyRemovedGeneratorSelector();
   }
   if (family === "facility_location") await verifyFacilityInstanceImport();
   await verifyFavorites();
@@ -200,7 +163,7 @@ async function verifyFacilityInstanceImport() {
   assert.equal(app.$("instancePath").value, instancePath);
   assert.equal(app.$("runId").value, "capb5000_classic");
   const preview = app.$("cliPreview").textContent;
-  assert.match(preview, /capb_5000\.txt --run-id capb5000_classic.*--max-end-to-end-runtime-seconds 0.*--classical-time-limit-seconds 0/);
+  assert.match(preview, /--run-id capb5000_classic --instance .*capb_5000\.txt.*--max-end-to-end-runtime-seconds 0.*--classical-time-limit-seconds 0/);
   assert.doesNotMatch(preview, /old checkout/);
 
   // Neither a matching filename nor a partial directory component is enough.
@@ -212,91 +175,6 @@ async function verifyFacilityInstanceImport() {
     assert.equal(app.$("cliPreview").textContent, preview);
   }
   assert.deepEqual(app.errors, []);
-  app.dom.window.close();
-}
-
-async function verifyRemovedGeneratorSelector() {
-  const app = launch();
-  const field = "dataGeneratorVersion";
-  const flag = "--data-generator-version";
-  assert.equal(app.$(field), null);
-  assert.doesNotMatch(app.$("cliPreview").textContent, /--data-generator-version/);
-  app.save("Attuale");
-
-  let exported;
-  app.w.URL.createObjectURL = blob => { exported = blob; return "blob:generator"; };
-  app.w.URL.revokeObjectURL = () => {};
-  app.w.HTMLAnchorElement.prototype.click = () => {};
-  app.$("exportFavorites").click();
-  const archive = await new Promise(resolve => {
-    const reader = new app.w.FileReader();
-    reader.onload = () => resolve(JSON.parse(reader.result));
-    reader.readAsText(exported);
-  });
-  const [current] = archive.entries;
-  assert.equal(Object.hasOwn(current.fields, field), false);
-  assert.equal(current.command.includes(flag), false);
-
-  const restored = launch();
-  await restored.importData(archive);
-  assert.match(restored.$("favoritesMessage").textContent, /Importati 1 preferiti/);
-  restored.select("Attuale");
-  restored.$("loadFavorite").click();
-  const preview = restored.$("cliPreview").textContent;
-  assert.equal(preview.includes(flag), false);
-  const legacyField = { ...current, name: "Storico", command: "", fields: { ...current.fields, [field]: "1" } };
-  const legacyCommands = [ `${current.command} ${flag}=3`, `${current.command} \\\n  ${flag} 1` ];
-  for (const legacy of [legacyField, ...legacyCommands.map(command => ({ ...current, name: "Storico", command }))]) {
-    await restored.importData({ ...archive, entries: [current, legacy] });
-    assert.match(restored.$("favoritesMessage").textContent, /Importati 2 preferiti.*Storici non caricabili: 1/);
-    assert.equal(restored.$("cliPreview").textContent, preview);
-    restored.select("Storico");
-    assert.equal(restored.$("loadFavorite").disabled, true);
-  }
-  // A quoted value mentioning the removed flag is not an option.
-  const quoted = { ...current, name: "Percorso", command: `${current.command} --log-config 'percorso ${flag} 3'` };
-  await restored.importData({ ...archive, entries: [quoted] });
-  assert.match(restored.$("favoritesMessage").textContent, /Importati 1 preferiti/);
-  assert.deepEqual(restored.errors, []);
-
-  const obsoleteArchive = JSON.stringify({ ...archive, entries: [current, legacyField] });
-  const obsolete = launch(new Map([[key, obsoleteArchive]]));
-  assert.equal(obsolete.store.get(key), obsoleteArchive);
-  obsolete.select("Attuale");
-  assert.equal(obsolete.$("loadFavorite").disabled, false);
-  obsolete.$("loadFavorite").click();
-  obsolete.select("Storico");
-  assert.equal(obsolete.$("loadFavorite").disabled, true);
-  obsolete.save("Storico");
-  assert.match(obsolete.$("favoritesMessage").textContent, /Usa un altro nome/);
-  assert.equal(obsolete.store.get(key), obsoleteArchive);
-  obsolete.save("Ricreato");
-  assert.equal(obsolete.$("favoritesMessage").textContent, "Preferito salvato.");
-  assert.equal(obsolete.$("exportFavorites").disabled, false);
-  const persisted = JSON.parse(obsolete.store.get(key));
-  assert.deepEqual(persisted.entries.find(item => item.name === "Storico"), legacyField);
-  let mixedExport;
-  obsolete.w.URL.createObjectURL = blob => { mixedExport = blob; return "blob:mixed"; };
-  obsolete.w.URL.revokeObjectURL = () => {};
-  obsolete.w.HTMLAnchorElement.prototype.click = () => {};
-  obsolete.$("exportFavorites").click();
-  const mixedArchive = await new Promise(resolve => {
-    const reader = new obsolete.w.FileReader();
-    reader.onload = () => resolve(JSON.parse(reader.result));
-    reader.readAsText(mixedExport);
-  });
-  assert.deepEqual(mixedArchive, persisted);
-  const reopened = launch(obsolete.store);
-  reopened.select("Ricreato");
-  assert.equal(reopened.$("loadFavorite").disabled, false);
-  reopened.select("Storico");
-  assert.equal(reopened.$("loadFavorite").disabled, true);
-  reopened.dom.window.close();
-  assert.deepEqual(obsolete.errors, []);
-  await new Promise(resolve => obsolete.w.setTimeout(resolve, 0));
-  obsolete.dom.window.close();
-  await new Promise(resolve => restored.w.setTimeout(resolve, 0));
-  restored.dom.window.close();
   app.dom.window.close();
 }
 
@@ -374,27 +252,6 @@ async function verifyFavorites() {
   const legacy = JSON.parse(catalogApp.store.get(key));
   await new Promise(resolve => catalogApp.w.setTimeout(resolve, 0));
   catalogApp.dom.window.close();
-  delete legacy.entries[0].fields.ibmShots;
-  delete legacy.entries[0].fields.ibmSeed;
-  delete legacy.entries[0].fields.ibmDevice;
-  delete legacy.entries[0].fields.ibmWaitTimeout;
-  delete legacy.entries[0].fields.ibmQaoaMaxiter;
-  delete legacy.entries[0].fields.ibmQaoaReps;
-  const compatibleValues = family === "portfolio_sr" ? ["dwave_simulated_annealing"] : expectedGroups.flatMap(([, values]) => values);
-  for (const value of compatibleValues) {
-    legacy.entries[0].fields.misSolver = value;
-    const restored = launch(new Map([[key, JSON.stringify(legacy)]]));
-    restored.select("Archivio precedente");
-    restored.$("loadFavorite").click();
-    assert.equal(restored.$("misSolver").value, value);
-    if (family === "portfolio_mv" && value === "ibm_cloud_qpu") {
-      assert.equal(restored.$("ibmQaoaMaxiter").value, "");
-      assert.equal(restored.$("copyCommand").disabled, true);
-    }
-    assert.deepEqual(restored.errors, []);
-    await new Promise(resolve => restored.w.setTimeout(resolve, 0));
-    restored.dom.window.close();
-  }
   if (family === "portfolio_sr") {
     for (const backend of ["ibm_local_simulator", "pasqal_local", "ibm_cloud_qpu", "pasqal_cloud_emulator", "aws_braket_hybrid"]) {
       legacy.entries[0].fields.misSolver = backend;
@@ -416,44 +273,30 @@ async function verifyFavorites() {
       imported.dom.window.close();
     }
   }
-  if (family === "portfolio_mv" || family === "portfolio_sr") await verifyLegacyChainStrength();
   if (family === "portfolio_mv") {
     const source = launch();
     source.set("misSolver", "aws_braket_hybrid");
     source.set("braketDevice", "ionq");
     source.set("braketProfile", "user-virginia");
-    source.save("Braket precedente");
+    source.set("braketS3Prefix", "favorites/braket");
+    source.set("braketBudgetConfirmed", true);
+    assert.match(source.$("cliPreview").textContent, /--action run.*--confirm-remote-submit/);
+    source.save("Braket");
     const archive = JSON.parse(source.store.get(key));
     const entry = archive.entries[0];
-    entry.fields.braketRoleArn = "arn:aws:iam::123456789012:role/OldRole";
-    entry.fields.braketBucket = "old-bucket";
-    entry.fields.braketSv1Run = "old/sv1-run";
-    entry.fields.braketQpuBudgetNote = "old note";
-    entry.command += " --role-arn " + entry.fields.braketRoleArn + " --bucket " + entry.fields.braketBucket;
-    entry.command += " --sv1-run old/sv1-run --qpu-budget-note 'old note'";
+    assert.equal(entry.command, "");
+    assert.equal("braketBudgetConfirmed" in entry.fields, false);
+    entry.command = source.$("cliPreview").textContent;
     source.dom.window.close();
-    for (const imported of [false, true]) {
-      const restored = launch(imported ? new Map() : new Map([[key, JSON.stringify(archive)]]));
-      if (imported) {
-        await restored.importData(archive);
-        assert.match(restored.$("favoritesMessage").textContent, /Importati 1 preferiti/);
-        const saved = JSON.parse(restored.store.get(key)).entries[0];
-        assert.equal(saved.command, entry.command);
-        assert.equal("braketRoleArn" in saved.fields, false);
-        assert.equal("braketBucket" in saved.fields, false);
-        assert.equal("braketSv1Run" in saved.fields, false);
-        assert.equal("braketQpuBudgetNote" in saved.fields, false);
-      }
-      restored.select(entry.name);
-      restored.$("loadFavorite").click();
-      const command = restored.$("cliPreview").textContent;
-      assert.match(command, /braket preflight.*--profile user-virginia/);
-      assert.match(command, /Forte-Enterprise-1/);
-      assert.doesNotMatch(command, /--role-arn|--bucket|--sv1-run|--qpu-budget-note/);
-      assert.deepEqual(restored.errors, []);
-      await new Promise(resolve => restored.w.setTimeout(resolve, 0));
-      restored.dom.window.close();
-    }
+    const restored = launch();
+    await restored.importData(archive);
+    assert.equal(JSON.parse(restored.store.get(key)).entries[0].command, "");
+    restored.select(entry.name);
+    restored.$("loadFavorite").click();
+    assert.equal(restored.$("braketBudgetConfirmed").checked, false);
+    assert.match(restored.$("cliPreview").textContent, /--action preflight.*--braket-profile user-virginia.*--braket-s3-prefix favorites\/braket/);
+    assert.doesNotMatch(restored.$("cliPreview").textContent, /--run-id|--confirm-remote-submit/);
+    restored.dom.window.close();
     const qpu = launch();
     qpu.set("maxRounds", "1");
     qpu.set("misSolver", "ibm_cloud_qpu");
@@ -485,6 +328,8 @@ async function verifyFavorites() {
     assert.match(qpu.$("ibmWaitTimeout").closest(".field").querySelector(".error").textContent, /maggiore o uguale/);
     qpu.set("ibmWaitTimeout", "0");
     qpu.set("ibmShots", "23");
+    assert.equal(qpu.$("copyCommand").disabled, true);
+    qpu.set("remoteSubmitConfirmed", true);
     const preview = qpu.$("cliPreview");
     assert.match(preview.textContent, /--mis-solver-id\s+ibm_cloud_qpu/);
     assert.match(preview.textContent, /--ibm-device\s+ibm_test_device/);
@@ -495,6 +340,8 @@ async function verifyFavorites() {
     assert.doesNotMatch(preview.textContent, /--ibm-qaoa-reps/);
     assert.equal(qpu.$("copyCommand").disabled, false);
     qpu.set("ibmQaoaReps", "3");
+    assert.equal(qpu.$("remoteSubmitConfirmed").checked, false);
+    qpu.set("remoteSubmitConfirmed", true);
     assert.match(preview.textContent, /--ibm-qaoa-reps\s+3/);
     const warning = qpu.$("ibmQpuFields").textContent;
     assert.match(warning, /maxiter \+ 1/);
@@ -508,6 +355,8 @@ async function verifyFavorites() {
     qpu.select("QPU variazionale");
     qpu.$("loadFavorite").click();
     assert.equal(qpu.$("ibmQaoaMaxiter").value, "7");
+    assert.equal(qpu.$("remoteSubmitConfirmed").checked, false);
+    qpu.set("remoteSubmitConfirmed", true);
     assert.match(preview.textContent, /--ibm-qaoa-reps\s+3/);
     qpu.set("misSolver", "ibm_local_simulator");
     assert.equal(qpu.$("ibmDevice").disabled, true);
@@ -537,6 +386,7 @@ async function verifyFavorites() {
       // Local presets are optional and are not distributed with the repository.
       if (!fs.existsSync(presetPath)) continue;
       const archive = JSON.parse(fs.readFileSync(presetPath, "utf8"));
+      if (archive.version !== 2) continue;
       await preset.importData(archive);
       assert.match(preset.$("favoritesMessage").textContent, /Importati 1 preferiti/);
       preset.select(name);
@@ -731,38 +581,12 @@ async function verifyFavorites() {
   });
   assert.equal(snapshotExport.entries[0].command, snapshotArchive.entries[0].command);
   snapshot.dom.window.close();
-  if (family === "portfolio_sr") {
-    const compatible = JSON.parse(JSON.stringify(archive));
-    const entry = compatible.entries[0];
-    compatible.entries = [entry];
-    delete entry.fields.minSelectedAssets;
-    delete entry.fields.lowerBound;
-    delete entry.fields.cliqueMaxDistance;
-    delete entry.fields.cliqueMaxSize;
-    entry.fields.edgeMode = "near_duplicate";
-    entry.command = entry.command.replace(/\s*--(?:edge-mode|clique-max-distance|clique-max-size)\s+\S+/g, '');
-    entry.command = entry.command.replace("--max-selected-assets", "--max-positions");
-    for (const imported of [false, true]) {
-      const legacy = launch(imported ? new Map() : new Map([[key, JSON.stringify(compatible)]]));
-      if (imported) await legacy.importData(compatible);
-      const storedBeforeLoad = legacy.store.get(key);
-      legacy.set("minSelectedAssets", "3");
-      legacy.set("lowerBound", "0.1");
-      legacy.select(entry.name);
-      assert.equal(legacy.$("loadFavorite").disabled, false);
-      legacy.$("loadFavorite").click();
-      assert.equal(legacy.$("minSelectedAssets").value, "");
-      assert.equal(Number(legacy.$("lowerBound").value), 0);
-      assert.equal(legacy.$("cliqueMaxDistance").value, "0.48");
-      assert.equal(legacy.$("cliqueMaxSize").value, "8");
-      assert.equal(legacy.$("maxPositions").value, "5");
-      assert.match(legacy.$("cliPreview").textContent, /--max-selected-assets\s+5/);
-      assert.doesNotMatch(legacy.$("cliPreview").textContent, /--max-positions|--min-selected-assets|--lower-bound/);
-      assert.equal(legacy.store.get(key), storedBeforeLoad);
-      assert.deepEqual(legacy.errors, []);
-      legacy.dom.window.close();
-    }
-  }
+  const incompatible = { ...archive, version: 1 };
+  const oldFormat = launch();
+  await oldFormat.importData(incompatible);
+  assert.match(oldFormat.$("favoritesMessage").textContent, /versione.*incompatibile/);
+  assert.equal(oldFormat.store.has(key), false);
+  oldFormat.dom.window.close();
   if (family === "portfolio_mv") {
     otherBrowser.set("numSourceMisCandidates", "7");
     otherBrowser.select("Zeta");
@@ -770,28 +594,6 @@ async function verifyFavorites() {
     assert.equal(otherBrowser.$("numSourceMisCandidates").value, "5");
     assert.match(otherBrowser.$("cliPreview").textContent, /--num-source-mis-candidates\s+5/);
 
-    for (const savedValue of [undefined, "", "3"]) {
-      const compatible = JSON.parse(JSON.stringify(archive));
-      compatible.entries = [compatible.entries[0]];
-      if (savedValue === undefined) delete compatible.entries[0].fields.numSourceMisCandidates;
-      else compatible.entries[0].fields.numSourceMisCandidates = savedValue;
-      // Verify both existing local archives and imported JSON.
-      for (const imported of [false, true]) {
-        const legacy = launch(imported ? new Map() : new Map([[key, JSON.stringify(compatible)]]));
-        if (imported) await legacy.importData(compatible);
-        const storedBeforeLoad = legacy.store.get(key);
-        legacy.set("numSourceMisCandidates", "7");
-        legacy.select(compatible.entries[0].name);
-        assert.equal(legacy.$("loadFavorite").disabled, false);
-        legacy.$("loadFavorite").click();
-        assert.equal(legacy.$("numSourceMisCandidates").value, savedValue || "");
-        if (savedValue) assert.match(legacy.$("cliPreview").textContent, /--num-source-mis-candidates\s+3/);
-        else assert.doesNotMatch(legacy.$("cliPreview").textContent, /--num-source-mis-candidates/);
-        assert.deepEqual(legacy.errors, []);
-        assert.equal(legacy.store.get(key), storedBeforeLoad, "loading must not migrate the archive");
-        legacy.dom.window.close();
-      }
-    }
     // Removed solvers are rejected by generic select validation, without migration.
     const legacyArchive = JSON.parse(JSON.stringify(archive));
     legacyArchive.entries[0].fields.misSolver = "pasqal_qpu";

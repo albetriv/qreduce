@@ -112,16 +112,14 @@ def test_study_rejects_historical_artifacts_even_under_current_ids(tmp_path):
 
 
 def test_runner_rejects_incompatible_anchor_without_writing(tmp_path, monkeypatch, capsys):
-    from qreduce.experiments.portfolio_mv.__main__ import (
-        _build_parser,
-        _portfolio_run_kwargs,
-    )
+    from qreduce.experiments.cli import parse_args
+    from qreduce.experiments.portfolio_mv._cli import _portfolio_run_kwargs
     from qreduce.experiments.portfolio_mv.inputs import build_synthetic_portfolio_inputs
 
-    args = _build_parser().parse_args(["--run-id", stability.CENTER_ID, *stability._point_args(0.65, None)])
+    args = parse_args("portfolio_mv", ["--run-id", stability.CENTER_ID, *stability._point_args(0.65, None)])
     assert "--data-generator-version" not in stability._point_args(None, None)
     assert (args.mis_num_reads, args.mis_num_sweeps) == (1000, 1000)
-    kwargs = _portfolio_run_kwargs(args)
+    kwargs = _portfolio_run_kwargs(args, solver=args.mis_solver_id)
     kwargs.pop("model_export_enabled")
     kwargs.pop("model_export_path")
     config = build_synthetic_portfolio_inputs(stability.CENTER_ID, **kwargs).config.to_dict()
@@ -218,7 +216,8 @@ def test_runner_reuses_published_runs_and_changes_only_threshold(tmp_path, monke
     stability._run_missing(tmp_path, "first", 0.61)
     stability._run_missing(tmp_path, "second", 0.63)
     first, second = commands
-    assert first[6:-1] == second[6:-1]
+    assert first[:6] == second[:6]
+    assert first[7:-1] == second[7:-1]
     assert first[-2:] == ["--correlation-threshold", "0.61"]
     assert second[-2:] == ["--correlation-threshold", "0.63"]
 

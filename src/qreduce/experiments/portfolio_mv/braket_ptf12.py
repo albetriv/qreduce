@@ -1,14 +1,11 @@
 """Build the Braket PTF12 instance and expose explicit Braket lifecycle commands."""
 
-import argparse
-import json
-import sys
 from dataclasses import asdict
 from math import isfinite
 from pathlib import Path
 
 from qreduce.artifacts.metadata import sha256_hex
-from qreduce.experiments.artifacts import ExperimentArtifactError, load_experiment_run
+from qreduce.experiments.artifacts import load_experiment_run
 from qreduce.experiments.configuration import (
     ExperimentConfig,
     ExperimentReductionPolicy,
@@ -39,16 +36,9 @@ from qreduce.solving.mwis.aws_braket_backend import (
     SOLVER_ID,
     SV1_ARN,
     AWSBraketHybridMISBackend,
-    qaoa_config,
-    resource_estimate,
-)
-from qreduce.solving.mwis.aws_braket_client import (
-    BraketClientError,
-    BraketJobClient,
-    BraketJobOptions,
 )
 from qreduce.solving.mwis.registry import MISSolverRegistry
-from qreduce.status import PolicySelectionStatus, PostcheckMode, RunStatus
+from qreduce.status import PolicySelectionStatus, PostcheckMode
 
 PTF12_REDUCED_RUNS = ("ptf_12_reduce_aer", "ptf_12_reduce_qpu", "ptf_12_reduce_pulser")
 _PTF12_RENAMED_RUNS = ("ptf_12_reduce_ibm_aer", "ptf_12_reduce_ibm_fez", "ptf_12_reduce_pasqual_pulser")
@@ -195,119 +185,3 @@ def _check_target(device):
         raise ValueError(
             "Select SV1 or an explicit Braket QPU ARN; no fallback is permitted."
         )
-
-
-def braket_main(argv):
-    """Handle read-only preflight, explicit submission, recovery, or cancellation."""
-    parser = argparse.ArgumentParser(prog="portfolio_mv braket ptf12", description=__doc__)
-    parser.add_argument("action", choices=("preflight", "submit", "recover", "cancel"))
-    parser.add_argument("--mis-solver-id", choices=(SOLVER_ID,), default=SOLVER_ID)
-    parser.add_argument(
-        "--run-id", required=True, help="Stable submission/journal identifier."
-    )
-    parser.add_argument(
-        "--publish-run-id",
-        help="Artifact ID on recovery, if the first attempt was published.",
-    )
-    parser.add_argument("--output-root", default=DEFAULT_PORTFOLIO_OUTPUT_ROOT)
-    parser.add_argument("--reference-root", default=DEFAULT_PORTFOLIO_OUTPUT_ROOT,
-                        help="Local directory containing the four canonical PTF12 reference runs.")
-    for name in ("device-arn", "region"):
-        parser.add_argument(f"--{name}", required=True)
-    parser.add_argument("--profile")
-    parser.add_argument("--instance-type", default="ml.m5.large")
-    parser.add_argument("--s3-prefix", default="qreduce/braket")
-    parser.add_argument("--remote-runtime-seconds", type=int, required=True)
-    parser.add_argument("--local-wait-seconds", type=float)
-    for name in ("reps", "max-evaluations", "evaluation-shots", "final-shots"):
-        parser.add_argument(f"--{name}", type=int)
-    parser.add_argument(
-        "--confirm-budget",
-        action="store_true",
-        help="Confirm the separately reviewed AWS budget.",
-    )
-    args = parser.parse_args(argv)
-    try:
-        _require_identifier(args.run_id, "run_id")
-        if args.publish_run_id and args.action != "recover":
-            raise ValueError("--publish-run-id is valid only on recovery.")
-        root = Path(args.output_root)
-        client = BraketJobClient(
-            BraketJobOptions(
-                device_arn=args.device_arn,
-                role_arn=None,
-                bucket=None,
-                job_name=args.run_id.replace("_", "-"),
-                journal_path=root / ".braket-jobs" / f"{args.run_id}.sqlite3",
-                region=args.region,
-                profile=args.profile,
-                s3_prefix=args.s3_prefix,
-                instance_type=args.instance_type,
-                max_runtime_seconds=args.remote_runtime_seconds,
-            )
-        )
-        if args.action == "cancel":
-            arn = client.recover()
-            if not arn:
-                raise ValueError("No correlated job available to cancel.")
-            print(client.cancel(arn))
-            return 0
-        config = qaoa_config(
-            args.reps, args.max_evaluations, args.evaluation_shots, args.final_shots
-        )
-        wait = args.local_wait_seconds
-        if wait is None or not isfinite(wait) or wait <= 0:
-            raise ValueError("--local-wait-seconds must be finite and positive.")
-        if args.action == "preflight":
-            *_, identity = build_braket_ptf12_inputs(
-                args.run_id, args.device_arn, config, wait, reference_root=args.reference_root,
-            )
-            _check_target(args.device_arn)
-            report = client.preflight(
-                qubit_count=12, shots=(args.evaluation_shots, args.final_shots)
-            )
-            print(
-                json.dumps(
-                    {
-                        "aws": report,
-                        "problem_identity": asdict(identity),
-                        "qaoa": config,
-                        "resource_estimate": resource_estimate(client.options, config),
-                    },
-                    indent=2,
-                )
-            )
-            return 0
-        if args.action == "submit" and not args.confirm_budget:
-            raise ValueError(
-                "Review the preflight and current AWS pricing, then pass --confirm-budget explicitly."
-            )
-        publish = args.publish_run_id or args.run_id
-        if (
-            args.action == "recover"
-            and not args.publish_run_id
-            and (root / publish).exists()
-        ):
-            publish = f"{publish}_recovered"
-        run = run_ptf12_braket(
-            output_root=root,
-            run_id=publish,
-            client=client,
-            config=config,
-            local_wait_seconds=wait,
-            resume=args.action == "recover",
-            reference_root=args.reference_root,
-        )
-        print(f"{run.result.run_result.run_status.value}: {run.run_directory}")
-        return 0 if run.result.run_result.run_status is RunStatus.SUCCESS else 1
-    except (
-        ValueError,
-        KeyError,
-        TypeError,
-        OSError,
-        ImportError,
-        BraketClientError,
-        ExperimentArtifactError,
-    ) as error:
-        print(f"Braket: {error}", file=sys.stderr)
-        return 1

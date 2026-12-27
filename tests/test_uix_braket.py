@@ -5,8 +5,7 @@ import shlex
 import pytest
 from test_uix_solver_context import run_steps
 
-from qreduce.experiments.portfolio_mv.__main__ import _build_parser, _validate_args
-from qreduce.experiments.portfolio_mv.braket import braket_main
+from qreduce.experiments.cli import parse_args
 
 SV1 = "arn:aws:braket:::device/quantum-simulator/amazon/sv1"
 IONQ = "arn:aws:braket:us-east-1::device/qpu/ionq/Forte-Enterprise-1"
@@ -24,7 +23,7 @@ def test_braket_catalog_scope(page):
 
 def test_braket_presets_and_transient_budget_consent(capsys):
     result = run_steps("portfolio", [
-        {"set": {"misSolver": BACKEND}, "verify": {
+        {"set": {"maxRounds": "1", "misSolver": BACKEND}, "verify": {
             "braketParams": {"visible": True}, "copyCommand": {"disabled": True},
             "braketBudgetConfirmed": {"disabled": True},
             "css:#braketRoleArn, #braketBucket, #braketSv1Run, #braketQpuBudgetNote": {"count": 0},
@@ -36,16 +35,16 @@ def test_braket_presets_and_transient_budget_consent(capsys):
          "verify": {"copyCommand": {"disabled": False}, "summaryAssets": {"includes": "20"},
                     "summaryReduction": {"includes": "3 round"}, "summaryClassical": {"includes": "scip"},
                     "misSolverInfoContainer": {"includes": "esecuzione remota", "excludes": "PTF12"}}},
-        {"set": {"braketBudgetConfirmed": True}, "verify": {"cliPreview": {"includes": "braket submit"}}},
+        {"set": {"braketBudgetConfirmed": True}, "verify": {"cliPreview": {"includes": "--action run"}}},
         {"set": {"braketDevice": "ionq"}, "verify": {
             "copyCommand": {"disabled": False}, "braketBudgetConfirmed": False,
             "braketRegionField": {"visible": False},
             "braketPresetArn": {"value": IONQ, "attributes": {"readonly": ""}},
             "braketIonqRegion": {"value": "us-east-1", "attributes": {"readonly": ""}},
         }},
-        {"set": {"braketBudgetConfirmed": True}, "verify": {"cliPreview": {"includes": "braket submit"}}},
+        {"set": {"braketBudgetConfirmed": True}, "verify": {"cliPreview": {"includes": "--action run"}}},
         {"set": {"braketBudgetConfirmed": True, "braketFinalShots": "1100"},
-         "verify": {"braketBudgetConfirmed": False, "cliPreview": {"includes": "braket preflight"}}},
+         "verify": {"braketBudgetConfirmed": False, "cliPreview": {"includes": "--action preflight"}}},
         {"set": {"braketDevice": "custom", "braketCustomArn": IONQ},
          "verify": {"copyCommand": {"disabled": True}}},
         {"set": {"braketCustomArn": CUSTOM}, "verify": {"copyCommand": {"disabled": False}}},
@@ -56,58 +55,42 @@ def test_braket_presets_and_transient_budget_consent(capsys):
         {"set": {"braketMaxEvaluations": "12", "braketBudgetConfirmed": True, "maxRounds": "0"},
          "verify": {"braketParams": {"visible": False, "disabled": True}, "braketBudgetConfirmed": False,
                     "cliPreview": {"excludes": ["braket", "--mis-solver-id"]}}},
-        {"set": {"maxRounds": "1"}, "verify": {"cliPreview": {"includes": "braket preflight"}}},
+        {"set": {"maxRounds": "1"}, "verify": {"cliPreview": {"includes": "--action preflight"}}},
         {"set": {"braketBudgetConfirmed": True, "misSolver": "ibm_local_simulator"},
          "verify": {"braketParams": {"visible": False}, "braketBudgetConfirmed": False}},
-        {"set": {"misSolver": BACKEND, "assetCount": "1"},
+        {"set": {"maxRounds": "1", "misSolver": BACKEND, "assetCount": "1"},
          "verify": {"copyCommand": {"disabled": True}, "braketBudgetConfirmed": {"disabled": True}}},
         {"set": {"assetCount": "20", "braketBudgetConfirmed": True}},
         {"set": {"braketBudgetConfirmed": True, "classicalSolver": "cplex"},
          "verify": {"braketBudgetConfirmed": False,
-                    "cliPreview": {"includes": ["braket preflight", "--classical-solver-id cplex"]}}},
+                    "cliPreview": {"includes": ["--action preflight", "--classical-solver-id cplex"]}}},
         {"set": {"braketBudgetConfirmed": True, "generationSeed": "43"},
          "verify": {"braketBudgetConfirmed": False,
-                    "cliPreview": {"includes": ["braket preflight", "--generation-seed 43"]}}},
+                    "cliPreview": {"includes": ["--action preflight", "--generation-seed 43"]}}},
     ])
     for index, action, arn, region, final in (
         (1, "preflight", SV1, "us-west-2", "1024"),
-        (2, "submit", SV1, "us-west-2", "1024"),
+        (2, "run", SV1, "us-west-2", "1024"),
         (3, "preflight", IONQ, "us-east-1", "1024"),
-        (4, "submit", IONQ, "us-east-1", "1024"),
+        (4, "run", IONQ, "us-east-1", "1024"),
         (7, "preflight", CUSTOM, "us-west-2", "1100"),
         (8, "preflight", SV1, "us-west-2", "1100"),
     ):
         tokens = shlex.split(result["steps"][index]["command"])
-        assert tokens[:7] == ["poetry", "run", "python", "-m", "qreduce.experiments.portfolio_mv", "braket", action]
-        if action == "submit":
-            assert tokens.pop() == "--confirm-budget"
-        assert dict(zip(tokens[7::2], tokens[8::2], strict=True)) == {
-            "--run-id": "portfolio_new", "--asset-count": "20", "--risk-aversion": "0.25",
-            "--candidate-domain-max-items": "12",
-            "--max-reduction-rounds": "3",
-            "--device-arn": arn, "--region": region,
-            "--profile": "my profile", "--reps": "1",
-            "--max-evaluations": "12", "--evaluation-shots": "128", "--final-shots": final,
-            "--local-wait-seconds": "180", "--remote-runtime-seconds": "600",
-        }
-        # Exercise the real portfolio parser without invoking Braket preflight or submission.
-        parser = _build_parser(braket=True)
-        options, dedicated = parser.parse_known_args(tokens[7:])
-        _validate_args(parser, options)
+        assert tokens[:7] == ["poetry", "run", "python", "-m", "qreduce.experiments.portfolio_mv", "--action", action]
+        options = parse_args("portfolio_mv", tokens[5:])
         assert options.mis_solver_id == BACKEND
-        assert "--device-arn" in dedicated
+        assert options.run_id == ("portfolio_new" if action == "run" else None)
+        assert options.confirm_remote_submit is (action == "run")
+        assert (options.braket_device_arn, options.braket_region, options.braket_final_shots) == (arn, region, int(final))
+        assert options.braket_profile == "my profile"
+        assert options.braket_instance_type == "ml.m5.large"
+        assert options.braket_s3_prefix == "qreduce/braket"
+        assert options.asset_count == 20
+        assert options.max_reduction_rounds == 3
 
-    def must_not_reach_execution(*args, **kwargs):
-        pytest.fail("The removed selector must be rejected during argument parsing")
-
-    preflight = shlex.split(result["steps"][1]["command"])[6:]
+    preflight = shlex.split(result["steps"][1]["command"])[5:]
     with pytest.raises(SystemExit) as exc:
-        braket_main(
-            [*preflight, "--data-generator-version=3"],
-            build_parser=_build_parser,
-            validate_args=must_not_reach_execution,
-            portfolio_run_kwargs=must_not_reach_execution,
-            configure_logging=must_not_reach_execution,
-        )
+        parse_args("portfolio_mv", [*preflight, "--data-generator-version=3"])
     assert exc.value.code == 2
     assert "unrecognized arguments: --data-generator-version=3" in capsys.readouterr().err

@@ -18,8 +18,11 @@ from pathlib import Path
 
 from qreduce.experiments.configuration import ExperimentReductionPolicy
 from qreduce.experiments.portfolio_mv.certification.quality import QualityRequest
-from qreduce.experiments.portfolio_mv.inputs import (
+from qreduce.experiments.portfolio_mv.constants import (
     DEFAULT_PORTFOLIO_OUTPUT_ROOT,
+    UNIFIED_EXPERIMENT_ID,
+)
+from qreduce.experiments.portfolio_mv.inputs import (
     build_synthetic_portfolio_inputs,
     default_graph_policy,
 )
@@ -28,8 +31,6 @@ from qreduce.experiments.portfolio_mv.models import (
     SyntheticPortfolioGenerationPolicy,
 )
 from qreduce.experiments.runner import ExperimentRun, run_experiment
-
-UNIFIED_EXPERIMENT_ID = "synthetic-portfolio"
 
 
 def run_portfolio_experiment(
@@ -170,11 +171,6 @@ def run_portfolio_experiment(
     config, experiment_metadata = configure_portfolio_inputs(
         inputs, reduction_policy, model_export_enabled, model_export_path,
     )
-    if mis_chain_strength is not None and config.reduction.max_reduction_rounds <= 0:
-        raise ValueError("mis_chain_strength requires active reduction.")
-    if mis_solver_id == "ibm_cloud_qpu" and config.reduction.max_reduction_rounds <= 0:
-        raise ValueError("ibm_cloud_qpu requires active reduction.")
-
     processor = None
     adapter = inputs.adapter
     if certification is not None and certification.mode != "heuristic":

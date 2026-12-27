@@ -75,7 +75,7 @@ function entry(id, classical, sharpe) {
     const selectors = document.querySelector('#comparison .comparison-selectors');
     assert.deepEqual([...selectors.children].map(element => element.id || element.className), ['field', 'comparison-swap', 'field']);
     assert.equal(refresh.closest('.comparison-refresh-wrapper').parentElement.className, 'section-head');
-    assert.match(document.querySelector('#comparison .tooltip').textContent, /qreduce\.experiments\.portfolio_sr\.run_catalog/);
+    assert.match(document.querySelector('#comparison .tooltip').textContent, /qreduce\.experiments\.portfolio_sr --action catalog-runs/);
     assert.equal(status.getAttribute('role'), 'status');
     document.querySelector('[data-tab="comparison"]').click();
     try { await waitFor(() => !a.disabled && a.options.length === 3); }
@@ -170,7 +170,7 @@ function entry(id, classical, sharpe) {
     refresh.click();
     await waitFor(() => !refresh.disabled);
     assert.match(status.textContent, /Catalogo locale non trovato o non valido/);
-    assert.match(status.textContent, /qreduce\.experiments\.portfolio_sr\.run_catalog/);
+    assert.match(status.textContent, /qreduce\.experiments\.portfolio_sr --action catalog-runs/);
     assert.ok(a.disabled && b.disabled);
     assert.equal(report.children.length, 0);
     await writeCatalog(entries);

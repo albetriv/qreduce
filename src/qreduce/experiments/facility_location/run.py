@@ -1,25 +1,18 @@
-"""Command-line entry point for facility location experiments."""
+"""Execution of facility location experiments."""
 
-import argparse
-import sys
 from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
 
-from qreduce.config import validate_chain_strength, validate_timeout_value
-from qreduce.experiments._cli_logging import log_run_command
+from qreduce.config import validate_timeout_value
 from qreduce.experiments.configuration import (
     DEFAULT_CLASSICAL_TIME_LIMIT_SECONDS,
     DEFAULT_END_TO_END_RUNTIME_SECONDS,
     ExperimentConfig,
     ExperimentReductionPolicy,
 )
+from qreduce.experiments.mis_options import DWAVE_OPTIONS, validate_local_mis
 from qreduce.experiments.runner import run_experiment
-from qreduce.logging_config import (
-    LoggingConfigError,
-    configure_logging,
-    get_default_config_path,
-)
 from qreduce.models import (
     ClassicalSolveOptions,
     LambdaEdgePolicy,
@@ -32,9 +25,7 @@ from .adapter import FacilityLocationAdapter
 from .datasets import identify_reference, parse_or_library
 from .graph_policy import FacilityLocationGraphPolicy
 
-_MIS_SOLVER_ID = "dwave_simulated_annealing"
 _CLASSICAL_SOLVER_IDS = ("scip", "cplex")
-_EMBEDDING_PROFILES = ("none", "pegasus_p16", "zephyr_z12")
 _RECOVERY_POLICIES = ("fail", "retry_with_larger_domain")
 _INTEGER_MINIMUMS = {
     "max_reduction_rounds": 0,
@@ -43,37 +34,21 @@ _INTEGER_MINIMUMS = {
     "num_source_mis_candidates": 1,
     "target_binary_variables": 0,
     "max_recovery_attempts": 0,
-    "mis_num_reads": 1,
-    "mis_num_sweeps": 1,
 }
-_MIS_OPTIONS = ("mis_solver_id", "mis_num_reads", "mis_num_sweeps", "mis_embedding_profile", "mis_chain_strength")
 _RECOVERY_OPTIONS = ("recovery_policy_on_domain_too_small", "recovery_policy_on_infeasible")
 
 
 def _validate_options(options):
     for name, minimum in _INTEGER_MINIMUMS.items():
         value = options[name]
-        if value is None and name in ("candidate_domain_max_items", "mis_num_reads", "mis_num_sweeps"):
+        if value is None and name == "candidate_domain_max_items":
             continue
         if type(value) is not int or value < minimum:
             raise ValueError(f"--{name.replace('_', '-')} must be an integer >= {minimum}.")
     rounds = options["max_reduction_rounds"]
-    solver_id = options["mis_solver_id"]
-    if solver_id is not None and solver_id != _MIS_SOLVER_ID:
-        raise ValueError(f"Unsupported MIS solver: {solver_id!r}. Only {_MIS_SOLVER_ID} is supported.")
-    if rounds and solver_id is None:
-        raise ValueError("An explicit MIS solver (--mis-solver-id) is required when reduction is active.")
-    if not rounds:
-        for name in _MIS_OPTIONS:
-            if options[name] is not None:
-                raise ValueError(f"--{name.replace('_', '-')} requires active reduction (--max-reduction-rounds > 0).")
-    profile = options["mis_embedding_profile"]
-    if profile is not None and profile not in _EMBEDDING_PROFILES:
-        raise ValueError(f"--mis-embedding-profile must be one of {', '.join(_EMBEDDING_PROFILES)}.")
-    if options["mis_chain_strength"] is not None:
-        error = validate_chain_strength(options["mis_chain_strength"], embedding_profile=profile, solver_id=solver_id)
-        if error:
-            raise ValueError(f"--mis-chain-strength: {error}")
+    validate_local_mis(rounds, options["mis_solver_id"], **{name: options[name] for name in DWAVE_OPTIONS})
+    if options["model_export_path"] is not None and not options["model_export"]:
+        raise ValueError("--model-export-path requires --model-export.")
     if options["classical_solver_id"] not in _CLASSICAL_SOLVER_IDS:
         raise ValueError(f"--classical-solver-id must be one of {', '.join(_CLASSICAL_SOLVER_IDS)}.")
     maximum = options["candidate_domain_max_items"]
@@ -125,6 +100,7 @@ def run(
     min_reduction_ratio=0.1,
     policy=None,
     model_export=False,
+    model_export_path: str | None = None,
     command_line: str | None = None,
 ):
     """Run a facility location experiment.
@@ -156,6 +132,7 @@ def run(
         min_reduction_ratio: Minimum reduction ratio.
         policy: Graph policy.
         model_export: Whether to export the residual model.
+        model_export_path: Optional destination for the exported .lp or .mps model.
         command_line: Optional invocation to persist alongside the run artifacts.
 
     Returns:
@@ -218,6 +195,7 @@ def run(
             mip_gap_tolerance=None,
             threads=1,
             model_export_enabled=model_export,
+            model_export_path=model_export_path,
             primal_feasibility_tolerance=1e-6,
             integrality_tolerance=1e-6,
             objective_recomputation_absolute_tolerance=1e-6,
@@ -246,106 +224,3 @@ def run(
         experiment_metadata=metadata,
         command_line=command_line,
     )
-
-
-class _FacilityArgumentParser(argparse.ArgumentParser):
-    def error(self, message):
-        raise ValueError(message)
-
-
-def _build_parser():
-    parser = _FacilityArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("instance")
-    parser.add_argument("--run-id", required=True)
-    parser.add_argument("--output-root", default="outputs/facility_location")
-    parser.add_argument("--log-config", metavar="PATH",
-                        help="Path to YAML logging configuration file.")
-    parser.add_argument("--max-reduction-rounds", type=int, default=0, help="0 runs the classical baseline (default).")
-    parser.add_argument("--classical-solver-id", choices=_CLASSICAL_SOLVER_IDS, default="scip")
-    parser.add_argument("--mis-solver-id", choices=(_MIS_SOLVER_ID,), help="Required with active reduction only.")
-    parser.add_argument("--mis-num-reads", type=int, help="D-Wave reads with active reduction (default: 1).")
-    parser.add_argument("--mis-num-sweeps", type=int, help="D-Wave sweeps with active reduction.")
-    parser.add_argument("--mis-embedding-profile", choices=_EMBEDDING_PROFILES, help="Local D-Wave embedding profile.")
-    parser.add_argument("--mis-chain-strength", type=float, help="Positive finite chain strength for Pegasus/Zephyr embedding.")
-    parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument(
-        "--max-end-to-end-runtime-seconds",
-        dest="max_end_to_end_runtime_seconds",
-        type=float,
-        default=None,
-        help="Pipeline time limit in seconds. 0 means no global limit. Default: 60.0.",
-    )
-    parser.add_argument(
-        "--classical-time-limit-seconds",
-        type=float,
-        default=None,
-        help="Per-solve time limit in seconds. 0 means no limit. Default: 60.0.",
-    )
-    parser.add_argument("--candidate-domain-min-items", type=int, default=1)
-    parser.add_argument("--candidate-domain-max-items", type=int, help="Defaults to the number of facilities.")
-    parser.add_argument("--num-source-mis-candidates", type=int, default=1)
-    parser.add_argument("--target-binary-variables", type=int, default=1)
-    parser.add_argument("--protect-all", action="store_true")
-    parser.add_argument("--recovery-policy-on-domain-too-small", choices=_RECOVERY_POLICIES, default="fail")
-    parser.add_argument("--recovery-policy-on-infeasible", choices=_RECOVERY_POLICIES, default="fail")
-    parser.add_argument("--max-recovery-attempts", type=int, default=0)
-    parser.add_argument("--min-reduction-ratio", type=float, default=0.1)
-    parser.add_argument("--model-export", action="store_true")
-    parser.add_argument("--alpha", type=float, default=0.5)
-    parser.add_argument("--epsilon", type=float, default=0.01)
-    parser.add_argument("--profile-fraction", type=float, default=0.5)
-    parser.add_argument("--overlap-threshold", type=float, default=0.5)
-    parser.add_argument("--capacity-difference", type=float, default=0.25)
-    return parser
-
-
-def parse_args(argv=None):
-    """Parse and validate Facility Location options without loading the instance."""
-    args = _build_parser().parse_args(argv)
-    _validate_options(vars(args))
-    return args
-
-
-def main():
-    try:
-        options = vars(parse_args())
-    except ValueError as exc:
-        argparse.ArgumentParser.error(_build_parser(), str(exc))
-    log_config = options.pop("log_config")
-
-    # Configure logging
-    # Precedence: 1) --log-config, 2) QREDUCE_LOG_CONFIG env var, 3) repository default
-    try:
-        if log_config:
-            # Explicit CLI argument takes precedence
-            configure_logging(log_config)
-        else:
-            # Let configure_logging handle env var and default
-            config_path = configure_logging()
-            if config_path is None:
-                # No env var set; try repository default
-                default_path = get_default_config_path()
-                if default_path:
-                    configure_logging(default_path)
-    except (FileNotFoundError, LoggingConfigError) as e:
-        print(f"Error: {e}", file=sys.stderr)
-        raise SystemExit(1) from None
-
-    command_line = log_run_command(options["run_id"]) if __name__ == "__main__" else None
-
-    policy = FacilityLocationGraphPolicy(
-        options.pop("alpha"),
-        options.pop("epsilon"),
-        options.pop("profile_fraction"),
-        options.pop("overlap_threshold"),
-        options.pop("capacity_difference"),
-    )
-    result = run(**options, command_line=command_line, policy=policy)
-    print(result.run_directory)
-    print(result.result.run_result.run_status.value)
-    if result.result.run_result.run_status.value not in {"success", "partial_success"}:
-        raise SystemExit(1)
-
-
-if __name__ == "__main__":
-    main()

@@ -111,7 +111,7 @@ function main() {
 
     // Now set field values (after initialization)
     for (const [id, value] of Object.entries(fieldValues)) {
-      if (id.startsWith("_")) continue; // Skip meta fields
+      if (id.startsWith("_") || id === "remoteSubmitConfirmed") continue; // Skip meta fields
       const el = document.getElementById(id);
       if (!el) continue;
       if (el.type === "checkbox") {
@@ -149,6 +149,11 @@ function main() {
     if (form) {
       form.dispatchEvent(new window.Event("input", { bubbles: true }));
       form.dispatchEvent(new window.Event("change", { bubbles: true }));
+    }
+
+    if (fieldValues.remoteSubmitConfirmed && document.getElementById("remoteSubmitConfirmed")) {
+      const consent = document.getElementById("remoteSubmitConfirmed");
+      if (!consent.disabled) consent.click();
     }
 
     // Collect field values for verification (used by reset tests)

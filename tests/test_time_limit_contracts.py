@@ -6,7 +6,6 @@ from inspect import signature
 import pytest
 
 from qreduce.config import effective_timeout
-from qreduce.experiments.facility_location.benchmark import benchmark
 from qreduce.experiments.facility_location.run import run
 from qreduce.solving.residual.contracts import ClassicalSolveRequest
 from qreduce.status import TerminalReason
@@ -65,8 +64,7 @@ def test_target_reason_codes_roundtrip(reason):
     assert "budget" not in reason.value
 
 
-@pytest.mark.parametrize("function", [run, benchmark])
-def test_facility_api_only_exposes_target_runtime(function):
-    parameters = signature(function).parameters
+def test_facility_api_only_exposes_target_runtime():
+    parameters = signature(run).parameters
     assert "max_end_to_end_runtime_seconds" in parameters
     assert "budget" not in parameters

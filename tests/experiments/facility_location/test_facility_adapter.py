@@ -24,7 +24,10 @@ def test_graph_fixing_and_capacity():
 def test_pipeline_recovery_and_artifacts(tmp_path):
     pytest.importorskip("pyscipopt")
     from qreduce.experiments import load_experiment_run
-    from qreduce.experiments.facility_location.analysis import comparison_record, summary
+    from qreduce.experiments.facility_location.analysis import (
+        comparison_record,
+        summary,
+    )
     from qreduce.experiments.facility_location.run import run
 
     instance = tmp_path / "instance.txt"
@@ -152,50 +155,6 @@ def test_induced_graph_protections_and_cumulative_fixings():
     assert set(adapter.declare_protected_items(reduced)) == set(ids[:2])
 
 
-def test_benchmark_persists_preparation_errors(tmp_path):
-    import json
-
-    from qreduce.experiments.facility_location.benchmark import benchmark
-
-    report = benchmark(tmp_path / "missing.txt", "missing", output_root=tmp_path, mis_solver_id="dwave_simulated_annealing")
-    assert "preparation_error" in report["results"]["baseline"]
-    assert json.loads((tmp_path / "missing-benchmark.json").read_text())["results"] == report["results"]
-
-
-@pytest.mark.parametrize("stage", ["execution", "analysis"])
-def test_benchmark_classifies_errors(tmp_path, monkeypatch, stage):
-    from types import SimpleNamespace
-
-    from qreduce.experiments.facility_location import benchmark as module
-
-    instance = tmp_path / "instance.txt"
-    instance.write_text("1 1 5 0 5 0", encoding="ascii")
-    def fail(*args, **kwargs):
-        raise RuntimeError("injected")
-    if stage == "execution":
-        monkeypatch.setattr(module, "run", fail)
-    else:
-        monkeypatch.setattr(module, "run", lambda *args, **kwargs: SimpleNamespace(run_directory=tmp_path))
-        monkeypatch.setattr(module, "summary", fail)
-    report = module.benchmark(instance, stage, output_root=tmp_path, mis_solver_id="dwave_simulated_annealing")
-    assert all(f"{stage}_error" in item for item in report["results"].values())
-
-
-def test_benchmark_control_ignores_restrictive_cap(tmp_path):
-    pytest.importorskip("pyscipopt")
-    from qreduce.experiments.facility_location.benchmark import benchmark
-
-    instance = tmp_path / "instance.txt"
-    instance.write_text("3 1 5 0 5 0 5 0 8 0 0 0", encoding="ascii")
-    report = benchmark(instance, "check", output_root=tmp_path, mis_solver_id="dwave_simulated_annealing", candidate_domain_max_items=1)
-    results = report["results"]
-    assert results["all_protected"]["status"] == "success"
-    assert results["all_protected"]["objective"] == pytest.approx(results["baseline"]["objective"])
-    assert results["all_protected"]["requested_candidate_domain_max_items"] is None
-    assert results["single"]["requested_candidate_domain_max_items"] == 1
-    assert results["single"]["graph_build_seconds"] is not None
-
-
 def test_cli_failure_exit_code(tmp_path):
     import os
     import subprocess
@@ -205,6 +164,6 @@ def test_cli_failure_exit_code(tmp_path):
     instance = tmp_path / "instance.txt"
     instance.write_text("3 1 5 0 5 0 5 0 8 0 0 0", encoding="ascii")
     environment = dict(os.environ, PYTHONPATH=str(__import__("pathlib").Path(__file__).resolve().parents[3] / "src"))
-    command = [sys.executable, "-m", "qreduce.experiments.facility_location.run", str(instance), "--run-id", "failed", "--output-root", str(tmp_path), "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing", "--candidate-domain-max-items", "1"]
+    command = [sys.executable, "-m", "qreduce.experiments.facility_location", "--instance", str(instance), "--run-id", "failed", "--output-root", str(tmp_path), "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing", "--candidate-domain-max-items", "1"]
     result = subprocess.run(command, env=environment, capture_output=True, text=True, check=False)
     assert result.returncode == 1

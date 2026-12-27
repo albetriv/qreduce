@@ -8,10 +8,8 @@ from types import SimpleNamespace
 import pytest
 
 from qreduce.experiments.artifacts import load_experiment_run
-from qreduce.experiments.internal_audit import benchmark as benchmark_cli
 from qreduce.experiments.internal_audit.adapter import InternalAuditAdapter
 from qreduce.experiments.internal_audit.analysis import summary
-from qreduce.experiments.internal_audit.benchmark import benchmark
 from qreduce.experiments.internal_audit.catalog import (
     INSTANCE_DIRECTORY,
     write_instance_catalog,
@@ -114,9 +112,13 @@ def test_recovery(tmp_path, cap, attempts, works):
     pytest.importorskip("dwave.samplers")
     file = tmp_path / "triangle.txt"
     file.write_text(TRIANGLE)
-    report = benchmark(file, "pair", output_root=tmp_path, overlap_threshold=0.3,
-                       candidate_domain_max_items=cap, max_recovery_attempts=attempts)
-    baseline, reduced = (report["results"][role] for role in ("baseline", "reduced"))
+    baseline_run = run(file, "pair-baseline", output_root=tmp_path)
+    reduced_run = run(file, "pair-reduced", output_root=tmp_path,
+                      max_reduction_rounds=1, mis_solver_id="dwave_simulated_annealing",
+                      policy=InternalAuditGraphPolicy(0.3), candidate_domain_max_items=cap,
+                      max_recovery_attempts=attempts,
+                      recovery_policy_on_domain_too_small="retry_with_larger_domain" if attempts else "fail")
+    baseline, reduced = map(summary, (baseline_run.run_directory, reduced_run.run_directory))
     assert baseline["objective"] == 3
     assert reduced["postcheck_passed"] is works
     assert reduced["instance_hash"] == baseline["instance_hash"]
@@ -124,7 +126,6 @@ def test_recovery(tmp_path, cap, attempts, works):
     if works:
         assert len(records) == 1 and records[0]["expanded_domain_size"] == 2
         assert reduced["residual_binary_free"] == 2 and reduced["covered_areas"] == 3
-        assert reduced["difference_from_baseline"] == reduced["objective"] - 3
     else:
         assert reduced["objective"] is None and reduced["selected_audits"] is None
         assert "uncovered:area_" in reduced["diagnostic"]
@@ -134,24 +135,10 @@ def test_recovery(tmp_path, cap, attempts, works):
             assert records[0]["outcome"] == "exhausted"
 
 
-@pytest.mark.parametrize(("baseline", "reduced", "code"), [
-    ("success", "success", 0),
-    ("success", "partial_success", 0),
-    ("failed", "success", 1),
-    ("success", "failed", 1),
-])
-def test_benchmark_cli_exit_status(monkeypatch, capsys, baseline, reduced, code):
-    results = {"baseline": {"status": baseline}, "reduced": {"status": reduced}}
-    monkeypatch.setattr(benchmark_cli, "benchmark", lambda **kwargs: {"results": results})
-
-    assert benchmark_cli.main(["fixture.txt", "--prefix", "pair"]) == code
-    assert json.loads(capsys.readouterr().out) == {"baseline": baseline, "reduced": reduced}
-
-
 def test_removed_file_cli(tmp_path):
     entry = tmp_path / "removed.txt"
-    result = subprocess.run([sys.executable, "-m", "qreduce.experiments.internal_audit.run",
-                             str(entry), "--run-id", "removed"], check=False, capture_output=True, text=True, timeout=30)
+    result = subprocess.run([sys.executable, "-m", "qreduce.experiments.internal_audit",
+                             "--instance", str(entry), "--run-id", "removed"], check=False, capture_output=True, text=True, timeout=30)
     assert result.returncode == 1 and f"Instance file not found: {entry}" in result.stderr
 
 

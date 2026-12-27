@@ -175,17 +175,72 @@ garantisce di conservarne l'ottimo. La baseline non usa il grafo.
 ## 4. CLI unificata
 
 ```bash
-poetry run python -m qreduce.experiments.portfolio_mv --help
+poetry run python -m qreduce.experiments.portfolio_mv --action run --help
+poetry run python -m qreduce.experiments.portfolio_mv --action catalog-runs
 ```
 
 Esempio classico a 500 asset con rendimenti giornalieri e un ID distinto
 dalla baseline dello studio di stabilità:
 
 ```bash
-poetry run python -m qreduce.experiments.portfolio_mv \
+poetry run python -m qreduce.experiments.portfolio_mv --action run \
   --run-id ptf_500_daily_example --asset-count 500 \
   --max-reduction-rounds 0
 ```
+
+### Azioni remote
+
+Per un nuovo run remoto specificare un numero positivo di round, ad esempio
+`--max-reduction-rounds 1`. Un `--action run` con `--mis-solver-id ibm_cloud_qpu`,
+`pasqal_cloud_emulator` o `aws_braket_hybrid` richiede il consenso esplicito
+`--confirm-remote-submit`, ammesso solo per questi run. L'attesa locale
+non cancella i job remoti.
+
+Per Braket esiste anche `--action preflight --mis-solver-id aws_braket_hybrid`:
+verifica la configurazione senza inviare job e non accetta ID del run,
+consenso remoto, export o certificazione Lean. Usare l'aiuto contestuale per
+preparare preflight, recupero o cancellazione senza contattare i provider:
+
+```bash
+poetry run python -m qreduce.experiments.portfolio_mv --action preflight --mis-solver-id aws_braket_hybrid --help
+poetry run python -m qreduce.experiments.portfolio_mv --action recover --provider braket --help
+poetry run python -m qreduce.experiments.portfolio_mv --action recover --provider ibm --help
+poetry run python -m qreduce.experiments.portfolio_mv --action recover --provider pasqal --help
+poetry run python -m qreduce.experiments.portfolio_mv --action cancel --provider braket --help
+```
+
+Per run, preflight e recupero Braket specificare `--asset-count`,
+`--max-reduction-rounds` positivo e
+le seguenti opzioni:
+
+| Opzioni Braket | Significato |
+|---|---|
+| `--braket-device-arn`, `--braket-region` | ARN esplicito del dispositivo e regione AWS. |
+| `--braket-remote-runtime-seconds`, `--braket-local-wait-seconds` | Limiti dell'esecuzione remota e dell'attesa locale. |
+| `--braket-reps`, `--braket-max-evaluations` | Profondità QAOA e limite delle valutazioni (almeno `2 * reps + 2`). |
+| `--braket-evaluation-shots`, `--braket-final-shots` | Shot per valutazione e campionamento finale. |
+
+| Opzioni Braket facoltative | Significato |
+|---|---|
+| `--braket-profile` | Profilo AWS; se omesso si usa la catena credenziali dell’SDK. |
+| `--braket-instance-type` | Tipo di istanza del job; default `ml.m5.large`. |
+| `--braket-s3-prefix` | Prefisso degli artifact remoti; default `qreduce/braket`. |
+
+- **Braket:** `recover` riusa l'ID e le impostazioni del run originale,
+  incluse le opzioni di export se usate. Non richiede il consenso e non
+  invia job. `--braket-publish-run-id` permette di pubblicare con un ID distinto.
+  `cancel` è disponibile solo per Braket e richiede `--run-id`,
+  `--braket-round-index` (da zero), `--braket-device-arn`, `--braket-region`
+  e `--braket-remote-runtime-seconds` del run originale. Riutilizzare anche
+  le eventuali opzioni non predefinite di profilo, istanza, prefisso S3 e radice.
+- **IBM:** `recover` richiede `--run-id` e legge il journal sotto
+  `--output-root` o da `--ibm-journal`. Si possono specificare
+  `--ibm-round-index` (default 0), `--ibm-evaluation-index` oppure
+  `--ibm-final`, e `--ibm-wait-timeout-seconds` (default 60).
+  `--ibm-reconcile-job-id` riconcilia un invio incerto senza crearne uno nuovo.
+- **Pasqal:** `recover` usa `--pasqal-reference` oppure `--pasqal-batch-id`
+  con `--pasqal-project-id`, senza `--run-id`. Sono facoltativi
+  `--pasqal-profile` e `--pasqal-timeout-seconds` (default 0: una sola lettura).
 
 ## 5. Parametri
 
@@ -193,6 +248,8 @@ poetry run python -m qreduce.experiments.portfolio_mv \
 
 | Opzione | Significato, valori e default |
 |---|---|
+| `--action` | Operazione da eseguire; default `run`. |
+| `--confirm-remote-submit` | Consenso obbligatorio per un nuovo run remoto; vietato nelle altre azioni e nei run locali. |
 | `-h`, `--help` | Mostra la guida ed esce. |
 | `--run-id` | Identificatore non vuoto del run; obbligatorio. |
 | `--log-config` | Percorso della configurazione YAML dei log; se omesso si usa `QREDUCE_LOG_CONFIG` oppure, se non impostata, `data/config/logging.yaml` se presente. |
@@ -228,7 +285,7 @@ I limiti e la cardinalità devono anche permettere di soddisfare il budget di in
 
 | Opzione | Significato, valori e default |
 |---|---|
-| `--mis-solver-id` | Obbligatorio con riduzione attiva: `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`, `ibm_local_simulator`, `ibm_cloud_qpu`. Omettere per la baseline. Il sottocomando `braket` seleziona direttamente il proprio backend. |
+| `--mis-solver-id` | Obbligatorio per un run con riduzione attiva: `dwave_simulated_annealing`, `pasqal_local`, `pasqal_cloud_emulator`, `ibm_local_simulator`, `ibm_cloud_qpu` o `aws_braket_hybrid`. Omettere per la baseline. |
 | `--classical-solver-id` | Solver classico: `scip` (default) o `cplex`. |
 | `--classical-time-limit-seconds` | Limite per singola risoluzione classica, reale finito non negativo; default 60.0 secondi, 0 senza limite per singola risoluzione. Resta applicabile il limite temporale complessivo. |
 | `--ibm-shots` | Numero intero da `1` a `100000` inclusi; default `100` per Aer, `1024` per QPU. Shot per ogni valutazione e, separatamente, per il campionamento finale. Il dispositivo può imporre limiti inferiori. |
@@ -249,7 +306,7 @@ I limiti e la cardinalità devono anche permettere di soddisfare il budget di in
 
 | Opzione | Significato, valori e default |
 |---|---|
-| `--max-reduction-rounds` | Intero non negativo; default 1. Zero disabilita la riduzione, valori maggiori di 1 consentono più round. |
+| `--max-reduction-rounds` | Intero non negativo; default `0`. Zero disabilita la riduzione, valori maggiori di 1 consentono più round. |
 | `--candidate-domain-min-items` | Minimo di elementi nel dominio candidato, intero non negativo; default 1. |
 | `--candidate-domain-max-items` | Massimo di elementi nel dominio candidato, intero non negativo non inferiore al minimo; default il massimo tra 3 e la parte intera inferiore dei tre quinti del numero di asset. |
 | `--num-source-mis-candidates` | Numero massimo di candidati MIS validi da aggregare in un unico dominio per round, intero almeno 1; default 1. Non modifica il numero di letture del backend. |
@@ -287,12 +344,21 @@ aumentare il tetto.
 
 ### Certificazione Lean
 
+| Opzione | Significato, valori e default |
+|---|---|
+| `--certification-mode` | Abilita la certificazione: `certified_bounded` o `certified_exact`. |
+| `--certification-target` | Garanzia sul `domain` (default) o sulla `solution`. |
+| `--max-absolute-loss` | Perdita assoluta nelle unità dell'obiettivo: positiva e obbligatoria per `certified_bounded`; zero o omessa per `certified_exact`. |
+| `--certification-policy` | Politica di adozione: `strict` (default) o `best_effort`. |
+| `--uncertified-exclusion-policy` | `restore_uncertified` (default), `fail` o `allow_heuristic` (richiede `best_effort`). |
+| `--certification-time-limit-seconds` | Limite aggiuntivo in secondi; zero o omesso non impone un limite aggiuntivo. |
+
 La CLI ordinaria di Portfolio MV accetta la certificazione facoltativa con un
-solo round, senza export del modello residuo. I sottocomandi Braket e di recupero
-non la supportano. Senza richiesta il solve resta euristico e non avvia Lean.
+solo round, senza export del modello residuo. Non è disponibile con Braket né
+nelle azioni diverse da `run`. Senza richiesta il solve resta euristico e non avvia Lean.
 Nella UIX statica aprire **02 · Riduzione**, attivare **Abilita certificazione
 matematica** e scegliere la garanzia. Il riepilogo è una richiesta, non un esito.
-I preferiti storici senza questi campi caricano la verifica disattivata.
+Senza questi campi, la configurazione non richiede la verifica.
 
 Preparazione una tantum dalla radice del repository: installare il gruppo
 `experiments` e predisporre Lean 4.24.0 con `lake` nel PATH. Compilare il progetto
@@ -301,7 +367,6 @@ sulla directory assoluta di un build locale fidato dello stesso progetto
 (contiene `lean-toolchain` e `.lake/build/bin/repl` o `repl.exe`).
 
 ```powershell
-poetry install --with experiments
 Push-Location lean
 lake build
 Pop-Location
@@ -310,12 +375,12 @@ Pop-Location
 Esempio nella venv attiva, con un identificatore di run nuovo:
 
 ```powershell
-python -m qreduce.experiments.portfolio_mv --run-id mv_lean_01 --asset-count 12 `
+python -m qreduce.experiments.portfolio_mv --action run --run-id mv_lean_01 --asset-count 12 `
   --mis-solver-id dwave_simulated_annealing --max-reduction-rounds 1 `
   --certification-mode certified_bounded --certification-target domain `
   --max-absolute-loss 0.0001 --certification-policy strict `
   --uncertified-exclusion-policy restore_uncertified --certification-time-limit-seconds 30
-python -m qreduce.experiments.portfolio_mv.run_catalog
+python -m qreduce.experiments.portfolio_mv --action catalog-runs
 ```
 
 - `certified_bounded` richiede una perdita assoluta decimale positiva, nelle

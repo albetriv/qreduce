@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from qreduce.experiments.portfolio_sr.__main__ import _build_parser, _validate_args
+from qreduce.experiments.cli import parse_args
 
 
 @pytest.mark.parametrize("fields", [
@@ -17,7 +17,7 @@ from qreduce.experiments.portfolio_sr.__main__ import _build_parser, _validate_a
     {"csvPath": "/data/prices with spaces.csv", "maxRounds": "0", "classicalTimeout": "0",
      "minSelectedAssets": "1", "maxPositions": "2", "modelExport": True,
      "modelExportPath": "/data/model export.lp"},
-    {"misSolver": "dwave_simulated_annealing", "misNumReads": "100", "misNumSweeps": "200"},
+    {"maxRounds": "1", "misSolver": "dwave_simulated_annealing", "misNumReads": "100", "misNumSweeps": "200"},
     {"lowerBound": "0.05", "misSolver": "dwave_simulated_annealing"},
 ])
 def test_actual_generator_preserves_cli_values(fields):
@@ -81,12 +81,10 @@ console.log(JSON.stringify(vm.runInContext('generateCommand()', context)));
     )
     command = json.loads(completed.stdout)
     tokens = shlex.split(command.replace("\\\n", " "))
-    parser = _build_parser()
-    args = parser.parse_args(tokens[tokens.index("qreduce.experiments.portfolio_sr") + 1:])
+    args = parse_args("portfolio_sr", tokens[tokens.index("qreduce.experiments.portfolio_sr") + 1:])
     if "maxPositions" in fields:
         assert "--max-selected-assets" in tokens
         assert "--max-positions" not in tokens
-    _validate_args(parser, args)
     assert args.run_id == "ui-test"
     if "lowerBound" in fields:
         assert args.lower_bound == 0.05
@@ -95,7 +93,7 @@ console.log(JSON.stringify(vm.runInContext('generateCommand()', context)));
         assert args.max_reduction_rounds == 0
         assert args.classical_time_limit_seconds == 0
         assert args.min_selected_assets == 1
-        assert args.max_positions == 2
+        assert args.max_selected_assets == 2
         assert args.model_export
         assert str(args.model_export_path) == fields["modelExportPath"]
     if "misNumReads" in fields:
@@ -129,14 +127,12 @@ def test_invalid_ticker_list_blocks_copy(tickers):
 def test_explicit_tickers_and_exponent_values_reach_cli():
     result = run_ui({
         "selectionMode": "explicit", "explicitTickers": " AAPL , MSFT ",
-        "misSolver": "dwave_simulated_annealing",
+        "maxRounds": "1", "misSolver": "dwave_simulated_annealing",
         "maxPositions": "2", "targetBinary": "1e1", "numSourceMisCandidates": "1e1",
     })
     assert not result["copyDisabled"], result
     tokens = shlex.split(result["command"])
-    parser = _build_parser()
-    args = parser.parse_args(tokens[tokens.index("qreduce.experiments.portfolio_sr") + 1:])
-    _validate_args(parser, args)
+    args = parse_args("portfolio_sr", tokens[tokens.index("qreduce.experiments.portfolio_sr") + 1:])
     assert args.explicit_tickers == "AAPL,MSFT"
     assert args.asset_count is None
     assert args.target_binary_variables == 10

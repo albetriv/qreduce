@@ -2,7 +2,8 @@
 
 import pytest
 
-from qreduce.experiments.portfolio_mv.__main__ import _build_parser, _validate_args
+from qreduce.experiments.cli import parse_args
+from qreduce.experiments.portfolio_mv.__main__ import main
 from qreduce.experiments.portfolio_mv.inputs import build_synthetic_portfolio_inputs
 
 
@@ -63,32 +64,27 @@ def test_cloud_rejects_invalid_depth(reps):
 
 @pytest.mark.parametrize("options", [[], ["--ibm-qaoa-maxiter", "0"], ["--ibm-qaoa-maxiter", "-1"]])
 def test_cloud_cli_requires_positive_maxiter(options):
-    parser = _build_parser()
-    args = parser.parse_args([
-        "--run-id", "cloud", "--mis-solver-id", "ibm_cloud_qpu", "--ibm-device", "device", *options,
-    ])
     with pytest.raises(SystemExit):
-        _validate_args(parser, args)
+        parse_args("portfolio_mv", [
+            "--run-id", "cloud", "--max-reduction-rounds", "1", "--mis-solver-id", "ibm_cloud_qpu", "--ibm-device", "device",
+            "--confirm-remote-submit", *options,
+        ])
 
 
 def test_cloud_cli_accepts_variational_options():
-    parser = _build_parser()
-    args = parser.parse_args([
-        "--run-id", "cloud", "--mis-solver-id", "ibm_cloud_qpu", "--ibm-device", "device",
-        "--ibm-qaoa-maxiter", "1", "--ibm-qaoa-reps", "3",
+    args = parse_args("portfolio_mv", [
+        "--run-id", "cloud", "--max-reduction-rounds", "1", "--mis-solver-id", "ibm_cloud_qpu", "--ibm-device", "device",
+        "--ibm-qaoa-maxiter", "1", "--ibm-qaoa-reps", "3", "--confirm-remote-submit",
     ])
-    _validate_args(parser, args)
     assert (args.ibm_qaoa_reps, args.ibm_qaoa_maxiter) == (3, 1)
 
 
 def test_cli_parsing_and_validation():
-    parser = _build_parser()
-    args = parser.parse_args(["--run-id", "test", "--mis-solver-id", "ibm_local_simulator", "--ibm-qaoa-reps", "3", "--ibm-qaoa-maxiter", "42"])
-    _validate_args(parser, args)
+    options = ["--run-id", "test", "--ibm-qaoa-reps", "3", "--ibm-qaoa-maxiter", "42"]
+    args = parse_args("portfolio_mv", [*options, "--max-reduction-rounds", "1", "--mis-solver-id", "ibm_local_simulator"])
     assert (args.ibm_qaoa_reps, args.ibm_qaoa_maxiter) == (3, 42)
-    args.mis_solver_id = "dwave_simulated_annealing"
     with pytest.raises(SystemExit):
-        _validate_args(parser, args)
+        parse_args("portfolio_mv", [*options, "--max-reduction-rounds", "1", "--mis-solver-id", "dwave_simulated_annealing"])
 
 
 @pytest.mark.parametrize("solver,extra,shots", [
@@ -109,13 +105,12 @@ def test_execution_propagates_to_runner(monkeypatch, solver, extra, shots):
 
 @pytest.mark.parametrize("selection,expected", [
     ([], {}),
-    (["--evaluation-index", "0"], {"submission_id": "eval:0"}),
-    (["--evaluation-index", "12"], {"submission_id": "eval:12"}),
-    (["--final"], {"submission_id": "final"}),
+    (["--ibm-evaluation-index", "0"], {"submission_id": "eval:0"}),
+    (["--ibm-evaluation-index", "12"], {"submission_id": "eval:12"}),
+    (["--ibm-final"], {"submission_id": "final"}),
 ])
 @pytest.mark.parametrize("reconcile", [False, True])
 def test_recovery_selection(monkeypatch, tmp_path, capsys, selection, expected, reconcile):
-    from qreduce.experiments.portfolio_mv.__main__ import _recover_ibm_main
     from qreduce.solving.mwis import ibm_cloud_qpu_backend
 
     calls = []
@@ -134,12 +129,12 @@ def test_recovery_selection(monkeypatch, tmp_path, capsys, selection, expected, 
 
     monkeypatch.setattr(ibm_cloud_qpu_backend, "IBMCloudQPUMISBackend", Backend)
     argv = [
-        "--run-id", "test", "--round-index", "2", "--journal", str(tmp_path / "journal.sqlite3"),
+        "--run-id", "test", "--ibm-round-index", "2", "--ibm-journal", str(tmp_path / "journal.sqlite3"),
         "--ibm-wait-timeout-seconds", "0", *selection,
     ]
     if reconcile:
-        argv += ["--reconcile-job-id", "job-123"]
-    assert _recover_ibm_main(argv) == 0
+        argv += ["--ibm-reconcile-job-id", "job-123"]
+    assert main(["--action", "recover", "--provider", "ibm", *argv]) == 0
     assert calls == [(
         "reconcile" if reconcile else "recover",
         ("test", 2, "job-123") if reconcile else ("test", 2),
@@ -149,13 +144,12 @@ def test_recovery_selection(monkeypatch, tmp_path, capsys, selection, expected, 
 
 
 @pytest.mark.parametrize("selection", [
-    ["--evaluation-index", "-1"],
-    ["--evaluation-index", "1.5"],
-    ["--evaluation-index", "abc"],
-    ["--evaluation-index", "0", "--final"],
+    ["--ibm-evaluation-index", "-1"],
+    ["--ibm-evaluation-index", "1.5"],
+    ["--ibm-evaluation-index", "abc"],
+    ["--ibm-evaluation-index", "0", "--ibm-final"],
 ])
 def test_recovery_rejects_invalid_selection(monkeypatch, selection):
-    from qreduce.experiments.portfolio_mv.__main__ import _recover_ibm_main
     from qreduce.solving.mwis import ibm_cloud_qpu_backend
 
     def unexpected_backend(**kwargs):
@@ -163,5 +157,5 @@ def test_recovery_rejects_invalid_selection(monkeypatch, selection):
 
     monkeypatch.setattr(ibm_cloud_qpu_backend, "IBMCloudQPUMISBackend", unexpected_backend)
     with pytest.raises(SystemExit) as exc:
-        _recover_ibm_main(["--run-id", "test", *selection])
+        main(["--action", "recover", "--provider", "ibm", "--run-id", "test", *selection])
     assert exc.value.code == 2

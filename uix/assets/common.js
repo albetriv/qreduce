@@ -249,9 +249,6 @@ var QReduceCommon = (function () {
       if (arg.isFlag && arg.value === true) {
         // Boolean flag without value
         parts.push(arg.flag);
-      } else if (arg.isPositional) {
-        // Positional argument (no flag)
-        parts.push(quote(String(arg.value)));
       } else if (arg.value !== true) {
         // Flag with value
         parts.push(arg.flag + " " + quote(String(arg.value)));
@@ -832,8 +829,7 @@ var QReduceCommon = (function () {
     var host = document.querySelector("aside.summary");
     if (!form || !host || $("favoritesPanel")) return;
     // The D-Wave-only configurator starts with a separate local archive.
-    var key = ["portfolio_sr", "facility_location", "internal_audit"].includes(family) ? "qreduce.uix.favorites.v2." + family
-      : "qreduce.uix.favorites.v1." + family;
+    var key = "qreduce.uix.favorites.v3." + family;
     var storage = null;
     var blocked = false;
     var entries = [];
@@ -920,14 +916,8 @@ var QReduceCommon = (function () {
       }
       throw new Error("Valore incompatibile: instancePath. Nessuna corrispondenza univoca nel catalogo delle istanze.");
     }
-    function hasRemovedGeneratorSelector(savedFields, command) {
-      if (Object.prototype.hasOwnProperty.call(savedFields, "dataGeneratorVersion")) return true;
-      // Check the original snapshot too, without matching text inside a quoted value.
-      var words = command.match(/(?:[^\s'"\\]+|'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[^\r\n])+/g) || [];
-      return words.some(function (word) { return /^['"]?--data-generator-version(?:=|['"]?$)/.test(word); });
-    }
     function envelope(items) {
-      return { application: "qreduce-uix-favorites", version: 1, family: family,
+      return { application: "qreduce-uix-favorites", version: 2, family: family,
         entries: items.slice().sort(function (a, b) { return a.name.localeCompare(b.name, "it", { sensitivity: "base", numeric: true }); }).map(function (item) {
           var values = Object.create(null);
           Object.keys(item.fields).sort().forEach(function (id) { values[id] = item.fields[id]; });
@@ -935,7 +925,7 @@ var QReduceCommon = (function () {
         }) };
     }
     function validateArchive(data) {
-      if (!data || data.application !== "qreduce-uix-favorites" || data.version !== 1 ||
+      if (!data || data.application !== "qreduce-uix-favorites" || data.version !== 2 ||
           data.family !== family || !Array.isArray(data.entries) || data.entries.length > 1000) {
         throw new Error("Formato, versione o configuratore incompatibile.");
       }
@@ -949,30 +939,10 @@ var QReduceCommon = (function () {
         if (names.has(normalized(item.name))) throw new Error("Nomi duplicati nell'archivio.");
         names.add(normalized(item.name));
         var savedFields = Object.assign(Object.create(null), item.fields);
-        if (family === "portfolio_sr" && savedFields.misSolver === "" && Number(savedFields.maxRounds) === 0) {
-          // Legacy baseline favorites had no MIS choice, and still emit no MIS flags.
-          savedFields.misSolver = sharpeUiSolver;
-        }
-        if (family === "portfolio_mv") {
-          if (hasRemovedGeneratorSelector(savedFields, item.command)) {
-            return { name: item.name.trim(), format: item.format, command: item.command,
-              fields: savedFields, archived: true };
-          }
-          delete savedFields.braketRoleArn;
-          delete savedFields.braketBucket;
-          delete savedFields.braketSv1Run;
-          delete savedFields.braketQpuBudgetNote;
-        }
-        var missingAllowed = fields.filter(function (field) {
-          return !Object.prototype.hasOwnProperty.call(savedFields, field.id) &&
-            (field.hasAttribute("data-favorite-default") ||
-              (family === "portfolio_mv" && field.id === "numSourceMisCandidates"));
-        });
-        if (Object.keys(savedFields).length !== fields.length - missingAllowed.length) {
+        if (Object.keys(savedFields).length !== fields.length) {
           throw new Error("Campi incompatibili con questa versione del configuratore.");
         }
         fields.forEach(function (field) {
-          if (missingAllowed.includes(field)) return;
           if (!Object.prototype.hasOwnProperty.call(savedFields, field.id)) {
             throw new Error("Campo mancante: " + field.id);
           }
@@ -989,7 +959,7 @@ var QReduceCommon = (function () {
             throw new Error("Valore incompatibile: " + field.id);
           }
         });
-        return { name: item.name.trim(), format: item.format, command: item.command, fields: savedFields };
+        return { name: item.name.trim(), format: item.format, command: /(?:^|\s)--confirm-remote-submit(?:[\s=]|$)/.test(item.command) ? "" : item.command, fields: savedFields };
       });
     }
     function refresh() {
@@ -1001,7 +971,7 @@ var QReduceCommon = (function () {
       entries.forEach(function (entry) {
         var option = document.createElement("option");
         option.value = entry.name;
-        option.textContent = entry.name + (entry.archived ? " (storico, non caricabile)" : "");
+        option.textContent = entry.name;
         list.appendChild(option);
       });
       if (!entries.length) {
@@ -1017,7 +987,7 @@ var QReduceCommon = (function () {
     }
     function selectionChanged() {
       var selected = entries.find(function (entry) { return entry.name === list.value; });
-      $("loadFavorite").disabled = !selected || selected.archived === true;
+      $("loadFavorite").disabled = !selected;
       $("deleteFavorite").disabled = !selected;
     }
     function syncSave() {
@@ -1099,10 +1069,6 @@ var QReduceCommon = (function () {
       if ($("saveFavorite").disabled) return;
       var name = nameInput.value.trim();
       var existing = entries.find(function (item) { return normalized(item.name) === normalized(name); });
-      if (existing && existing.archived) {
-        message("Il nome appartiene a un preferito storico. Usa un altro nome per conservarlo.");
-        return;
-      }
       if (existing && !window.confirm('Sovrascrivere il preferito "' + existing.name + '"?')) return;
       var values = Object.create(null);
       fields.forEach(function (field) { values[field.id] = field.type === "checkbox" ? field.checked : field.value; });
@@ -1113,20 +1079,8 @@ var QReduceCommon = (function () {
     });
     $("loadFavorite").addEventListener("click", function () {
       var entry = entries.find(function (item) { return item.name === list.value; });
-      if (!entry || entry.archived) return;
+      if (!entry) return;
       entry = validateArchive(envelope([entry]))[0];
-      // Legacy MV favorites predate this optional field. Do not inherit the
-      // previous configuration's candidate count when restoring them.
-      if (family === "portfolio_mv" && !Object.prototype.hasOwnProperty.call(entry.fields, "numSourceMisCandidates")) {
-        fieldMap.get("numSourceMisCandidates").value = "";
-      }
-      fields.forEach(function (field) {
-        if (field.hasAttribute("data-favorite-default") && !Object.prototype.hasOwnProperty.call(entry.fields, field.id)) {
-          var fallback = field.getAttribute("data-favorite-default");
-          if (field.type === "checkbox") field.checked = fallback === "true";
-          else field.value = fallback;
-        }
-      });
       form.querySelectorAll("input[data-favorite-ignore]").forEach(function (field) { field.checked = false; });
       Object.keys(entry.fields).forEach(function (id) {
         var field = fieldMap.get(id);
@@ -1190,9 +1144,7 @@ var QReduceCommon = (function () {
             next.push(entry);
           });
           if (next.length > 1000) throw new Error("Limite di 1000 preferiti.");
-          var archivedCount = imported.filter(function (entry) { return entry.archived; }).length;
-          commit(next, "Importati " + imported.length + " preferiti." +
-            (archivedCount ? " Storici non caricabili: " + archivedCount + "." : ""));
+          commit(next, "Importati " + imported.length + " preferiti.");
         } catch (error) {
           message("Importazione rifiutata: " + error.message);
         }

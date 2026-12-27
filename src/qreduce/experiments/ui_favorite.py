@@ -6,12 +6,11 @@ rather than silently discarded. The UI owns the favorite archive schema.
 
 from __future__ import annotations
 
-import argparse
-import json
-import math
+import io
 import re
 import shlex
-from pathlib import Path, PureWindowsPath
+from contextlib import redirect_stderr
+from pathlib import PureWindowsPath
 
 _COMMON = {
     "run-id": "runId",
@@ -21,8 +20,6 @@ _COMMON = {
     "model-export": "modelExport",
 }
 _PORTFOLIO = {
-    "ibm-shots": "ibmShots",
-    "ibm-seed": "ibmSeed",
     "asset-count": "assetCount",
     "lower-bound": "lowerBound",
     "upper-bound": "upperBound",
@@ -38,10 +35,12 @@ _PORTFOLIO = {
     "classical-solver-id": "classicalSolver",
     "mis-embedding-profile": "embeddingProfile",
     "mis-chain-strength": "misChainStrength",
-    "pasqal-shots": "pasqalShots",
     "model-export-path": "modelExportPath",
 }
 _MV = {
+    "ibm-shots": "ibmShots",
+    "ibm-seed": "ibmSeed",
+    "pasqal-shots": "pasqalShots",
     "risk-aversion": "riskAversion",
     "generation-seed": "generationSeed",
     "observation-count": "observationCount",
@@ -69,15 +68,17 @@ _CERTIFICATION = {
     "certification-time-limit-seconds": "certificationTimeLimitSeconds",
 }
 _BRAKET = {
-    "device-arn": "braketCustomArn",
-    "region": "braketRegion",
-    "profile": "braketProfile",
-    "reps": "braketReps",
-    "max-evaluations": "braketMaxEvaluations",
-    "evaluation-shots": "braketEvaluationShots",
-    "final-shots": "braketFinalShots",
-    "local-wait-seconds": "braketLocalWaitSeconds",
-    "remote-runtime-seconds": "braketRemoteRuntimeSeconds",
+    "braket-device-arn": "braketCustomArn",
+    "braket-region": "braketRegion",
+    "braket-profile": "braketProfile",
+    "braket-instance-type": "braketInstanceType",
+    "braket-s3-prefix": "braketS3Prefix",
+    "braket-reps": "braketReps",
+    "braket-max-evaluations": "braketMaxEvaluations",
+    "braket-evaluation-shots": "braketEvaluationShots",
+    "braket-final-shots": "braketFinalShots",
+    "braket-local-wait-seconds": "braketLocalWaitSeconds",
+    "braket-remote-runtime-seconds": "braketRemoteRuntimeSeconds",
 }
 _BRAKET_SOLVER = "aws_braket_hybrid"
 _SV1_ARN = "arn:aws:braket:::device/quantum-simulator/amazon/sv1"
@@ -93,6 +94,8 @@ _SR = {
     "random-seed": "randomSeed",
     "max-selected-assets": "maxPositions",
     "sector-min": "sectorMin",
+    "clique-max-distance": "cliqueMaxDistance",
+    "clique-max-size": "cliqueMaxSize",
     "sector-max": "sectorMax",
     "edge-mode": "edgeMode",
     "near-duplicate-max-return-diff": "returnDiff",
@@ -106,6 +109,7 @@ _SR = {
     "classical-time-limit-seconds": "classicalTimeout",
 }
 _FACILITY = {
+    "instance": "instancePath",
     "max-reduction-rounds": "rounds",
     "classical-solver-id": "solver",
     "mis-solver-id": "misSolver",
@@ -156,7 +160,7 @@ _DEFAULTS = {
         "upperBound": "0.7",
         "minSelectedAssets": "",
         "maxSelectedAssets": "",
-        "maxRounds": "1",
+        "maxRounds": "0",
         "edgeMode": "near_duplicate",
         "correlationThreshold": "0.90",
         "returnDifference": "0.10",
@@ -191,6 +195,8 @@ _DEFAULTS = {
         "braketCustomArn": "",
         "braketRegion": "",
         "braketProfile": "",
+        "braketInstanceType": "ml.m5.large",
+        "braketS3Prefix": "qreduce/braket",
         "braketReps": "1",
         "braketMaxEvaluations": "12",
         "braketEvaluationShots": "128",
@@ -219,11 +225,13 @@ _DEFAULTS = {
         "riskFreeRate": "0.0",
         "sectorMin": "",
         "sectorMax": "",
-        "maxRounds": "1",
+        "maxRounds": "0",
         "edgeMode": "near_duplicate",
         "correlationThreshold": "0.80",
         "returnDiff": "0.15",
         "varianceDiff": "0.15",
+        "cliqueMaxDistance": "0.48",
+        "cliqueMaxSize": "8",
         "minItems": "",
         "maxItems": "",
         "maxRuntime": "120",
@@ -241,9 +249,6 @@ _DEFAULTS = {
         "embeddingProfile": "",
         "chainStrengthMode": "auto",
         "misChainStrength": "",
-        "pasqalShots": "100",
-        "ibmShots": "",
-        "ibmSeed": "",
         "modelExport": False,
         "modelExportPath": "",
     },
@@ -278,6 +283,7 @@ _DEFAULTS = {
         "chainStrengthMode": "auto",
         "misChainStrength": "",
         "modelExport": False,
+        "modelExportPath": "",
     },
 }
 _DEFAULTS["internal_audit"] = {
@@ -287,48 +293,11 @@ _DEFAULTS["internal_audit"] = {
 _MODULES = {
     "qreduce.experiments.portfolio_mv": "portfolio_mv",
     "qreduce.experiments.portfolio_sr": "portfolio_sr",
-    "qreduce.experiments.facility_location.run": "facility_location",
-    "qreduce.experiments.internal_audit.run": "internal_audit",
+    "qreduce.experiments.facility_location": "facility_location",
+    "qreduce.experiments.internal_audit": "internal_audit",
 }
 
-_SELECTS = {
-    "edgeMode": {"near_duplicate", "correlation_only"},
-    "domainRecovery": {"fail", "retry_with_larger_domain"},
-    "infeasibleRecovery": {"fail", "retry_with_larger_domain"},
-    "recoveryDomainTooSmall": {"fail", "retry_with_larger_domain"},
-    "recoveryInfeasible": {"fail", "retry_with_larger_domain"},
-    "classicalSolver": {"scip", "cplex"},
-    "solver": {"scip", "cplex"},
-    "returnConvention": {"log", "simple"},
-    "selectionOrder": {"alphabetical", "sharpe_descending", "random"},
-    "embeddingProfile": {"", "none", "pegasus_p16", "zephyr_z12"},
-}
-_SOLVERS = {
-    "portfolio_mv": {
-        _BRAKET_SOLVER,
-        "dwave_simulated_annealing",
-        "pasqal_local",
-        "pasqal_cloud_emulator",
-        "ibm_local_simulator",
-        "ibm_cloud_qpu",
-    },
-    "portfolio_sr": {
-        "dwave_simulated_annealing",
-    },
-    "facility_location": {"dwave_simulated_annealing"},
-    "internal_audit": {"dwave_simulated_annealing"},
-}
-
-
-def _validate_braket_fields(fields, seen, rounds):
-    required = (set(_BRAKET) - {"profile"}) | {"asset-count"}
-    if missing := required - seen:
-        raise ValueError(f"Missing Braket options: {', '.join(sorted(missing))}")
-    if rounds <= 0 or fields["misSolver"] != _BRAKET_SOLVER:
-        raise ValueError("Braket requires its MIS solver and active reduction")
-    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9_-]{0,48}[A-Za-z0-9])?", fields["runId"]):
-        raise ValueError("Invalid Braket run ID")
-
+def _restore_braket_fields(fields):
     arn, region = fields["braketCustomArn"], fields["braketRegion"]
     if not re.fullmatch(r"[a-z]{2}(?:-[a-z0-9]+)+-[0-9]+", region):
         raise ValueError("Invalid Braket region")
@@ -343,18 +312,12 @@ def _validate_braket_fields(fields, seen, rounds):
         fields["braketDevice"] = "custom"
     if fields["braketProfile"].startswith("-") or fields["braketProfile"] != fields["braketProfile"].strip():
         raise ValueError("Invalid Braket profile")
-    for flag in required & _BRAKET.keys() - {"device-arn", "region", "local-wait-seconds"}:
+    for flag in ("braket-reps", "braket-max-evaluations", "braket-evaluation-shots",
+                 "braket-final-shots", "braket-remote-runtime-seconds"):
         value = int(fields[_BRAKET[flag]])
         if not 1 <= value <= 2**53 - 1:
             raise ValueError(f"--{flag} must be a positive safe integer")
         fields[_BRAKET[flag]] = str(value)
-    wait = float(fields["braketLocalWaitSeconds"])
-    if not math.isfinite(wait) or wait <= 0:
-        raise ValueError("Braket local wait must be finite and positive")
-    if int(fields["braketMaxEvaluations"]) < 2 * int(fields["braketReps"]) + 2:
-        raise ValueError("Braket evaluation budget is too small for QAOA depth")
-    if int(fields["numSourceMisCandidates"] or "1") > int(fields["braketFinalShots"]):
-        raise ValueError("Braket final shots must cover the requested MIS candidates")
 
 
 def _restore_certification(fields, seen, rounds):
@@ -384,7 +347,12 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
 
     Only literal POSIX shell words are accepted; shell expansion is not performed.
     """
-    words = shlex.split(command, comments=False, posix=True)
+    # UIX multiline commands insert a continuation before each option.
+    lines = command.splitlines()
+    shell_command = "".join(
+        line[:-1] if line.endswith(" \\") else line + "\n" for line in lines
+    )
+    words = shlex.split(shell_command, comments=False, posix=True)
     launcher = words[:2] if words[:2] == ["poetry", "run"] else []
     if words[:2] == ["poetry", "run"]:
         words = words[2:]
@@ -403,21 +371,15 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         mapping.update(_MV if family == "portfolio_mv" else _SR)
     invocation = words[:3]
     words = words[3:]
-    braket_action = None
-    if family == "portfolio_mv" and words[:1] == ["braket"]:
-        if words[1:2] not in (["preflight"], ["submit"]):
-            raise ValueError("Only generic Braket preflight and submit are supported by the UI favorite")
-        braket_action = words[1]
-        words = words[2:]
+    if family == "portfolio_mv":
         mapping.update(_BRAKET)
-        fields["misSolver"] = _BRAKET_SOLVER
-    elif family == "portfolio_mv":
         mapping.update(_CERTIFICATION)
-    favorite_options = []
     if family in _INSTANCE_FAMILIES:
-        if not words or words[0].startswith("-"):
-            raise ValueError("Experiment command requires an instance path")
-        fields["instancePath"] = words.pop(0)
+        mapping["model-export-path"] = "modelExportPath"
+    favorite_options = []
+    preflight_options = []
+    action = "run"
+    confirmed = False
     seen = set()
     while words:
         token = words.pop(0)
@@ -427,14 +389,19 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         if flag in seen:
             raise ValueError(f"Duplicate option: --{flag}")
         seen.add(flag)
-        if flag == "confirm-budget" and braket_action == "submit" and not separator:
+        if flag == "confirm-remote-submit" and not separator:
+            confirmed = True
             continue  # Consent is never part of a reusable favorite, even as command text.
+        if flag == "action":
+            action = value if separator else words.pop(0) if words else ""
+            if action not in {"run", "preflight"}:
+                raise ValueError("Only run and Braket preflight commands can be saved as favorites")
+            continue
         if family == "portfolio_mv" and flag == "data-generator-version":
             raise ValueError(
                 "Removed option --data-generator-version: this command cannot be reproduced "
                 "with the current generator. Recreate it before running."
             )
-        favorite_options.append(token)
         if flag == "pasqal-emulator-service" and family == "portfolio_mv":
             target = None
         elif flag in mapping:
@@ -444,170 +411,73 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         if target in {"modelExport", "protectAll"}:
             if separator:
                 raise ValueError(f"Flag takes no value: --{flag}")
+            favorite_options.append(token)
+            if flag != "model-export":
+                preflight_options.append(token)
             fields[target] = True
             continue
         if not separator:
             if not words or words[0].startswith("--"):
                 raise ValueError(f"Missing value for --{flag}")
             value = words.pop(0)
-            favorite_options.append(value)
         if not value:
             raise ValueError(f"Empty value for --{flag}")
+        favorite_options.append(f"--{flag}={value}" if separator else f"--{flag}")
+        if not separator:
+            favorite_options.append(value)
+        if flag not in {"run-id", "output-root", "model-export-path"}:
+            preflight_options.extend(favorite_options[-(1 if separator else 2):])
         if target is None:
             if value != "emu_free":
                 raise ValueError("UI only supports the emu_free Pasqal service")
         else:
             fields[target] = value
-    if "run-id" not in seen or not fields["runId"].strip():
-        raise ValueError("A non-empty --run-id is required")
+    from .cli import parse_args
+
+    argv = ["--action", action, *favorite_options]
+    if confirmed:
+        argv.append("--confirm-remote-submit")
+    stderr = io.StringIO()
+    try:
+        with redirect_stderr(stderr):
+            args = parse_args(family, argv)
+    except SystemExit as exc:
+        if exc.code != 2:
+            raise
+        raise ValueError(stderr.getvalue().strip().splitlines()[-1]) from None
+
     if "explicit-tickers" in seen:
-        if seen & {"asset-count", "selection-order", "random-seed"}:
-            raise ValueError(
-                "Explicit tickers cannot be combined with count selection options"
-            )
         fields["selectionMode"] = "explicit"
     if "mis-chain-strength" in seen:
         fields["chainStrengthMode"] = "manual"
-    if family in _INSTANCE_FAMILIES:
-        if family == "internal_audit":
-            from .internal_audit.run import parse_args
-        else:
-            from .facility_location.run import parse_args
-
-        parse_args([fields["instancePath"], *favorite_options])
-    for field, choices in _SELECTS.items():
-        if field in fields and fields[field] not in choices:
-            raise ValueError(f"Unsupported {field}: {fields[field]}")
-    rounds_key = "rounds" if family in _INSTANCE_FAMILIES else "maxRounds"
-    try:
-        rounds = int(fields[rounds_key])
-    except ValueError as exc:
-        raise ValueError("Reduction rounds must be a non-negative integer") from exc
-    if rounds < 0:
-        raise ValueError("Reduction rounds must be a non-negative integer")
     if seen.intersection(_CERTIFICATION):
-        _restore_certification(fields, seen, rounds)
-    if fields["misSolver"] and fields["misSolver"] not in _SOLVERS[family]:
-        raise ValueError(f"Unsupported misSolver: {fields['misSolver']}")
-    if rounds and not fields["misSolver"]:
-        raise ValueError("An explicit MIS solver is required when reduction is active")
-    if family == "portfolio_sr" and not fields["misSolver"]:
-        # The sole option remains selected even when the baseline disables the control.
+        _restore_certification(fields, seen, args.max_reduction_rounds)
+    if family == "portfolio_sr":
         fields["misSolver"] = "dwave_simulated_annealing"
-    if family == "portfolio_sr" and fields["embeddingProfile"] == "none":
-        raise ValueError("The SR UI represents no embedding as an empty value")
-    if (
-        "pasqal-emulator-service" in seen
-        and fields["misSolver"] != "pasqal_cloud_emulator"
-    ):
-        raise ValueError("Pasqal emulator service requires the cloud solver")
-    solver = fields["misSolver"]
-    if braket_action:
-        _validate_braket_fields(fields, seen, rounds)
-        command = shlex.join([*launcher, *invocation, "braket", "preflight", *favorite_options])
-    elif solver == _BRAKET_SOLVER:
-        raise ValueError("Braket requires its explicit subcommand")
-    dwave_options = {
-        "mis-num-reads",
-        "mis-num-sweeps",
-        "mis-embedding-profile",
-        "mis-chain-strength",
-    }
-    if seen & dwave_options and solver != "dwave_simulated_annealing":
-        raise ValueError("D-Wave options require the D-Wave solver")
-    if "mis-chain-strength" in seen and fields["embeddingProfile"] not in {
-        "pegasus_p16",
-        "zephyr_z12",
-    }:
-        raise ValueError("Manual chain strength requires an embedding profile")
-    if "pasqal-shots" in seen and solver not in {
-        "pasqal_local",
-        "pasqal_cloud_emulator",
-    }:
-        raise ValueError("Pasqal shots require a Pasqal solver")
-    if seen & {
-        "ibm-shots", "ibm-seed", "ibm-device", "ibm-wait-timeout-seconds",
-        "ibm-qaoa-reps", "ibm-qaoa-maxiter",
-    }:
-        if solver not in {"ibm_local_simulator", "ibm_cloud_qpu"}:
-            raise ValueError("IBM options require an IBM solver")
-        if ("ibm-seed" in seen and solver != "ibm_local_simulator") or (
-            seen & {"ibm-device", "ibm-wait-timeout-seconds"}
-            and solver != "ibm_cloud_qpu"
-        ):
-            raise ValueError("IBM options do not match the selected solver")
-    if solver == "ibm_cloud_qpu" and not fields["ibmDevice"].strip():
-        raise ValueError("IBM cloud solver requires --ibm-device")
-    if family not in _INSTANCE_FAMILIES and not rounds:
-        reduction_flags = dwave_options | {
-            "mis-solver-id",
-            "pasqal-shots",
-            "pasqal-emulator-service",
-            "ibm-shots",
-            "ibm-seed",
-            "ibm-device",
-            "ibm-wait-timeout-seconds",
-            "ibm-qaoa-reps",
-            "ibm-qaoa-maxiter",
-            "graph-edge-mode",
-            "edge-mode",
-            "correlation-threshold",
-            "near-duplicate-max-relative-return-difference",
-            "near-duplicate-max-relative-variance-difference",
-            "near-duplicate-max-return-diff",
-            "near-duplicate-max-variance-diff",
-            "candidate-domain-min-items",
-            "candidate-domain-max-items",
-            "target-binary-variables",
-            "min-reduction-ratio",
-            "num-source-mis-candidates",
-            "recovery-policy-on-domain-too-small",
-            "recovery-policy-on-infeasible",
-            "max-recovery-attempts",
-        }
-        if seen & reduction_flags:
-            raise ValueError(
-                "Reduction options cannot be restored when reduction is disabled"
-            )
+        if fields["embeddingProfile"] == "none":
+            fields["embeddingProfile"] = ""
+    if args.mis_solver_id == _BRAKET_SOLVER:
+        _restore_braket_fields(fields)
+        action = "preflight"
+        # The snapshot is safe to copy; run-only fields remain available in the form.
+        favorite_options = preflight_options
+    archived_command = (
+        "" if args.mis_solver_id in {"ibm_cloud_qpu", "pasqal_cloud_emulator"}
+        else shlex.join([*launcher, *invocation, "--action", action, *favorite_options])
+    )
     name = fields["runId"] if name is None else name
     if not name.strip() or len(name.encode("utf-16-le")) // 2 > 160:
         raise ValueError("Favorite name must contain 1 to 160 characters")
     return {
         "application": "qreduce-uix-favorites",
-        "version": 1,
+        "version": 2,
         "family": family,
         "entries": [
             {
                 "name": name.strip(),
                 "format": "multiline" if "\n" in command else "inline",
-                "command": command,
+                "command": archived_command,
                 "fields": dict(sorted(fields.items())),
             }
         ],
     }
-
-
-def main() -> None:
-    """Write a favorites archive to a file or standard output."""
-    parser = argparse.ArgumentParser(
-        description="Convert a CLI command to a UI favorites JSON archive"
-    )
-    parser.add_argument("command", help="Quoted experiment command (not executed)")
-    parser.add_argument("--name", help="Favorite name; defaults to run ID")
-    parser.add_argument(
-        "-o", "--output", type=Path, help="Output JSON file; default is stdout"
-    )
-    args = parser.parse_args()
-    try:
-        archive = favorite_from_command(args.command, args.name)
-        text = json.dumps(archive, ensure_ascii=False, indent=2) + "\n"
-        if args.output:
-            args.output.write_text(text, encoding="utf-8")
-        else:
-            print(text, end="")
-    except (ValueError, OSError) as exc:
-        parser.error(str(exc))
-
-
-if __name__ == "__main__":
-    main()

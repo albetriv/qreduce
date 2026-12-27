@@ -83,27 +83,14 @@ sweep. Due precedenti tentativi SR con embedding Pegasus e Zephyr, entrambi
 simulati, non hanno prodotto candidati MIS validi e non sono usati come centri.
 Non sono quindi disponibili due configurazioni SR favorevoli per questo piano.
 
-## Riproduzione e visualizzazione
+## Consultazione degli artefatti
 
-Dalla radice del repository, con i gruppi Poetry `experiments` e `notebooks`,
-usare il runner di correlazione su una radice separata. Il centro e la
-baseline sono input, non vengono sovrascritti:
-
-```bash
-poetry run python -m qreduce.experiments.portfolio_stability sr250 --outputs RADICE_SWEEP
-```
-
-Il runner di correlazione è riservato al caso SR 250.
-Servono la baseline e il centro del caso corrispondente. Il comando usa il `command_line.txt` del centro,
-cambiando soltanto soglia, ID e root di pubblicazione. Per calcolare punti
-mancanti, la configurazione risolta dalla CLI corrente deve coincidere con quella
-del centro, escluso l'ID del run. Il runner verifica tutti i nuovi comandi prima
-di avviare qualunque punto. In caso di incompatibilità, usare una radice separata
-con ancore prodotte dalla CLI corrente. Non sostituisce il backend e non modifica
-gli artefatti esistenti, che restano consultabili.
-Il watchdog esterno predefinito
-è 150 secondi per nuovo punto (`--timeout`); non modifica i limiti impostati
-nel solver. Non servono servizi cloud o QPU.
+I risultati storici rimangono consultabili tramite i loader di analisi. Non
+esiste più una CLI pubblica per ripetere uno sweep. Per eseguire un nuovo
+punto, usare `--action run` nella [CLI MV](portfolio-mv.md#4-cli-unificata)
+o [SR](portfolio-sr.md#4-cli-unificata) con le opzioni correnti, un ID distinto
+e preferibilmente una radice separata (`--output-root`). Usare la configurazione
+registrata come riferimento, senza rieseguire alla cieca `command_line.txt`.
 Le ripetizioni SR sono coerenti rispetto ai criteri, ma possono differire
 nelle ultime cifre dell'obiettivo ricalcolato; non si assume riproducibilità
 bit per bit.
@@ -111,18 +98,9 @@ bit per bit.
 ### Notebook MV da 250 asset
 
 Aprire [il notebook a 250 asset](../../notebooks/experiments/portfolio_mv/ptf_250_stability.ipynb).
-Dalla radice del repository, il runner permette di riprodurre tutti gli assi
-del notebook o un sottoinsieme con `--axis` ripetibile:
-
-```bash
-poetry run python -m qreduce.experiments.portfolio_mv.stability
-poetry run python -m qreduce.experiments.portfolio_mv.stability --axis cap --axis variance
-```
-
-La root predefinita è `outputs/portfolio_mv`. Tutti i nuovi run, compresi
-i due riferimenti, sono pubblicati nella sottocartella `stability/`.
-Il runner può ancora riusare i run storici presenti direttamente alla root.
-Lo studio completo pubblica 26 manifest: cinque baseline SCIP senza riduzione né MIS (`ptf_250_daily_classic`
+Il loader legge i punti in `outputs/portfolio_mv/stability/` o direttamente
+in `outputs/portfolio_mv` per gli artefatti storici.
+Lo studio completo comprende 26 manifest: cinque baseline SCIP senza riduzione né MIS (`ptf_250_daily_classic`
 e `ptf_250_daily_graph_stability_classic_seed_<seed>`) e 21 run ridotti (`ptf_250_daily_graph_reduce`
 e `ptf_250_daily_graph_stability_reduce_<asse>_<valore>`). I ridotti usano `dwave_simulated_annealing`
 in locale, con 1.000 letture, 1.000 sweep e seed MIS 17, senza embedding,
@@ -145,15 +123,10 @@ riporta e «—» se il solver non è stato eseguito o il dato non è disponibil
 L'indicatore e il gap riguardano il modello risolto: completo per le baseline,
 residuo per i run ridotti. La baseline comune è ammissibile secondo il
 postcheck e SCIP riporta `optimal` con gap zero sul modello completo.
-Il runner riutilizza i run già pubblicati; per un ricalcolo da zero senza
-modificare gli artefatti del notebook, usare `--output-root` con una radice
-vuota. Il runner verifica le configurazioni già pubblicate rispetto al
-preset corrente, anche quando non mancano punti.
 
-### Notebook MV da 500 asset
+### Studio MV da 500 asset
 
-Aprire [`ptf_500_stability.ipynb`](../../notebooks/experiments/portfolio_mv/ptf_500_stability.ipynb)
-per tabelle e grafici. I quattro sweep a problema fisso condividono il
+I quattro sweep a problema fisso condividono il
 riferimento ridotto `ptf_500_daily_graph_reduce` e la baseline SCIP `ptf_500_daily_classic`.
 Il grafo `near_duplicate` rende attive entrambe le tolleranze relative.
 Cambiano soltanto i parametri del grafo o il tetto post-MIS, non il sampler:
@@ -170,27 +143,13 @@ cinque sono baseline SCIP senza MIS e 21 usano D-Wave locale (1.000 letture,
 seguono `ptf_500_daily_graph_stability_classic_seed_<seed>` e
 `ptf_500_daily_graph_stability_reduce_<asse>_<valore>`.
 
-Dalla radice del repository, per eseguire tutti gli assi o un sottoinsieme:
-
-```bash
-poetry run python -m qreduce.experiments.portfolio_mv.stability_500
-poetry run python -m qreduce.experiments.portfolio_mv.stability_500 --axis cap --axis seed
-poetry run python -m qreduce.experiments.portfolio_mv.stability_500 --output-root RADICE_VUOTA --jobs 3
-```
-
-Il runner non usa comandi storici: costruisce i run dal preset e controlla
-la configurazione e gli input dei run già presenti prima di riusarli. La
-root predefinita è `outputs/portfolio_mv`. Il budget di pipeline è di 360 s;
-SCIP ha 300 s in ogni baseline e 120 s in ogni run ridotto. `--jobs` limita
-i run locali in parallelo (uno per impostazione predefinita). Lo scostamento
+Il budget di pipeline dello studio è di 360 s; SCIP ha 300 s in ogni
+baseline e 120 s in ogni run ridotto. Lo scostamento
 da un incumbent misura la qualità entro il budget, non la distanza dall'ottimo.
 
-Il notebook non esegue solver. I punti mancanti,
-falliti o senza postcheck valido non ricevono un delta numerico fittizio.
-Gli artifact sono locali e ignorati da Git. I runner MV per 250 e 500 asset
-scrivono i nuovi punti degli sweep in `stability/` sotto la radice scelta con
-`--output-root`; baseline e ridotto di riferimento restano nella radice.
-I loader dei notebook accettano solo punti degli studi giornalieri con
+I punti mancanti, falliti o senza postcheck valido non ricevono un delta
+numerico fittizio. Gli artifact sono locali e ignorati da Git.
+I loader di analisi accettano solo punti degli studi giornalieri con
 configurazione di generazione coerente. I punti nella sottocartella non
 entrano nel catalogo di confronto UIX.
 

@@ -6,13 +6,25 @@ L’esperimento Facility Location usa la baseline classica per default e ammette
 la riduzione solo con D-Wave Simulated Annealing locale; non estende il
 contratto del kernel.
 
+Le CLI pubbliche degli esperimenti sono i moduli di famiglia `portfolio_mv`,
+`portfolio_sr`, `facility_location` e `internal_audit` in `qreduce.experiments`.
+Accettano solo opzioni nominate: `--action run` è il default e le due famiglie
+OR-Library usano `--instance` per il percorso locale. In tutte le famiglie il default CLI è la baseline classica
+(`--max-reduction-rounds 0`), che non accetta opzioni MIS; la riduzione richiede `--mis-solver-id`
+esplicito. Fuori da Portfolio MV, CLI e API ammettono solo
+`dwave_simulated_annealing` per il MIS. Solo i run remoti MV richiedono
+`--confirm-remote-submit`; preflight, recupero e catalogazione non possono
+avviare job. Il confronto non è un'azione CLI: si eseguono due run distinti,
+poi si usa `--action catalog-runs` prima di selezionarli nella UIX. Vedi la
+[guida CLI](experiments/README.md#prove-cli-locali).
+
 Il confronto UIX di Facility Location ricava nodi, archi, densità percentuale,
 grado medio e grado massimo dal grafo canonico MWIS salvato per ciascun round,
 non dal modello classico residuo. Il grado medio include i nodi isolati. Per
 la baseline il grafo non è applicabile; se il grafo del round è assente o non
 valido, le metriche non sono disponibili.
 
-I report UIX di Portfolio SR, Portfolio MV e Facility Location presentano tre
+I report UIX di Portfolio SR, Portfolio MV, Facility Location e Internal Audit presentano tre
 assi separati, senza punteggio aggregato. I delta si calcolano solo per una
 coppia con identità dell'istanza, metrica, verso e ruoli verificabili (baseline
 senza riduzione e run con riduzione almeno tentata).
@@ -30,15 +42,14 @@ rilassamento e delle clique non sono richiesti agli artefatti storici.
 
 I cataloghi dei run validano solo le cartelle visibili e non simboliche al
 primo livello della root dell'esperimento che contengono `run_manifest.json`.
-Non scansionano i contenitori annidati. Il runner MV da 250 asset pubblica i
-nuovi run dello studio, inclusi i due riferimenti, in `stability/`; può ancora
-leggere i run storici alla root. Il runner MV da 500 asset conserva i due
-riferimenti alla root e pubblica gli altri punti in `stability/`.
+Non scansionano i contenitori annidati. I punti degli studi MV salvati in
+`stability/` rimangono consultabili tramite i loader di analisi, ma non entrano
+nel catalogo. Non esiste un comando pubblico dedicato agli sweep.
 
 - **Qualità della soluzione verificata**: Sharpe registrato da massimizzare
   (adimensionale), obiettivo MV ricalcolato nel verso dichiarato (unità
-  dell'obiettivo) o costo Facility Location ricalcolato da minimizzare (unità
-  di costo dell'istanza). Servono due post-check superati. Il delta è
+  dell'obiettivo) o costo Facility Location/Internal Audit ricalcolato da
+  minimizzare (unità di costo dell'istanza). Servono due post-check superati. Il delta è
   confronto meno baseline; l'equivalenza numerica usa la stessa tolleranza
   relativa `1e-6` e assoluta `1e-8` per le tre metriche, senza soglie di degrado.
   La soglia è il massimo fra la tolleranza assoluta e quella relativa
@@ -217,7 +228,8 @@ le chiamate SDK possono superarlo. Un invio incerto blocca nuovi invii per
 lo stesso run e round. La riconciliazione può associare un ID soltanto dopo
 aver verificato il job remoto con il tag di correlazione e il device.
 
-La CLI `recover-ibm` accetta `--evaluation-index N` oppure `--final`, mutuamente
+La CLI Portfolio MV, con `--action recover --provider ibm`, accetta
+`--ibm-evaluation-index N` oppure `--ibm-final`, mutuamente
 esclusivi; il finale è il default per i round variazionali. Il singolo job
 già inviato a parametri fissi si recupera senza selettori. Il recupero del
 backend non invia job, non crea un finale assente, non riprende COBYLA e non
@@ -937,8 +949,8 @@ Il budget di campionamento e la selezione delle candidate sono indipendenti:
   di bitstring distinte. A basso livello, in assenza di un budget fornito
   dall'esperimento, i default sono 1 per D-Wave, IBM Aer e Pasqal, 1024 per
   IBM QPU. Le CLI degli esperimenti impostano di norma 100 shot per IBM Aer
-  e Pasqal e 1024 per IBM QPU; le CLI Braket richiedono `--final-shots`
-  esplicito, distinto da `--evaluation-shots`.
+  e Pasqal e 1024 per IBM QPU; Portfolio MV con Braket richiede
+  `--braket-final-shots` esplicito, distinto da `--braket-evaluation-shots`.
 - `num_source_mis_candidates` controlla quante candidate selezionate
   contribuiscono al dominio ridotto. Il valore 1 non limita l'output del
   backend e non introduce un retry sulla seconda bitstring se il dominio
@@ -1001,8 +1013,9 @@ solve classico della CLI Portfolio MV. Verifica le capacità del dispositivo
 sulla QUBO del primo round durante il preflight e prima di ogni invio sui dati
 del round corrente. Può inviare un job per round; il recupero rilegge soltanto
 i job correlati e si ferma se manca il job del round corrente.
-La UIX Portfolio MV genera solo comandi: preflight come impostazione iniziale,
-submit con `--confirm-budget` dopo conferma per quella configurazione.
+La UIX Portfolio MV genera solo comandi: `--action preflight` come impostazione
+iniziale per Braket e `--action run` con `--confirm-remote-submit` dopo conferma
+per quella configurazione. Il consenso non si conserva nei preferiti.
 UIX e CLI non espongono il ruolo IAM o il bucket S3 come parametri: usano i
 default dell'SDK Braket. Il preflight risolve il ruolo in sola lettura e non
 verifica il bucket, che l'SDK può creare al submit confermato. Un journal lega
@@ -1403,7 +1416,8 @@ Il runner usa un orchestratore interno distinto dall'API della libreria;
 il numero di round effettivamente eseguiti resta distinto dalla modalita`
 richiesta. Con zero round la configurazione risolta non contiene un backend
 MIS né opzioni di esecuzione MIS; con round positivi il backend deve essere
-esplicito. Un sottocomando dedicato come `braket` vale come scelta esplicita.
+esplicito, anche se la famiglia ne ammette uno solo. Per un run su Braket
+si usa `--mis-solver-id aws_braket_hybrid`.
 Ogni risultato di round conserva la dichiarazione delle protezioni
 quando disponibile, la durata del round inclusi i tentativi di recovery e la
 ratio di riduzione del dominio di quel round. Il limite temporale end-to-end rimane globale.
@@ -1494,10 +1508,9 @@ rumore gaussiano specifico. Ogni riga è una seduta simulata. Medie, covarianza
 campionaria e volatilità non sono annualizzate. Gli shock gaussiani non
 garantiscono il limite teorico di −100% per i rendimenti semplici. La CLI
 locale e Braket configurabile rifiutano il selettore rimosso; API e UIX non lo
-espongono. I nuovi preferiti non salvano il campo e quelli storici che lo
-contengono restano visibili ed esportabili, ma non caricabili. Negli archivi
-misti le voci compatibili possono continuare a essere caricate e salvate;
-le voci storiche non vengono convertite o sovrascritte da un salvataggio.
+espongono. I nuovi preferiti non salvano il campo. La UIX usa archivi dei
+preferiti in versione 2 e non migra quelli precedenti. Il consenso all'invio
+remoto non viene salvato né ripristinato dal caricamento di un preferito.
 
 La `generation_policy` dei nuovi artefatti registra seed, dimensioni e
 costanti effettive, senza un campo che selezioni l'algoritmo. I notebook

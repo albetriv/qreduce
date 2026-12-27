@@ -47,14 +47,36 @@ inammissibilità. Il budget end-to-end è condiviso da tutti i round e tentativi
 
 ## 3. Prove CLI locali
 
-Installare il gruppo Poetry `experiments` e lanciare la pipeline relativa ad un determinato experiments.
+Installare il gruppo Poetry `experiments` per eseguire le pipeline. I quattro
+comandi pubblici, uno per famiglia, sono:
 
 ```bash
 poetry install --with experiments
 
 poetry run python -m qreduce.experiments.portfolio_mv --help
 poetry run python -m qreduce.experiments.portfolio_sr --help
+poetry run python -m qreduce.experiments.facility_location --help
+poetry run python -m qreduce.experiments.internal_audit --help
 ```
+
+La CLI accetta solo opzioni nominate: `--action run` (predefinita) esegue il
+workflow e pubblica il risultato; per Facility Location e Internal Audit il
+file numerico si indica con `--instance`. La baseline è predefinita per tutte le famiglie e usa
+`--max-reduction-rounds 0` senza opzioni MIS. Per la riduzione occorre specificare
+un numero positivo di round e `--mis-solver-id`; l'unica scelta fuori da Portfolio MV è
+`dwave_simulated_annealing`.
+
+| Azione | Famiglie | Opzioni di catalogazione |
+|---|---|---|
+| `catalog-runs` | Tutte | `--output-root` per leggere una radice diversa; `--catalog` per cambiare il file di destinazione. |
+| `catalog-instances` | Facility Location, Internal Audit | `--repository-root` per leggere le istanze da un'altra copia del repository; `--catalog` per cambiare il file di destinazione. |
+
+Le azioni di catalogazione leggono dati esistenti, senza inizializzare solver.
+Per il confronto, eseguire due run con ID distinti e usare `catalog-runs`:
+non esiste un comando applicativo di benchmark. Solo Portfolio MV espone
+azioni remote; vedi la [guida MV](portfolio-mv.md#azioni-remote).
+Per l'aiuto contestuale, aggiungere `--help` dopo i selettori dell'azione e
+del solver MIS o provider, se applicabili.
 
 ## 4. Infrastruttura condivisa
 
@@ -184,14 +206,17 @@ Nel pannello destro di ciascun configuratore, **Comandi preferiti** offre:
 Il salvataggio conserva campi, checkbox, valori temporaneamente disabilitati,
 formato inline/multilinea e comando. Carica ripristina la configurazione e
 rigenera il comando con validazione, riepilogo e formule correnti: non esegue
-comandi. Nessun preferito e caricato automaticamente; Ripristina default non
+comandi. Il consenso all'invio remoto non viene salvato né ripristinato.
+Nessun preferito è caricato automaticamente; Ripristina default non
 cancella l'archivio.
 
 La persistenza usa `localStorage`, non cookie, server o file nel workspace.
 
-Il JSON include identificatore applicazione, versione (1), famiglia e preferiti.
+Il JSON include identificatore applicazione, versione (2), famiglia e preferiti.
 L'import valida tutti i dati prima di applicarli e rifiuta versioni/famiglie,
-campi o opzioni incompatibili senza modifiche parziali. I duplicati vengono
+campi o opzioni incompatibili senza modifiche parziali. I preferiti con sintassi
+CLI precedente non vengono migrati: ricreare il comando con la UIX corrente.
+I duplicati vengono
 rinominati con suffissi `(2)`, `(3)`, ecc., senza eliminare quelli esistenti.
 In **Facility Location**, un percorso assoluto POSIX è accettato se termina
 con il percorso relativo completo di una sola voce del catalogo, a partire

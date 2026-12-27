@@ -66,7 +66,7 @@ def test_real_backend_roundtrip(problem, solver, binding, tmp_path):
     policy = default_sharpe_graph_policy(edge_mode="substitution_cliques")
     inputs = SimpleNamespace(problem=problem, adapter=SharpePortfolioAdapter(policy), graph_policy=policy)
     experiment_config = config(solver)
-    run = _run_sharpe(inputs, experiment_config, None, tmp_path, {"graph_policy": policy.to_dict()})
+    run = _run_sharpe(inputs, experiment_config, output_root=tmp_path, metadata={"graph_policy": policy.to_dict()})
     outcome = run.result
     assert outcome.run_result.run_status == "success", outcome.run_result.diagnostic_message
     round_result, = outcome.round_results

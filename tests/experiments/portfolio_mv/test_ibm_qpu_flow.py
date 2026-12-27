@@ -7,6 +7,7 @@ import pytest
 
 from qreduce.experiments import runner
 from qreduce.experiments.portfolio_mv import __main__ as cli
+from qreduce.experiments.portfolio_mv import execution
 from qreduce.experiments.portfolio_mv.execution import run_portfolio_experiment
 from qreduce.experiments.portfolio_mv.inputs import default_reduction_policy
 
@@ -66,8 +67,7 @@ def cloud(monkeypatch, tmp_path):
         state["run"] = run_portfolio_experiment(*args, **kwargs, ibm_client_factory=factory)
         return state["run"]
 
-    monkeypatch.setattr(cli, "run_portfolio_experiment", cli_run)
-    monkeypatch.setattr(cli, "configure_logging", lambda *args: True)
+    monkeypatch.setattr(execution, "run_portfolio_experiment", cli_run)
     def inject_recovery_client():
         adapter = backend.IBMCloudQPUMISBackend
         monkeypatch.setattr(
@@ -79,11 +79,15 @@ def cloud(monkeypatch, tmp_path):
     return state, journal
 
 
+def _recover(args):
+    return cli.main(["--action", "recover", "--provider", "ibm", *args])
+
+
 def _start(monkeypatch, tmp_path):
     monkeypatch.setattr("sys.argv", [
         "portfolio_mv", "--run-id", RUN, "--output-root", str(tmp_path), "--asset-count", "6",
-        "--mis-solver-id", SOLVER, "--ibm-device", DEVICE, "--ibm-shots", str(SHOTS),
-        "--ibm-wait-timeout-seconds", "20", "--ibm-qaoa-maxiter", "2",
+        "--max-reduction-rounds", "1", "--mis-solver-id", SOLVER, "--ibm-device", DEVICE, "--ibm-shots", str(SHOTS),
+        "--ibm-wait-timeout-seconds", "20", "--ibm-qaoa-maxiter", "2", "--confirm-remote-submit",
     ])
     return cli.main()
 
@@ -105,7 +109,7 @@ def test_cli_submission_and_read_only_recovery(cloud, monkeypatch, tmp_path, cap
     raw_journal = journal.read_bytes()
     state["inject_recovery_client"]()
     monkeypatch.setattr("sys.argv", [
-        "portfolio_mv", "recover-ibm", "--run-id", RUN, "--output-root", str(tmp_path),
+        "portfolio_mv", "--action", "recover", "--provider", "ibm", "--run-id", RUN, "--output-root", str(tmp_path),
         "--ibm-wait-timeout-seconds", "0",
     ])
     assert cli.main() == 0
@@ -125,17 +129,17 @@ def test_timeout_and_failed_publication_leave_job_recoverable(cloud, monkeypatch
         raise OSError("publication failed")
 
     monkeypatch.setattr(runner, "_write_artifacts", fail_publication)
-    with pytest.raises(OSError, match="publication failed"):
-        _start(monkeypatch, tmp_path)
+    assert _start(monkeypatch, tmp_path) == 1
+    assert "publication failed" in capsys.readouterr().err
     assert not (tmp_path / RUN).exists()
     assert journal.is_file()
 
-    args = ["--run-id", RUN, "--round-index", "0", "--journal", str(journal), "--evaluation-index", "0"]
+    args = ["--run-id", RUN, "--ibm-round-index", "0", "--ibm-journal", str(journal), "--ibm-evaluation-index", "0"]
     state["inject_recovery_client"]()
-    assert cli._recover_ibm_main(args) == 1
+    assert _recover(args) == 1
     assert json.loads(capsys.readouterr().err)["job_id"] == JOB
     state["expire"] = False
-    assert cli._recover_ibm_main(args) == 0
+    assert _recover(args) == 0
     assert json.loads(capsys.readouterr().out)["job_id"] == JOB
     assert state["calls"].count("submit") == 1
 
@@ -146,15 +150,15 @@ def test_reconcile_uncertain_send_then_recover(cloud, monkeypatch, tmp_path, cap
     assert _start(monkeypatch, tmp_path) == 0
     capsys.readouterr()
     state["inject_recovery_client"]()
-    args = ["--run-id", RUN, "--journal", str(journal), "--ibm-wait-timeout-seconds", "12.5",
-            "--evaluation-index", "0"]
-    assert cli._recover_ibm_main(args) == 1
+    args = ["--run-id", RUN, "--ibm-journal", str(journal), "--ibm-wait-timeout-seconds", "12.5",
+            "--ibm-evaluation-index", "0"]
+    assert _recover(args) == 1
     assert json.loads(capsys.readouterr().err)["correlation_id"] == state["correlation_id"]
     assert state["calls"] == ["prepare", "submit"]
-    assert cli._recover_ibm_main([*args, "--reconcile-job-id", JOB]) == 0
+    assert _recover([*args, "--ibm-reconcile-job-id", JOB]) == 0
     assert json.loads(capsys.readouterr().out)["job_id"] == JOB
     assert state["calls"] == ["prepare", "submit", "verify"]
-    assert cli._recover_ibm_main(args) == 0
+    assert _recover(args) == 0
     assert json.loads(capsys.readouterr().out)["job_id"] == JOB
     assert state["calls"] == ["prepare", "submit", "verify", "recover"]
 
@@ -171,8 +175,10 @@ def test_reconcile_uncertain_send_then_recover(cloud, monkeypatch, tmp_path, cap
     ["--mis-solver-id", "ibm_local_simulator", "--ibm-wait-timeout-seconds", "1"],
 ])
 def test_invalid_qpu_cli_arguments(monkeypatch, options):
-    monkeypatch.setattr("sys.argv", ["portfolio_mv", "--run-id", RUN, *options])
-    monkeypatch.setattr(cli, "run_portfolio_experiment", lambda **kwargs: pytest.fail("unexpected execution"))
+    cloud = ["--confirm-remote-submit"] if SOLVER in options else []
+    rounds = [] if "--max-reduction-rounds" in options else ["--max-reduction-rounds", "1"]
+    monkeypatch.setattr("sys.argv", ["portfolio_mv", "--run-id", RUN, *rounds, *cloud, *options])
+    monkeypatch.setattr(execution, "run_portfolio_experiment", lambda **kwargs: pytest.fail("unexpected execution"))
     with pytest.raises(SystemExit) as error:
         cli.main()
     assert error.value.code == 2
@@ -189,7 +195,7 @@ def test_api_rejects_qpu_in_classical_baseline(tmp_path):
 
 def test_recovery_missing_run_is_read_only(tmp_path, capsys):
     root = tmp_path / "absent"
-    assert cli._recover_ibm_main(["--run-id", RUN, "--output-root", str(root)]) == 1
+    assert _recover(["--run-id", RUN, "--output-root", str(root)]) == 1
     assert not root.exists()
     assert "journal" in capsys.readouterr().err.lower()
 
@@ -208,8 +214,8 @@ def test_reconcile_dispatch_does_not_wait_for_results(monkeypatch, tmp_path, cap
             return {"job_id": job_id}
 
     monkeypatch.setattr(ibm_cloud_qpu_backend, "IBMCloudQPUMISBackend", Adapter)
-    assert cli._recover_ibm_main([
-        "--run-id", RUN, "--round-index", "2", "--journal", str(journal),
-        "--reconcile-job-id", JOB, "--ibm-wait-timeout-seconds", "12.5",
+    assert _recover([
+        "--run-id", RUN, "--ibm-round-index", "2", "--ibm-journal", str(journal),
+        "--ibm-reconcile-job-id", JOB, "--ibm-wait-timeout-seconds", "12.5",
     ]) == 0
     assert json.loads(capsys.readouterr().out) == {"job_id": JOB}

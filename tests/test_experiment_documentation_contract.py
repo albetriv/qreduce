@@ -13,8 +13,8 @@ GUIDES = ROOT / "docs" / "experiments"
 EXECUTABLE = {
     "portfolio-mv": "qreduce.experiments.portfolio_mv",
     "portfolio-sr": "qreduce.experiments.portfolio_sr",
-    "facility-location": "qreduce.experiments.facility_location.run",
-    "pianificazione-audit-interni": "qreduce.experiments.internal_audit.run",
+    "facility-location": "qreduce.experiments.facility_location",
+    "pianificazione-audit-interni": "qreduce.experiments.internal_audit",
 }
 PROPOSALS = (
     "asset-liability-management", "cessione-crediti-deteriorati",
@@ -125,7 +125,7 @@ def test_cli_and_artifact_contract(name):
     cli = section(text, "CLI unificata").strip()
     artifacts = section(text, "Directory degli artifact")
     if name in EXECUTABLE:
-        assert cli.startswith(f"```bash\npoetry run python -m {EXECUTABLE[name]} --help\n```")
+        assert cli.startswith(f"```bash\npoetry run python -m {EXECUTABLE[name]} --action run --help\n")
         # Additional examples are allowed after the canonical help command.
         assert text.count("```") >= 2 and text.count("```") % 2 == 0
         assert "--output-root" in artifacts
@@ -143,21 +143,22 @@ def test_cli_and_artifact_contract(name):
 @pytest.mark.parametrize("name,module", EXECUTABLE.items())
 def test_documented_options_match_executed_help(name, module):
     result = subprocess.run(
-        [sys.executable, "-m", module, "--help"], cwd=ROOT,
+        [sys.executable, "-m", module, "--action", "run", "--help"], cwd=ROOT,
         capture_output=True, text=True, timeout=60, check=False,
     )
     assert result.returncode == 0, result.stderr
     help_flags = set(FLAG.findall(result.stdout))
     # Table names, not prose mentions: the latter cannot hide omissions.
-    names = re.findall(r"(?m)^\|\s*([^|]+)\|", section(source(name), "Parametri"))
+    guide = source(name)
+    tables = section(guide, "Parametri") + section(guide, "CLI unificata")
+    names = re.findall(r"(?m)^\|\s*([^|]+)\|", tables)
     documented = set(FLAG.findall("\n".join(names)))
     assert help_flags == documented, (
         f"{name}: missing from guide: {sorted(help_flags - documented)}; "
         f"not in help: {sorted(documented - help_flags)}"
     )
     if name in {"facility-location", "pianificazione-audit-interni"}:
-        assert re.search(r"(?m)^\s*instance\s", result.stdout)
-        assert "`instance`" in "\n".join(names)
+        assert "--instance" in help_flags & documented
 
 
 @pytest.mark.parametrize("name", NAMES)

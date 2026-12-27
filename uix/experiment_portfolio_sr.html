@@ -246,8 +246,8 @@
 
             <div class="notice">
               <strong>Modalità:</strong>
-              <code>0</code> = baseline (no riduzione),
-              <code>1</code> = single-pass (default),
+              <code>0</code> = baseline (default, nessuna riduzione),
+              <code>1</code> = single-pass,
               <code>&gt;1</code> = multi-round.
             </div>
 
@@ -255,8 +255,8 @@
               <!-- PARAM_DESC: Numero massimo round riduzione. 0=baseline, 1=single-pass, >1=multi-round. -->
               <div class="field">
                 <label for="maxRounds">Round massimi <span class="param">--max-reduction-rounds</span></label>
-                <input id="maxRounds" type="number" min="0" step="1" value="1">
-                <p class="help">0=baseline, 1=default</p>
+                <input id="maxRounds" type="number" min="0" step="1" value="0">
+                <p class="help">0=baseline (default), 1=single-pass</p>
                 <p class="error"></p>
               </div>
             </div>
@@ -295,11 +295,13 @@
                   <input id="returnDiff" type="number" value="0.15" min="0" step="0.01">
                   <p class="help">Default: 0.15</p>
                 </div>
+                <!-- PARAM_DESC: Distanza massima fra due asset nella stessa clique di sostituzione. -->
                 <div class="field clique-param" hidden>
                   <label for="cliqueMaxDistance">Distanza massima <span class="param">--clique-max-distance</span></label>
                   <input id="cliqueMaxDistance" type="number" value="0.48" min="0" max="2" step="any" data-favorite-default="0.48" disabled>
                   <p class="error"></p>
                 </div>
+                <!-- PARAM_DESC: Numero massimo di asset in una clique di sostituzione. -->
                 <div class="field clique-param" hidden>
                   <label for="cliqueMaxSize">Dimensione massima della clique <span class="param">--clique-max-size</span></label>
                   <input id="cliqueMaxSize" type="number" value="8" min="2" step="1" data-favorite-default="8" disabled>
@@ -354,11 +356,7 @@
                 <!-- PARAM_DESC: Timeout totale end-to-end in secondi. 0 = illimitato. -->
                 <div class="field">
                   <label for="maxRuntime">Timeout totale (s) <span class="param">--max-end-to-end-runtime-seconds</span></label>
-                  <input id="maxRuntime" type="number" min="0" step="1" value="120" aria-describedby="pasqalRuntimeError" aria-invalid="false">
-                  <p class="pasqal-runtime-error" role="status" id="pasqalRuntimeError" style="display: none; margin-top: 10px;">
-                    Con <code>pasqal_local</code> e riduzione attiva, il limite temporale globale deve essere esplicitamente disabilitato (0).
-                    L'emulatore locale non può garantire una scadenza temporale.
-                  </p>
+                  <input id="maxRuntime" type="number" min="0" step="1" value="120">
                   <p class="help">Default: 120 (0 = illimitato)</p>
                   <p class="error"></p>
                 </div>
@@ -477,38 +475,6 @@
                 </div>
               </div>
 
-              <!-- Pasqal specific parameters -->
-              <div id="pasqalParams" style="display: none;">
-                <p class="muted" style="font-size: 0.8rem; margin-bottom: 12px;">
-                  Parametri per <code>--mis-solver-id pasqal_local</code>.
-                  Emulazione locale Pulser/QuTiP; nessun accesso cloud o QPU.
-                </p>
-                <div class="form-grid">
-                  <!-- PARAM_DESC: Numero di misure (shot) per l'emulazione Pasqal locale. Default: 100. -->
-                  <div class="field pasqal-only">
-                    <label for="pasqalShots">Shot <span class="param">--pasqal-shots</span></label>
-                    <input id="pasqalShots" type="number" min="1" step="1" value="100">
-                    <p class="help">Numero di misure. Default: 100.</p>
-                    <p class="error"></p>
-                  </div>
-                </div>
-              </div>
-
-              <div id="ibmParams" hidden>
-                <p>Parametri per il simulatore IBM Aer locale.</p>
-                <!-- PARAM_DESC: Numero di misure per il simulatore IBM Aer. Intero da 1 a 100000; default 100. Disponibile solo con riduzione attiva. -->
-                <div class="field">
-                  <label for="ibmShots">Shot <span class="param">--ibm-shots</span></label>
-                  <input id="ibmShots" data-favorite-default="" type="number" min="1" max="100000" step="1" placeholder="100">
-                  <div class="error" role="status"></div>
-                </div>
-                <!-- PARAM_DESC: Seed del simulatore IBM Aer per riprodurre il campionamento. Intero da 0 a 4294967295; default 17. -->
-                <div class="field">
-                  <label for="ibmSeed">Seed <span class="param">--ibm-seed</span></label>
-                  <input id="ibmSeed" data-favorite-default="" type="number" min="0" max="4294967295" step="1" placeholder="17">
-                  <div class="error" role="status"></div>
-                </div>
-              </div>
             </div>
 
             <!-- Dynamic MIS solver info panel container -->
@@ -570,7 +536,7 @@
               </button>
               <span class="tooltip-wrapper">
                 <button type="button" class="info-icon" aria-label="Informazioni sul catalogo" aria-expanded="false">i</button>
-                <span class="tooltip" role="tooltip">Questo pulsante ricarica il catalogo già presente su disco. Per aggiungere nuovi run al catalogo, esegui prima:<br><code style="display:block;margin-top:6px;font-size:0.78rem;">poetry run python -m qreduce.experiments.portfolio_sr.run_catalog</code></span>
+                <span class="tooltip" role="tooltip">Questo pulsante ricarica il catalogo già presente su disco. Per aggiungere nuovi run al catalogo, esegui prima:<br><code style="display:block;margin-top:6px;font-size:0.78rem;">poetry run python -m qreduce.experiments.portfolio_sr --action catalog-runs</code></span>
               </span>
             </div>
           </div>
@@ -683,7 +649,7 @@
       varianceDiff: 0.15,
       cliqueMaxDistance: 0.48,
       cliqueMaxSize: 8,
-      maxRounds: 1,
+      maxRounds: 0,
       maxRuntime: 120,
       recoveryInfeasible: 'fail',
       recoveryDomainTooSmall: 'fail',
@@ -745,10 +711,6 @@
       return $('misSolver').value === 'dwave_simulated_annealing';
     }
 
-    function isPasqalSolver() {
-      return $('misSolver').value === 'pasqal_local';
-    }
-
     function isNearDuplicateMode() {
       return $('edgeMode').value === 'near_duplicate';
     }
@@ -784,9 +746,7 @@
     function updateEnabled() {
       const reduction = isReductionActive();
       const dwave = isDwaveSolver();
-      const pasqal = isPasqalSolver();
       $('misSolver').disabled = !reduction;
-      C.updateIbmControls(reduction);
       const nearDup = isNearDuplicateMode();
       const cliques = $('edgeMode').value === 'substitution_cliques';
 
@@ -828,17 +788,14 @@
 
       // MIS params card: show appropriate section based on solver and mode
       var dwaveParamsSection = $('dwaveParams');
-      var pasqalParamsSection = $('pasqalParams');
       $('misParamsCard').hidden = !reduction;
 
       if (!reduction) {
         // Baseline mode: show notice, hide all params
         if (dwaveParamsSection) dwaveParamsSection.style.display = 'none';
-        if (pasqalParamsSection) pasqalParamsSection.style.display = 'none';
       } else {
         // Reduction active: show params for selected solver
         if (dwaveParamsSection) dwaveParamsSection.style.display = dwave ? '' : 'none';
-        if (pasqalParamsSection) pasqalParamsSection.style.display = pasqal ? '' : 'none';
       }
 
       // D-Wave params: disabled if not D-Wave OR if baseline mode
@@ -847,10 +804,6 @@
       });
       C.updateChainStrengthControls(C.chainStrengthState(reduction, dwave));
 
-      // Pasqal params: disabled if not Pasqal OR if baseline mode
-      document.querySelectorAll('.pasqal-only input').forEach(el => {
-        el.disabled = !pasqal || !reduction;
-      });
 
       // Recovery params
       const rounds = readNumber('maxRounds', 0, Infinity, true);
@@ -946,7 +899,6 @@
       let valid = true;
       clearErrors(form);
       if (!C.validateMisReduction(isReductionActive(), setError)) valid = false;
-      if (!C.validateIbmOptions(isReductionActive(), setError)) valid = false;
       $('maxRuntime').setAttribute('aria-invalid', 'false');
       if (!C.chainStrengthState(isReductionActive(), isDwaveSolver()).valid) {
         setError('misChainStrength', 'Inserisci un numero finito maggiore di zero.');
@@ -1046,36 +998,6 @@
           }
         }
 
-        // Pasqal params validation: only if Pasqal solver is selected AND reduction active
-        if (isPasqalSolver()) {
-          var pasqalShots = readNumber('pasqalShots', 1, Infinity, true);
-          if (!pasqalShots.valid) {
-            setError('pasqalShots', 'Inserisci un intero >= 1');
-            valid = false;
-          }
-
-          // Pasqal requires explicit runtime=0 (unlimited) when reduction is active
-          var runtimeForPasqal = readNumber('maxRuntime', 0, Infinity, false, true);
-          var pasqalRuntimeError = $('pasqalRuntimeError');
-          if (runtimeForPasqal.value !== 0) {
-            $('maxRuntime').setAttribute('aria-invalid', 'true');
-            if (pasqalRuntimeError) {
-              pasqalRuntimeError.style.display = '';
-            }
-            valid = false;
-          } else {
-            if (pasqalRuntimeError) {
-              pasqalRuntimeError.style.display = 'none';
-            }
-          }
-        } else {
-          // Hide Pasqal runtime error when Pasqal is not selected
-          var pasqalRuntimeErrorHide = $('pasqalRuntimeError');
-          if (pasqalRuntimeErrorHide) {
-            pasqalRuntimeErrorHide.style.display = 'none';
-          }
-        }
-
         // Validate reduction-specific numeric fields
         var targetBinary = readNumber('targetBinary', 0, Infinity, true, true);
         if (!$('targetBinary').disabled && targetBinary.present && !targetBinary.valid) {
@@ -1125,11 +1047,6 @@
           valid = false;
         }
       } else {
-        // Hide Pasqal runtime error when reduction is not active
-        var pasqalRuntimeErrorBaseline = $('pasqalRuntimeError');
-        if (pasqalRuntimeErrorBaseline) {
-          pasqalRuntimeErrorBaseline.style.display = 'none';
-        }
       }
 
       // Model export path validation (always relevant)
@@ -1145,7 +1062,7 @@
     }
 
     function generateCommand() {
-      const args = [];
+      const args = [{ flag: '--action', value: 'run' }];
 
       // Required: run-id
       args.push({ flag: '--run-id', value: $('runId').value });
@@ -1215,11 +1132,6 @@
         args.push({ flag: '--sector-max', value: $('sectorMax').value });
       }
 
-      // Reduction options
-      if (Number($('maxRounds').value) !== DEFAULTS.maxRounds) {
-        args.push({ flag: '--max-reduction-rounds', value: Number($('maxRounds').value) });
-      }
-
       // Graph options and reduction-specific params: only when reduction is active
       if (isReductionActive()) {
         // Graph options
@@ -1241,7 +1153,15 @@
           }
         }
 
-        // Domain and recovery options
+      }
+
+      // Reduction options
+      if (Number($('maxRounds').value) !== DEFAULTS.maxRounds) {
+        args.push({ flag: '--max-reduction-rounds', value: Number($('maxRounds').value) });
+      }
+
+      if (isReductionActive()) {
+        // Candidate domain
         if ($('minItems').value) {
           args.push({ flag: '--candidate-domain-min-items', value: Number($('minItems').value) });
         }
@@ -1257,18 +1177,14 @@
         if ($('numSourceMisCandidates').value) {
           args.push({ flag: '--num-source-mis-candidates', value: Number($('numSourceMisCandidates').value) });
         }
-        if (!$('recoveryDomainTooSmall').disabled && $('recoveryDomainTooSmall').value !== DEFAULTS.recoveryDomainTooSmall) {
-          args.push({ flag: '--recovery-policy-on-domain-too-small', value: $('recoveryDomainTooSmall').value });
-        }
-        if (!$('recoveryInfeasible').disabled && $('recoveryInfeasible').value !== DEFAULTS.recoveryInfeasible) {
-          args.push({ flag: '--recovery-policy-on-infeasible', value: $('recoveryInfeasible').value });
-        }
-        if (!$('maxRecovery').disabled && Number($('maxRecovery').value) !== DEFAULTS.maxRecovery) {
-          args.push({ flag: '--max-recovery-attempts', value: Number($('maxRecovery').value) });
-        }
+      }
 
-        C.appendIbmOptions(args, true);
+      // Always-applicable options (both baseline and reduction)
+      if (Number($('maxRuntime').value) !== DEFAULTS.maxRuntime) {
+        args.push({ flag: '--max-end-to-end-runtime-seconds', value: Number($('maxRuntime').value) });
+      }
 
+      if (isReductionActive()) {
         // MIS Solver (only matters if reduction is active)
         args.push({ flag: '--mis-solver-id', value: $('misSolver').value });
 
@@ -1287,19 +1203,6 @@
           if (chain.manual) args.push({ flag: '--mis-chain-strength', value: chain.strength });
         }
 
-        // Pasqal params (only if Pasqal solver AND reduction active)
-        if (isPasqalSolver()) {
-          var pasqalShots = Number($('pasqalShots').value);
-          // Include shots only if different from default (100)
-          if (pasqalShots && pasqalShots !== 100) {
-            args.push({ flag: '--pasqal-shots', value: pasqalShots });
-          }
-        }
-      }
-
-      // Always-applicable options (both baseline and reduction)
-      if (Number($('maxRuntime').value) !== DEFAULTS.maxRuntime) {
-        args.push({ flag: '--max-end-to-end-runtime-seconds', value: Number($('maxRuntime').value) });
       }
 
       // Classical solver (always relevant)
@@ -1308,6 +1211,18 @@
       }
       if (Number($('classicalTimeout').value) !== DEFAULTS.classicalTimeout) {
         args.push({ flag: '--classical-time-limit-seconds', value: Number($('classicalTimeout').value) });
+      }
+
+      if (isReductionActive()) {
+        if (!$('recoveryDomainTooSmall').disabled && $('recoveryDomainTooSmall').value !== DEFAULTS.recoveryDomainTooSmall) {
+          args.push({ flag: '--recovery-policy-on-domain-too-small', value: $('recoveryDomainTooSmall').value });
+        }
+        if (!$('recoveryInfeasible').disabled && $('recoveryInfeasible').value !== DEFAULTS.recoveryInfeasible) {
+          args.push({ flag: '--recovery-policy-on-infeasible', value: $('recoveryInfeasible').value });
+        }
+        if (!$('maxRecovery').disabled && Number($('maxRecovery').value) !== DEFAULTS.maxRecovery) {
+          args.push({ flag: '--max-recovery-attempts', value: Number($('maxRecovery').value) });
+        }
       }
 
       // Export
@@ -1482,7 +1397,6 @@
       $('embeddingProfile').value = '';
       $('chainStrengthMode').value = 'auto';
       $('misChainStrength').value = '';
-      $('pasqalShots').value = '100';
       $('modelExport').checked = false;
       $('modelExportPath').value = '';
       // Reset name tracking to realign proposal with restored runId
