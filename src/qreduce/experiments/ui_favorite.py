@@ -60,7 +60,6 @@ _MV = {
     "ibm-qaoa-maxiter": "ibmQaoaMaxiter",
 }
 _CERTIFICATION = {
-    "certification-mode": "certificationMode",
     "certification-target": "certificationTarget",
     "max-absolute-loss": "maxAbsoluteLoss",
     "certification-policy": "certificationPolicy",
@@ -145,7 +144,6 @@ _DEFAULTS = {
         "runId": "ui_portfolio_001",
         "outputRoot": "outputs/portfolio_mv",
         "certificationEnabled": False,
-        "certificationMode": "certified_bounded",
         "certificationTarget": "domain",
         "maxAbsoluteLoss": "",
         "certificationPolicy": "strict",
@@ -320,28 +318,6 @@ def _restore_braket_fields(fields):
         fields[_BRAKET[flag]] = str(value)
 
 
-def _restore_certification(fields, seen, rounds):
-    from qreduce.experiments.portfolio_mv.certification.quality import QualityRequest
-
-    if "certification-mode" not in seen or fields["certificationMode"] == "heuristic":
-        raise ValueError("A certified --certification-mode is required")
-    if seen & {"model-export", "model-export-path"}:
-        raise ValueError("Certification is incompatible with model export")
-    time = fields["certificationTimeLimitSeconds"]
-    QualityRequest(
-        mode=fields["certificationMode"],
-        target=fields["certificationTarget"],
-        policy=fields["certificationPolicy"],
-        uncertified_exclusion_policy=fields["uncertifiedExclusionPolicy"],
-        max_absolute_loss=fields["maxAbsoluteLoss"] or None,
-        time_limit_seconds=float(time) if time else None,
-        max_reduction_rounds=rounds,
-    )
-    fields["certificationEnabled"] = True
-    if fields["certificationMode"] == "certified_exact":
-        fields["maxAbsoluteLoss"] = "0"
-
-
 def favorite_from_command(command: str, name: str | None = None) -> dict:
     """Return an importable single-entry archive for a supported shell command.
 
@@ -450,8 +426,8 @@ def favorite_from_command(command: str, name: str | None = None) -> dict:
         fields["selectionMode"] = "explicit"
     if "mis-chain-strength" in seen:
         fields["chainStrengthMode"] = "manual"
-    if seen.intersection(_CERTIFICATION):
-        _restore_certification(fields, seen, args.max_reduction_rounds)
+    if family == "portfolio_mv" and getattr(args, "certification_request", None) is not None:
+        fields["certificationEnabled"] = True
     if family == "portfolio_sr":
         fields["misSolver"] = "dwave_simulated_annealing"
         if fields["embeddingProfile"] == "none":

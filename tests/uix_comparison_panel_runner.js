@@ -288,8 +288,8 @@ function entry(id, reduced, {omitFinalDomain = false, differentBounds = false} =
       confirmed_exclusions: 1, reinsertions: 1, temporary_solve_seconds: 2, total_seconds: 3,
       final_solve_seconds: null, diagnostic: '<img src=x>'};
     await showCertification(certified);
-    assert.equal(fact(quality(), 'Garanzia'), 'Entro soglia (dominio)');
-    assert.equal(fact(quality(), 'Limite sulla soluzione'), 'Non disponibile');
+    assert.equal(fact(quality(), 'Verdetto sulla garanzia'), 'Entro soglia (dominio)');
+    assert.equal(fact(quality(), 'Limite dimostrato sulla soluzione'), 'Non disponibile');
     assert.equal(fact(quality(), 'Margine'), '0');
     assert.equal(quality().querySelector('progress').value, 100);
     assert.equal(fact(quality(), 'Durata effettiva complessiva (s)'), '3');
@@ -300,16 +300,18 @@ function entry(id, reduced, {omitFinalDomain = false, differentBounds = false} =
     assert.equal(fact(efficacy(), 'Reinserimenti'), '1');
     await showCertification({...certified, solution_witness_adopted: false, solution_witness: {},
       certified_max_solution_loss: '0', certified_max_reference_solution_loss: '1'});
-    assert.equal(fact(quality(), 'Limite sulla soluzione'), 'Non disponibile');
+    assert.equal(fact(quality(), 'Limite dimostrato sulla soluzione'), 'Non disponibile');
     assert.equal(fact(quality(), 'Limite sul riferimento razionale'), '1');
     assert.match(quality().textContent, /non è stato adottato/);
-    await showCertification({...certified, mode: 'certified_exact', target: 'solution', allowed_absolute_loss: '0',
-      certified_max_solution_loss: '0', proposed_exclusions: 0});
-    assert.equal(fact(quality(), 'Garanzia'), 'Esatta (soluzione)');
-    assert.equal(quality().querySelector('progress'), null);
+    await showCertification({...certified, target: 'solution', max_absolute_loss: '0.1',
+      allowed_absolute_loss: '1/10', certified_max_solution_loss: '0', budget_percent: '0', proposed_exclusions: 0});
+    assert.equal(fact(quality(), 'Verdetto sulla garanzia'), 'Entro soglia (soluzione)');
+    assert.equal(fact(quality(), 'Soglia assoluta MV richiesta'), '0.1');
+    assert.equal(fact(quality(), 'Limite dimostrato sulla soluzione'), '0');
+    assert.equal(quality().querySelector('progress').value, 0);
     assert.equal(fact(efficacy(), 'Quota confermata'), 'Non applicabile');
     await showCertification({...certified, threshold_met: null});
-    assert.equal(fact(quality(), 'Garanzia'), 'Non disponibile');
+    assert.equal(fact(quality(), 'Verdetto sulla garanzia'), 'Non disponibile');
     await showCertification({...certified, verification_status: 'insufficient_bound', threshold_met: false,
       adoption_action: 'adopt_heuristic', certified_max_domain_loss: '1/2', budget_percent: '150', margin: '-1/6'});
     assert.match(quality().textContent, /Limite insufficiente.*Risultato euristico.*non dimostra una violazione.*150%/);

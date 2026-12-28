@@ -33,6 +33,17 @@ def _run(root, request):
     return load_experiment_run(run.run_directory)
 
 
+def test_unrequested_certification_never_starts_lean(tmp_path, monkeypatch):
+    def unexpected_session(*args, **kwargs):
+        pytest.fail("An ordinary run must not initialize a Lean session")
+
+    monkeypatch.setattr(pipeline, "LeanSession", unexpected_session)
+    run = _run(tmp_path, None)
+    assert run.manifest["run_status"] == "success"
+    assert run.manifest["round_count"] == 1
+    assert run.result["metrics"].get("certification") is None
+
+
 @pytest.mark.parametrize(
     "policy,action",
     [
@@ -44,7 +55,8 @@ def _run(root, request):
 def test_missing_repl(tmp_path, monkeypatch, policy, action):
     monkeypatch.setenv("QREDUCE_LEAN_PROJECT", str(tmp_path / "absent"))
     request = QualityRequest(
-        mode="certified_exact",
+        mode="certified_bounded",
+        max_absolute_loss="0.0001",
         uncertified_exclusion_policy=policy,
         policy="best_effort" if policy == "allow_heuristic" else "strict",
     )
@@ -77,7 +89,7 @@ def test_solve_timeout_preserves_initial_status(tmp_path, monkeypatch):
         "verify",
         lambda *a, **k: Verification(Status.VERIFIER_UNAVAILABLE, 0.1),
     )
-    run = _run(tmp_path, QualityRequest(mode="certified_exact"))
+    run = _run(tmp_path, QualityRequest(mode="certified_bounded", max_absolute_loss="0.0001"))
     report = run.result["metrics"]["certification"]
     assert report["failure_stage"] == "expansion_solve"
     assert report["verification_status"] == "verifier_unavailable"

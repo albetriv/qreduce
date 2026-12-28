@@ -26,7 +26,6 @@ from .quality import (
     QualityTarget,
     UncertifiedExclusionPolicy,
     VerificationStatus,
-    parse_absolute_loss,
 )
 from .verifier import Verification
 
@@ -368,8 +367,9 @@ def measure(
     """Measure A (full), B (one round) and D (B plus numerical evaluation).
 
     With a checker, C and E add Lean to the full and reduced runs. These
-    comparisons default to the domain target. Solution proofs cover the exact
-    reconstructed witness only, not the solver's floating-point objective.
+    comparisons use a finite positive loss threshold and default to the domain
+    target. Solution proofs cover only the exact reconstructed witness, not the
+    solver's floating-point objective.
     Each case has a positive wall-clock budget excluding input generation. D
     includes B once. Deltas are signed differences of postchecked objectives,
     not optimality gaps. The prototype's solution bound refers to its reference,
@@ -377,15 +377,16 @@ def measure(
     """
     if isinstance(seconds, bool) or not isfinite(seconds) or seconds <= 0:
         raise ValueError("seconds must be finite and positive")
-    epsilon = parse_absolute_loss(loss)
     request = QualityRequest(
-        mode="certified_bounded" if epsilon else "certified_exact",
+        mode="certified_bounded",
         max_absolute_loss=loss,
         time_limit_seconds=certification_seconds,
         target=target,
         policy=adoption_policy,
         uncertified_exclusion_policy=exclusion_policy,
     )
+    epsilon = request.allowed_absolute_loss
+    assert epsilon is not None
     policy = replace(
         default_reduction_policy(asset_count), max_end_to_end_runtime_seconds=seconds
     )

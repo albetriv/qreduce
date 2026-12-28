@@ -220,9 +220,11 @@ default. Selezionare **Manuale** per emettere `--mis-chain-strength`. La scheda
 
 In **Portfolio MV**, con un solo round, **Riduzione** permette di richiedere
 una [certificazione Lean](docs/experiments/portfolio-mv.md#certificazione-lean)
-sul dominio o sulla soluzione. È disattivata per default. **Confronto** distingue
-i limiti verificati dalla differenza osservata rispetto alla baseline. Il browser
-non esegue Lean; il verificatore locale precompilato serve solo per la prova.
+sul dominio o sulla soluzione. È disattivata per default; si attiva con una soglia
+positiva nelle unità dell'obiettivo (`--max-absolute-loss` da CLI). **Confronto**
+distingue la soglia richiesta e i limiti verificati dalla differenza osservata
+rispetto alla baseline. Il browser non esegue Lean; il verificatore locale
+precompilato serve solo per la prova.
 Per verificare la proposta senza reinserimenti scegliere `--uncertified-exclusion-policy fail`.
 Una prova sul dominio non certifica la soluzione numerica del solver.
 

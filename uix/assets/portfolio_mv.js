@@ -64,7 +64,6 @@
     ibmQaoaReps: "",
     modelExport: false,
     certificationEnabled: false,
-    certificationMode: "certified_bounded",
     certificationTarget: "domain",
     maxAbsoluteLoss: "",
     certificationPolicy: "strict",
@@ -110,7 +109,6 @@
   }
 
   var certificationFlags = {
-    certificationMode: "--certification-mode",
     certificationTarget: "--certification-target",
     maxAbsoluteLoss: "--max-absolute-loss",
     certificationPolicy: "--certification-policy",
@@ -139,15 +137,10 @@
     Object.keys(certificationFlags).forEach(function (id) {
       C.$(id).disabled = !toggle.checked;
     });
-    var exact = C.value("certificationMode") === "certified_exact";
-    if (toggle.checked && exact) {
-      C.$("maxAbsoluteLoss").value = "0";
-      C.$("maxAbsoluteLoss").disabled = true;
-    }
     C.$("uncertifiedExclusionPolicy").querySelector('[value="allow_heuristic"]').disabled =
       C.value("certificationPolicy") !== "best_effort";
     C.$("summaryCertification").textContent = toggle.checked
-      ? [exact ? "Esatta" : "Limitata", C.value("certificationTarget"),
+      ? [C.value("certificationTarget"),
          "soglia " + (C.value("maxAbsoluteLoss") || "mancante"), C.value("certificationPolicy"),
          C.value("uncertifiedExclusionPolicy")].join(" · ") : "Nessuna";
   }
@@ -157,10 +150,8 @@
     var decimal = /^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
     var loss = C.value("maxAbsoluteLoss");
     var time = C.value("certificationTimeLimitSeconds");
-    if (C.value("certificationMode") === "certified_bounded") {
-      require("maxAbsoluteLoss", decimal.test(loss) && /[1-9]/.test(loss.split(/[eE]/)[0]),
-        "Inserisci una perdita finita e positiva nelle unità dell'obiettivo MV.");
-    }
+    require("maxAbsoluteLoss", decimal.test(loss) && /[1-9]/.test(loss.split(/[eE]/)[0]),
+      "Inserisci una perdita finita e positiva nelle unità dell'obiettivo MV.");
     require("certificationTimeLimitSeconds", !time || (decimal.test(time) && Number.isFinite(Number(time))),
       "Inserisci secondi finiti non negativi oppure lascia vuoto.");
     require("uncertifiedExclusionPolicy", C.value("uncertifiedExclusionPolicy") !== "allow_heuristic" ||

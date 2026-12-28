@@ -81,7 +81,7 @@ function launch(store = new Map(), mode = "normal", instanceCatalog = [
 }
 
 async function verifyCertification() {
-  const { $, set, save, select, store, importData, w, errors } = launch();
+  const { $, set, save, select, w, errors } = launch();
   const preview = () => $("cliPreview").textContent;
   const original = preview();
   assert.equal($("maxAbsoluteLoss").disabled, true);
@@ -105,9 +105,28 @@ async function verifyCertification() {
   assert.match(command, /--uncertified-exclusion-policy allow_heuristic/);
   assert.match($("summaryCertification").textContent, /solution.*best_effort/);
   save("Lean");
-  set("certificationMode", "certified_exact");
+  let exported;
+  w.URL.createObjectURL = blob => { exported = blob; return "blob:test"; };
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () {};
+  $("exportFavorites").click();
+  const archive = await new Promise(resolve => {
+    const reader = new w.FileReader();
+    reader.onload = () => resolve(JSON.parse(reader.result));
+    reader.readAsText(exported);
+  });
+  const restored = launch();
+  await restored.importData(archive);
+  restored.select("Lean");
+  restored.$("loadFavorite").click();
+  assert.equal(restored.$("certificationEnabled").checked, true);
+  assert.equal(restored.$("maxAbsoluteLoss").value, "0.00010000000000000001");
+  assert.equal(restored.$("cliPreview").textContent, command);
+  restored.w.close();
+  set("certificationEnabled", false);
   assert.equal($("maxAbsoluteLoss").disabled, true);
-  assert.match(preview(), /--max-absolute-loss 0/);
+  assert.equal(preview(), original);
+  set("certificationEnabled", true);
   for (const [id, value] of [["modelExport", true], ["maxRounds", "0"], ["maxRounds", "2"], ["misSolver", "aws_braket_hybrid"]]) {
     set(id, value);
     assert.equal($("certificationEnabled").disabled, true);

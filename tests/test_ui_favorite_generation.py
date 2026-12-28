@@ -15,13 +15,14 @@ MV_SINGLE = "python -m qreduce.experiments.portfolio_mv --run-id lean --max-redu
 
 def test_windows_certification_favorite():
     command = MV_SINGLE.replace("python", r"'D:\My Project\.venv\Scripts\python.exe'", 1)
-    entry = favorite_from_command(command + " --certification-mode certified_exact")["entries"][0]
+    entry = favorite_from_command(command + " --max-absolute-loss=1e-500")["entries"][0]
     assert entry["fields"]["certificationEnabled"] is True
+    assert entry["fields"]["maxAbsoluteLoss"] == "1e-500"
 
 
 def test_certification_favorite():
     fields = favorite_from_command(
-        MV_SINGLE + " --certification-mode certified_bounded --max-absolute-loss 0.00010000000000000001"
+        MV_SINGLE + " --max-absolute-loss 0.00010000000000000001"
         " --certification-target solution --certification-policy best_effort"
         " --uncertified-exclusion-policy allow_heuristic --certification-time-limit-seconds 0"
     )["entries"][0]["fields"]
@@ -29,18 +30,15 @@ def test_certification_favorite():
     assert fields["maxAbsoluteLoss"] == "0.00010000000000000001"
     assert fields["certificationTarget"] == "solution"
     assert fields["certificationTimeLimitSeconds"] == "0"
-    exact = favorite_from_command(MV_SINGLE + " --certification-mode certified_exact")
-    assert exact["entries"][0]["fields"]["maxAbsoluteLoss"] == "0"
     assert not favorite_from_command(MV_BASELINE_COMMAND)["entries"][0]["fields"]["certificationEnabled"]
 
 
 @pytest.mark.parametrize("options", [
-    "--max-absolute-loss 1", "--certification-mode certified_bounded",
-    "--certification-mode certified_exact --max-reduction-rounds 2",
-    "--certification-mode certified_exact --model-export-path stale.lp",
-    "--certification-mode certified_exact --model-export",
-    "--certification-mode certified_exact --uncertified-exclusion-policy allow_heuristic",
-    "--certification-mode certified_exact --certification-time-limit-seconds inf",
+    "--max-absolute-loss 0", "--certification-target domain", "--certification-mode certified_bounded",
+    "--max-absolute-loss 1 --model-export-path stale.lp",
+    "--max-absolute-loss 1 --model-export",
+    "--max-absolute-loss 1 --uncertified-exclusion-policy allow_heuristic",
+    "--max-absolute-loss 1 --certification-time-limit-seconds inf",
 ])
 def test_invalid_certification_favorite(options):
     with pytest.raises(ValueError):
@@ -65,6 +63,10 @@ BRAKET_COMMAND = (
     ("family", "command", "expected"),
     [
         ("portfolio_mv", MV_BASELINE_COMMAND, {"maxRounds": "0"}),
+        (
+            "portfolio_mv", MV_SINGLE + " --max-absolute-loss=1.00000000000000001e-500",
+            {"certificationEnabled": True, "maxAbsoluteLoss": "1.00000000000000001e-500"},
+        ),
         (
             "portfolio_mv", BRAKET_COMMAND,
             {"misSolver": "aws_braket_hybrid", "braketDevice": "sv1", "braketReps": "2"},

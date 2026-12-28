@@ -32,6 +32,16 @@ def workflows(monkeypatch):
     return runs
 
 
+@pytest.mark.parametrize("loss", ["0", "-1", "inf", "nan", "invalid"])
+def test_benchmark_rejects_invalid_threshold_before_solving(monkeypatch, loss):
+    def unexpected_solve(*args, **kwargs):
+        pytest.fail("Invalid loss threshold must be rejected before solving")
+
+    monkeypatch.setattr(benchmark, "run_workflow", unexpected_solve)
+    with pytest.raises(ValueError, match="max_absolute_loss"):
+        benchmark.measure(loss=loss)
+
+
 def test_direct_reuses_one_local_round(workflows):
     report = benchmark.measure(asset_count=6, seed=17, loss="1", max_selected_assets=3)
     json.dumps(report, allow_nan=False)
@@ -253,7 +263,7 @@ def test_expanded_solution_requires_its_own_proof(
 
     monkeypatch.setattr(application, "verify", verify)
     e = benchmark.measure(
-        asset_count=6, loss="0", checker=LeanSession(tmp_path), target=target
+        asset_count=6, loss="1e-12", checker=LeanSession(tmp_path), target=target
     )["E"]
     assert [c[1] for c in calls] == [target, "domain", "solution"]
     assert e["final_verification_status"] == "invalid_certificate"
@@ -274,7 +284,7 @@ def test_missing_intermediate_domain_proof_cannot_relax_strict_solution(
 ):
     e = benchmark.measure(
         asset_count=6,
-        loss="0",
+        loss="1e-12",
         target="solution",
         checker=LeanSession(tmp_path / "missing"),
     )["E"]
@@ -298,7 +308,7 @@ def test_both_checks_share_certification_cap(workflows, monkeypatch, tmp_path):
     monkeypatch.setattr(benchmark, "perf_counter", lambda: now)
     monkeypatch.setattr(application, "verify", check)
     e = benchmark.measure(
-        asset_count=6, loss="0", checker=LeanSession(tmp_path), certification_seconds=1
+        asset_count=6, loss="1e-12", checker=LeanSession(tmp_path), certification_seconds=1
     )["E"]
     assert len(deadlines) == 3 and deadlines[1] == pytest.approx(deadlines[2], abs=1e-6)
     assert e["verification_status"] == "verified"
@@ -324,7 +334,7 @@ def test_end_to_end_timeout_retains_times_not_proof(
     monkeypatch.setattr(application, "perf_counter", lambda: now)
     monkeypatch.setattr(benchmark, "perf_counter", lambda: now)
     monkeypatch.setattr(application, "verify", late)
-    e = benchmark.measure(asset_count=6, loss="0", checker=LeanSession(tmp_path))["E"]
+    e = benchmark.measure(asset_count=6, loss="1e-12", checker=LeanSession(tmp_path))["E"]
     assert e["status"] == "timeout" and e["timeout_stage"] == stage
     assert e["verification_status"] == "verification_timeout"
     assert e["verification_seconds"] == pytest.approx(
@@ -348,7 +358,7 @@ def test_solve_timeout_is_not_a_verification_timeout(workflows, monkeypatch, tmp
         "verify",
         lambda *a, **k: Verification(Status.VERIFIED, 0.1, data=b"initial"),
     )
-    e = benchmark.measure(asset_count=6, loss="0", checker=LeanSession(tmp_path))["E"]
+    e = benchmark.measure(asset_count=6, loss="1e-12", checker=LeanSession(tmp_path))["E"]
     assert e["status"] == "timeout" and e["timeout_stage"] == "expansion_solve"
     assert e["verification_status"] == "verified" and e["verification_seconds"] == 0.1
     assert e["adoption_action"] == "fail" and not e["threshold_met"]
@@ -375,6 +385,6 @@ def test_swapped_final_manifest_is_rejected(workflows, monkeypatch, tmp_path):
         "verify",
         lambda *a, **k: Verification(Status.VERIFIED, 0.1, data=b"initial"),
     )
-    e = benchmark.measure(asset_count=6, loss="0", checker=LeanSession(tmp_path))["E"]
+    e = benchmark.measure(asset_count=6, loss="1e-12", checker=LeanSession(tmp_path))["E"]
     assert e["status"] == "failed" and e["objective"] is None
     assert "different residual domain" in e["reason"]

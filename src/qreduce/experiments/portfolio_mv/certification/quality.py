@@ -7,7 +7,7 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import Literal, get_args
 
-QualityMode = Literal["heuristic", "certified_bounded", "certified_exact"]
+QualityMode = Literal["heuristic", "certified_bounded"]
 QualityTarget = Literal["domain", "solution"]
 AdoptionPolicy = Literal["strict", "best_effort"]
 UncertifiedExclusionPolicy = Literal["restore_uncertified", "fail", "allow_heuristic"]
@@ -37,15 +37,15 @@ class VerificationStatus(StrEnum):
 
 
 def parse_absolute_loss(value: str) -> Fraction:
-    """Parse a finite nonnegative decimal without a binary floating-point conversion."""
+    """Parse a finite positive decimal without a binary floating-point conversion."""
     if not isinstance(value, str):
         raise TypeError("max_absolute_loss must be a decimal string.")
     try:
         loss = Decimal(value)
     except InvalidOperation as exc:
         raise ValueError("max_absolute_loss must be a decimal string.") from exc
-    if not loss.is_finite() or loss < 0:
-        raise ValueError("max_absolute_loss must be finite and nonnegative.")
+    if not loss.is_finite() or loss <= 0:
+        raise ValueError("max_absolute_loss must be finite and strictly positive.")
     return Fraction(loss)
 
 
@@ -95,18 +95,11 @@ class QualityRequest:
                 object.__setattr__(self, "time_limit_seconds", None)
 
         loss = None
-        if self.max_absolute_loss is not None:
-            loss = parse_absolute_loss(self.max_absolute_loss)
         if self.mode == "certified_bounded":
-            if loss is None or loss == 0:
-                raise ValueError(
-                    "certified_bounded requires a positive max_absolute_loss."
-                )
-        elif self.mode == "certified_exact":
-            if loss is not None and loss != 0:
-                raise ValueError("certified_exact requires zero max_absolute_loss.")
-            loss = Fraction(0)
-        elif loss is not None:
+            if self.max_absolute_loss is None:
+                raise ValueError("Certification requires a positive max_absolute_loss.")
+            loss = parse_absolute_loss(self.max_absolute_loss)
+        elif self.max_absolute_loss is not None:
             raise ValueError("max_absolute_loss requires certification.")
         object.__setattr__(self, "allowed_absolute_loss", loss)
 

@@ -68,7 +68,7 @@ private def isoTimestamp : IO String := do
 private def formatEvent (level : Level) (phase : String) (op : String)
     (requestId : Option Nat) (durationMs : Option Nat) (extra : List (String × Lean.Json)) : Lean.Json :=
   let base := [
-    ("level", Lean.Json.str level.toString),
+    ("level", Lean.Json.str (toString level)),
     ("phase", Lean.Json.str phase),
     ("op", Lean.Json.str op)
   ]

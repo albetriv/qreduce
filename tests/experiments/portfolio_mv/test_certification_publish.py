@@ -117,7 +117,7 @@ def assessment(run, target):
     ref = Reference(tuple(map(Fraction, ("1/3", "2/3", 0))), (1, 1, 0))
     return Assessment(
         run.cumulative_fixing_manifest,
-        QualityRequest(mode="certified_exact", target=target),
+        QualityRequest(mode="certified_bounded", max_absolute_loss="0.0001", target=target),
         SimpleNamespace(evidence=SimpleNamespace(reference=ref)),
         Verification(VerificationStatus.VERIFIED, 0),
         AdoptionDecision(VerificationStatus.VERIFIED, True, "adopt_certified"),

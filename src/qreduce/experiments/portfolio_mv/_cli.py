@@ -138,19 +138,14 @@ def _add_portfolio_options(inputs, model, graph):
 
 def _add_certification_options(cert):
     cert.add_argument(
-        "--certification-mode",
-        choices=("certified_bounded", "certified_exact"),
-        help="Enable certification. Required for all other certification options. Incompatible with model export.",
+        "--max-absolute-loss",
+        metavar="DECIMAL",
+        help="Request certification with a finite, positive loss threshold in MV objective units (not a percentage). Required for all other certification options. Incompatible with model export.",
     )
     cert.add_argument(
         "--certification-target",
         choices=("domain", "solution"),
         help="Guarantee target (default: domain).",
-    )
-    cert.add_argument(
-        "--max-absolute-loss",
-        metavar="DECIMAL",
-        help="Absolute loss in MV objective units. Positive and required for bounded; zero or omitted for exact.",
     )
     cert.add_argument(
         "--certification-policy",
@@ -308,33 +303,32 @@ def _add_remote_run_locator(parser):
 
 
 def _certification_request(args):
-    mode = getattr(args, "certification_mode", None)
+    loss = getattr(args, "max_absolute_loss", None)
     options = {
         name: getattr(args, name, None)
         for name in (
             "certification_target",
-            "max_absolute_loss",
             "certification_policy",
             "uncertified_exclusion_policy",
             "certification_time_limit_seconds",
         )
     }
-    if mode is None:
+    if loss is None:
         if any(value is not None for value in options.values()):
-            raise ValueError("Certification options require --certification-mode")
+            raise ValueError("Certification options require --max-absolute-loss")
         return None
     if args.mis_solver_id == _BRAKET:
         raise ValueError("Certification is not supported with AWS Braket")
     if args.model_export or args.model_export_path is not None:
         raise ValueError(
-            "--certification-mode is incompatible with --model-export and --model-export-path"
+            "--max-absolute-loss is incompatible with --model-export and --model-export-path"
         )
     from .certification.quality import QualityRequest
 
     return QualityRequest(
-        mode=mode,
+        mode="certified_bounded",
         target=options["certification_target"] or "domain",
-        max_absolute_loss=options["max_absolute_loss"],
+        max_absolute_loss=loss,
         policy=options["certification_policy"] or "strict",
         uncertified_exclusion_policy=options["uncertified_exclusion_policy"]
         or "restore_uncertified",

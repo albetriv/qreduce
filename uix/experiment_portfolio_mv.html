@@ -250,14 +250,6 @@
                 <p class="help" id="certificationReason" role="status"></p>
               </div>
               <div class="form-grid three">
-                <!-- PARAM_DESC: Limitata: richiede una soglia positiva. Esatta: non ammette alcuna perdita. -->
-                <div class="field">
-                  <label for="certificationMode">Modalità <span class="param">--certification-mode</span></label>
-                  <select id="certificationMode" data-favorite-default="certified_bounded" disabled>
-                    <option value="certified_bounded">Limitata</option>
-                    <option value="certified_exact">Esatta</option>
-                  </select>
-                </div>
                 <!-- PARAM_DESC: Dominio: limita la perdita dell'ottimo nel dominio ridotto. Soluzione: riguarda il valore della soluzione restituita. -->
                 <div class="field">
                   <label for="certificationTarget">Garanzia su <span class="param">--certification-target</span></label>
@@ -266,7 +258,7 @@
                     <option value="solution">Soluzione</option>
                   </select>
                 </div>
-                <!-- PARAM_DESC: Perdita nelle unità dell'obiettivo MV, non in percentuale. Usare il punto decimale. -->
+                <!-- PARAM_DESC: Soglia strettamente positiva nelle unità dell'obiettivo MV, non in percentuale. Usare il punto decimale. -->
                 <div class="field">
                   <label for="maxAbsoluteLoss">Perdita massima assoluta <span class="param">--max-absolute-loss</span></label>
                   <input id="maxAbsoluteLoss" type="text" inputmode="decimal" data-favorite-default="" disabled>

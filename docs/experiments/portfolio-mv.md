@@ -307,7 +307,7 @@ I limiti e la cardinalità devono anche permettere di soddisfare il budget di in
 La politica di riduzione controlla come QReduce seleziona gli asset da mantenere
 nel dominio candidato a partire dai risultati del backend MIS.
 
-Con `--num-source-mis-candidates`, qreduce ordina i candidati validi per
+Con `--num-source-mis-candidates`, QReduce ordina i candidati validi per
 **peso MIS totale** decrescente (la somma dei pesi dei nodi inclusi, non dei
 pesi di investimento). A parità contano, nell'ordine, il maggior numero di
 nodi, la minore energia QUBO canonica e l'ID del campione in ordine crescente.
@@ -369,22 +369,22 @@ Il processo coinvolge due componenti separati:
 ```mermaid
 flowchart TB
     subgraph Python ["Python - QReduce"]
-        P1["Problema originale<br/>n asset, covarianza, rendimenti"]
-        P2["Riduzione MIS<br/>propone esclusioni"]
-        P3["Solver classico<br/>risolve il residuo"]
-        P4["Generazione certificato<br/>bounds duali, testimone"]
+        P1["Problema originale:<br/> n asset, covarianza, rendimenti"]
+        P2["Riduzione MIS:<br/> propone esclusioni"]
+        P3["Solver classico:<br/> risolve il residuo"]
+        P4["Generazione certificato:<br/> bounds duali, testimone"]
         P1 --> P2 --> P3 --> P4
     end
 
     subgraph Lean ["Lean 4 - REPL verificatore"]
-        L1["Decodifica certificato<br/>parsing JSON"]
-        L2["Verifica matematica<br/>check oppure checkScaled"]
-        L3["Verdetto<br/>accepted e valid"]
+        L1["Decodifica certificato:<br/> parsing JSON"]
+        L2["Verifica matematica:<br/> check oppure checkScaled"]
+        L3["Verdetto:<br/> accepted e valid"]
         L1 --> L2 --> L3
     end
 
     P4 -->|"JSON stdin"| L1
-    L3 -->|"JSON stdout"| P5["Decisione adozione<br/>in Python"]
+    L3 -->|"JSON stdout"| P5["Decisione adozione<br/> in Python"]
 
     subgraph Teoremi ["Teoremi Lean - gia dimostrati"]
         T1["certificate_checker_soundness"]
@@ -443,9 +443,8 @@ il runtime e il trasporto JSON restano confini di fiducia (trusted computing bas
 
 | Opzione | Significato, valori e default |
 |---|---|
-| `--certification-mode` | Abilita la certificazione: `certified_bounded` o `certified_exact`. |
+| `--max-absolute-loss` | Attiva la certificazione con una soglia decimale finita e strettamente positiva, nelle unità dell'obiettivo MV (non in percentuale). Obbligatoria per usare le altre opzioni di certificazione. |
 | `--certification-target` | Garanzia sul `domain` (default) o sulla `solution`. |
-| `--max-absolute-loss` | Perdita assoluta nelle unità dell'obiettivo: positiva e obbligatoria per `certified_bounded`; zero o omessa per `certified_exact`. |
 | `--certification-policy` | Politica di adozione: `strict` (default) o `best_effort`. |
 | `--uncertified-exclusion-policy` | `restore_uncertified` (default), `fail` o `allow_heuristic` (richiede `best_effort`). |
 | `--certification-time-limit-seconds` | Limite aggiuntivo in secondi; zero o omesso non impone un limite aggiuntivo. |
@@ -453,9 +452,9 @@ il runtime e il trasporto JSON restano confini di fiducia (trusted computing bas
 La CLI ordinaria di Portfolio MV accetta la certificazione facoltativa con un
 solo round, senza export del modello residuo. Non è disponibile con Braket né
 nelle azioni diverse da `run`. Senza richiesta il solve resta euristico e non avvia Lean.
-Nella UIX statica aprire **02 · Riduzione**, attivare **Abilita certificazione
-matematica** e scegliere la garanzia. Il riepilogo è una richiesta, non un esito.
-Senza questi campi, la configurazione non richiede la verifica.
+Nella UIX aprire la tab "**02 · Riduzione**", attivare **Abilita certificazione
+matematica** e inserire una soglia positiva. Il riepilogo è una richiesta, non un
+esito. Con la casella disattivata il comando non include opzioni di certificazione.
 
 Preparazione una tantum dalla radice del repository: installare il gruppo
 `experiments` e predisporre Lean 4.24.0 con `lake` nel PATH. Compilare il progetto
@@ -474,17 +473,16 @@ Esempio nella venv attiva, con un identificatore di run nuovo:
 ```powershell
 python -m qreduce.experiments.portfolio_mv --action run --run-id mv_lean_01 --asset-count 12 `
   --mis-solver-id dwave_simulated_annealing --max-reduction-rounds 1 `
-  --certification-mode certified_bounded --certification-target domain `
   --max-absolute-loss 0.0001 --certification-policy strict `
   --uncertified-exclusion-policy restore_uncertified --certification-time-limit-seconds 30
 python -m qreduce.experiments.portfolio_mv --action catalog-runs
 ```
 
-- `certified_bounded` richiede una perdita assoluta decimale positiva, nelle
-  unità dell'obiettivo, non percentuale. `certified_exact` usa zero (omettere
-  la soglia oppure specificare `0`). `domain` confronta gli ottimi dei domini,
-  non dimostra l'ottimalità della soluzione numerica. `solution` riguarda il
-  portafoglio razionale verificato, di cui il risultato numerico è una proiezione.
+- La soglia richiesta deve essere positiva. Un limite dimostrato pari a zero la
+  soddisfa. `domain` limita il peggioramento del miglior valore ottenibile nel
+  dominio ridotto rispetto a quello completo, non valuta la qualità della
+  soluzione numerica. `solution` riguarda il portafoglio razionale verificato,
+  di cui il risultato numerico è una proiezione.
 - `strict` non adotta una riduzione senza la garanzia richiesta. Con
   `restore_uncertified` sono possibili reinserimenti e un nuovo solve, anche sul
   dominio intero, senza attribuire una prova al semplice ripristino. `fail`
@@ -496,11 +494,12 @@ python -m qreduce.experiments.portfolio_mv --action catalog-runs
   Nessun download o build automatico. La CLI segnala esito tecnico e adozione;
   in caso di mancata adozione restituisce codice non nullo.
 
-Ricaricare **05 · Confronto** dopo la rigenerazione del catalogo. I pannelli
-leggono `run_result.json` (`metrics.certification`), separando limite dimostrato,
-esito dell'adozione e differenza osservata. Un limite insufficiente o un timeout
-non provano una violazione. La garanzia è congiunta, non di dominanza dei singoli
-asset. I domini originale, candidato, verificato e finale restano distinti.
+Nella tab dalla UIX "**05 · Confronto**", i pannelli
+leggono `run_result.json` (`metrics.certification`), separando soglia richiesta,
+limite dimostrato, verdetto, esito dell'adozione e differenza osservata. Un limite
+insufficiente o un timeout non provano una violazione. La garanzia è congiunta,
+non di dominanza dei singoli asset. I domini originale, candidato, verificato e
+finale restano distinti.
 Il testimone `solution_witness` usa l'ordine degli asset originali; consultare
 `solution_witness_adopted` prima di attribuirlo al risultato. Il limite
 `certified_max_reference_solution_loss` riguarda il testimone, anche se non adottato.

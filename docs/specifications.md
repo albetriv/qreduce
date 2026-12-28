@@ -1874,7 +1874,15 @@ unsupported_problem_structure
 
 Uno stato `success` richiede un risultato classico post-check feasible senza time limit e con adozione della soluzione. Uno stato `partial_success` deve descrivere precisamente quale parte del workflow ha prodotto un risultato valido e quale garanzia manca; include almeno il caso di incumbent feasible adottato dopo time limit. Uno stato `failed` richiede `adoption_status = not_adopted` o `unavailable`. Un errore di serializzazione degli artifact e` un errore globale del runner interno: il risultato in memoria resta disponibile al runner, ma nessuna directory finale incompleta viene pubblicata.
 
-In Portfolio MV il rifiuto dopo il post-check usa `certification` e
+In Portfolio MV `--max-absolute-loss` richiede una certificazione con una soglia
+decimale finita e strettamente positiva, nelle unità dell'obiettivo. Un limite
+dimostrato pari a zero la soddisfa. Il target predefinito `domain` riguarda la
+perdita tra il miglior valore ottenibile nel dominio completo e quello nel
+dominio ridotto, non la soluzione numerica del solver. Senza soglia le altre
+opzioni di certificazione sono rifiutate; senza alcuna opzione di certificazione
+il run non avvia Lean.
+
+Il rifiuto dopo il post-check usa `certification` e
 `certification_failed`: conserva gli esiti numerici già osservati ma non pubblica
 una soluzione adottata. Un fallimento precedente mantiene la causa originale.
 La politica delle esclusioni `fail` non consente reinserimenti. Il limite

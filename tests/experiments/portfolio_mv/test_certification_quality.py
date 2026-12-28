@@ -38,24 +38,21 @@ def test_unknown_options_are_rejected(field):
 @pytest.mark.parametrize("rounds", [0, 2, True, 1.0, None])
 def test_certification_is_single_round_only(rounds):
     with pytest.raises(ValueError, match="max_reduction_rounds"):
-        QualityRequest(mode="certified_exact", max_reduction_rounds=rounds)
+        QualityRequest(mode="certified_bounded", max_absolute_loss="0.01", max_reduction_rounds=rounds)
 
 
-@pytest.mark.parametrize("text", [None, "0", "-0.00"])
-def test_exact_budget_is_zero(text):
-    request = QualityRequest(mode="certified_exact", max_absolute_loss=text)
-    assert request.allowed_absolute_loss == Fraction(0)
-    assert isinstance(request.allowed_absolute_loss, Fraction)
+def test_removed_request_mode_is_rejected():
+    with pytest.raises(ValueError, match="Invalid mode"):
+        QualityRequest(mode="certified_exact", max_absolute_loss="0.01")
 
 
-@pytest.mark.parametrize("mode", ["certified_exact", "heuristic"])
-def test_incompatible_budget_is_not_silently_discarded(mode):
+def test_incompatible_budget_is_not_silently_discarded():
     with pytest.raises(ValueError, match="max_absolute_loss"):
-        QualityRequest(mode=mode, max_absolute_loss="0.01")
+        QualityRequest(mode="heuristic", max_absolute_loss="0.01")
 
 
 @pytest.mark.parametrize(
-    "text", [None, "", "bad", "1/2", "0", "-1", "NaN", "sNaN", "Infinity", "-Inf"]
+    "text", [None, "", "bad", "1/2", "0", "-0.00", "-1", "NaN", "sNaN", "Infinity", "-Inf"]
 )
 def test_bounded_requires_explicit_positive_finite_decimal(text):
     with pytest.raises(ValueError, match="max_absolute_loss"):
@@ -80,25 +77,26 @@ def test_budget_does_not_round_or_underflow():
     "limit,expected", [(None, None), (0, None), (0.0, None), (2.5, 2.5)]
 )
 def test_optional_time_cap(limit, expected):
-    request = QualityRequest(mode="certified_exact", time_limit_seconds=limit)
+    request = QualityRequest(mode="certified_bounded", max_absolute_loss="0.01", time_limit_seconds=limit)
     assert request.time_limit_seconds == expected
 
 
 @pytest.mark.parametrize("limit", [-1, float("nan"), float("inf"), -float("inf")])
 def test_invalid_time_cap(limit):
     with pytest.raises(ValueError, match="time_limit_seconds"):
-        QualityRequest(mode="certified_exact", time_limit_seconds=limit)
+        QualityRequest(mode="certified_bounded", max_absolute_loss="0.01", time_limit_seconds=limit)
 
 
 @pytest.mark.parametrize("limit", [False, "0"])
 def test_time_cap_must_be_numeric(limit):
     with pytest.raises(TypeError, match="time_limit_seconds"):
-        QualityRequest(mode="certified_exact", time_limit_seconds=limit)
+        QualityRequest(mode="certified_bounded", max_absolute_loss="0.01", time_limit_seconds=limit)
 
 
 def test_technical_verification_is_distinct_from_threshold_compliance():
     request = QualityRequest(mode="certified_bounded", max_absolute_loss="0.1")
     for loss, met, action in [
+        (Fraction(0), True, "adopt_certified"),
         (Fraction(1, 10), True, "adopt_certified"),
         (Fraction(1, 10) + Fraction(1, 10**40), False, "restore_original"),
         (None, False, "restore_original"),
@@ -109,9 +107,9 @@ def test_technical_verification_is_distinct_from_threshold_compliance():
         assert decision == AdoptionDecision(Status.VERIFIED, met, action)
 
 
-@pytest.mark.parametrize("solution_loss", [None, Fraction(1, 10**40)])
-def test_strict_solution_fails_immediately_even_with_exact_domain(solution_loss):
-    request = QualityRequest(mode="certified_exact", target="solution")
+@pytest.mark.parametrize("solution_loss", [None, Fraction(1, 10)])
+def test_strict_solution_fails_with_no_sufficient_solution_bound(solution_loss):
+    request = QualityRequest(mode="certified_bounded", max_absolute_loss="0.01", target="solution")
     decision = decide_adoption(
         request,
         Status.VERIFIED,
@@ -123,7 +121,7 @@ def test_strict_solution_fails_immediately_even_with_exact_domain(solution_loss)
 
 
 def test_verified_solution_can_be_adopted_directly():
-    request = QualityRequest(mode="certified_exact", target="solution")
+    request = QualityRequest(mode="certified_bounded", max_absolute_loss="0.01", target="solution")
     decision = decide_adoption(
         request, Status.VERIFIED, certified_max_solution_loss=Fraction(0)
     )
@@ -131,7 +129,7 @@ def test_verified_solution_can_be_adopted_directly():
 
 
 def test_partial_restoration_is_not_adoption():
-    request = QualityRequest(mode="certified_exact")
+    request = QualityRequest(mode="certified_bounded", max_absolute_loss="0.01")
     decision = decide_adoption(
         request, Status.INSUFFICIENT_BOUND, can_restore_partially=True
     )
@@ -164,7 +162,8 @@ def test_verification_failure_never_adopts_stale_bounds(
     status, target, policy, exclusions, action
 ):
     request = QualityRequest(
-        mode="certified_exact",
+        mode="certified_bounded",
+        max_absolute_loss="0.01",
         target=target,
         policy=policy,
         uncertified_exclusion_policy=exclusions,
@@ -182,7 +181,7 @@ def test_verification_failure_never_adopts_stale_bounds(
 def test_heuristic_fallback_requires_explicit_best_effort():
     with pytest.raises(ValueError, match="best_effort"):
         QualityRequest(
-            mode="certified_exact", uncertified_exclusion_policy="allow_heuristic"
+            mode="certified_bounded", max_absolute_loss="0.01", uncertified_exclusion_policy="allow_heuristic"
         )
 
 
@@ -190,7 +189,7 @@ def test_heuristic_fallback_requires_explicit_best_effort():
 def test_invalid_aggregate_loss_cannot_certify(loss, error):
     with pytest.raises(error):
         decide_adoption(
-            QualityRequest(mode="certified_exact"),
+            QualityRequest(mode="certified_bounded", max_absolute_loss="0.01"),
             Status.VERIFIED,
             certified_max_domain_loss=loss,
         )

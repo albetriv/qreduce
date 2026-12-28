@@ -128,15 +128,15 @@
       if (heuristic) guarantee = 'Risultato euristico, senza garanzia richiesta';
       else if (insufficient) guarantee = 'Rispetto della soglia non dimostrato';
       else if (c.adoption_action === 'adopt_certified' && c.verification_status === 'verified' && c.threshold_met === true && value(bound) !== unavailable) {
-        guarantee = (c.mode === 'certified_exact' || bound === '0' ? 'Esatta' : 'Entro soglia') + ' (' + target + ')';
+        guarantee = 'Entro soglia (' + target + ')';
       }
       facts(quality, [
-        ['Modalità richiesta', value(c.mode)], ['Oggetto', target || unavailable],
+        ['Oggetto', target || unavailable],
         ['Esito tecnico', Object.hasOwn(statuses, c.verification_status) ? statuses[c.verification_status] : value(c.verification_status)],
-        ['Garanzia', guarantee], ['Politica richiesta', value(c.policy)],
+        ['Verdetto sulla garanzia', guarantee], ['Politica richiesta', value(c.policy)],
         ['Esclusioni non certificate', value(c.uncertified_exclusion_policy)], ['Azione applicata', value(c.adoption_action)],
-        ['Soglia assoluta MV', value(c.max_absolute_loss ?? c.allowed_absolute_loss)], ['Limite sul dominio', short(c.certified_max_domain_loss)],
-        ['Limite sulla soluzione', short(adoptedLoss)],
+        ['Soglia assoluta MV richiesta', value(c.max_absolute_loss ?? c.allowed_absolute_loss)], ['Limite dimostrato sul dominio', short(c.certified_max_domain_loss)],
+        ['Limite dimostrato sulla soluzione', short(adoptedLoss)],
         ['Limite sul riferimento razionale', short(c.certified_max_reference_solution_loss)]
       ]);
       if (c.solution_witness_adopted === false && c.solution_witness) {

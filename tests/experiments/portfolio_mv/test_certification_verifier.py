@@ -362,13 +362,13 @@ def test_lean_distinguishes_valid_but_insufficient_solution_bound(case, session)
     full = replace(m, retained_item_ids=p.asset_ids, excluded_item_ids=(), entries=())
     exact = replace(
         r,
-        evidence=replace(r.evidence, epsilon=Fraction()),
+        evidence=replace(r.evidence, epsilon=Fraction(1, 10**12)),
         retained=p.asset_ids,
         direct=False,
         domain_loss_bound=Fraction(),
     )
     request = QualityRequest(
-        mode="certified_exact", target="solution", time_limit_seconds=20
+        mode="certified_bounded", max_absolute_loss="1e-12", target="solution", time_limit_seconds=20
     )
     insufficient = verify(session, p, full, ref, exact, request)
     assert insufficient.status == Status.INSUFFICIENT_BOUND
@@ -406,7 +406,7 @@ def test_lean_strict_solution_after_full_reinsertion(session):
     from qreduce.experiments.portfolio_mv.certification.benchmark import measure
 
     report = measure(
-        asset_count=6, loss="0", target="solution", checker=session, seconds=30
+        asset_count=6, loss="1e-30", target="solution", checker=session, seconds=30
     )
     e = report["E"]
     assert e["initial_verification_status"] == "verified"
@@ -425,7 +425,7 @@ def test_lean_strict_solution_after_full_reinsertion(session):
     assert attempt["postcheck"] == "passed"
 
 
-def test_lean_partial_reinsertion_proves_domain_not_exact_solution(session):
+def test_lean_partial_reinsertion_proves_domain_but_not_solution_threshold(session):
     pytest.importorskip("pyscipopt")
     pytest.importorskip("dwave.samplers")
     from qreduce.experiments.portfolio_mv.certification.benchmark import measure
@@ -434,7 +434,7 @@ def test_lean_partial_reinsertion_proves_domain_not_exact_solution(session):
         asset_count=12,
         seed=17,
         lower_bound=1e-6,
-        loss="0",
+        loss="1e-30",
         min_selected_assets=2,
         max_selected_assets=4,
         checker=session,
@@ -460,7 +460,7 @@ def test_fail_rejects_partial_reinsertion(session):
         asset_count=12,
         seed=17,
         lower_bound=1e-6,
-        loss="0",
+        loss="1e-30",
         min_selected_assets=2,
         max_selected_assets=4,
         checker=session,

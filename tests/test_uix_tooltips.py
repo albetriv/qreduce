@@ -16,7 +16,6 @@ import pytest
 # Expected parameters for each configurator (exact list - no tolerance)
 PORTFOLIO_PARAMS = [
     "certificationEnabled",
-    "certificationMode",
     "certificationTarget",
     "maxAbsoluteLoss",
     "certificationPolicy",
