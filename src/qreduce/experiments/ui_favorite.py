@@ -60,10 +60,7 @@ _MV = {
     "ibm-qaoa-maxiter": "ibmQaoaMaxiter",
 }
 _CERTIFICATION = {
-    "certification-target": "certificationTarget",
     "max-absolute-loss": "maxAbsoluteLoss",
-    "certification-policy": "certificationPolicy",
-    "uncertified-exclusion-policy": "uncertifiedExclusionPolicy",
     "certification-time-limit-seconds": "certificationTimeLimitSeconds",
 }
 _BRAKET = {
@@ -144,10 +141,7 @@ _DEFAULTS = {
         "runId": "ui_portfolio_001",
         "outputRoot": "outputs/portfolio_mv",
         "certificationEnabled": False,
-        "certificationTarget": "domain",
         "maxAbsoluteLoss": "",
-        "certificationPolicy": "strict",
-        "uncertifiedExclusionPolicy": "restore_uncertified",
         "certificationTimeLimitSeconds": "",
         "logConfig": "",
         "assetCount": "30",

@@ -10,7 +10,7 @@ from qreduce.domains import FixingManifest
 from qreduce.models import ClassicalSolveOptions
 
 from ..models import PortfolioProblem
-from .bounds import GramWitness, check_time, factor, linear_bounds, minorant, objective
+from .bounds import GramWitness, check_time, factor, minorant, multipliers, objective
 from .reference import Reference, check_reference, reconstruct
 
 
@@ -28,8 +28,6 @@ class Evidence:
     factorization: GramWitness
     anchor: tuple[Fraction, ...]
     epsilon: Fraction
-    fixed_domain: bool = False
-    allow_reinsertion: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,11 +37,6 @@ class Estimate:
     evidence: Evidence
     upper: Fraction
     lower: Fraction
-    conditional: tuple[tuple[str, Fraction], ...]
-    retained: tuple[str, ...]
-    direct: bool
-    domain_loss_bound: Fraction
-    solution_loss_bound: Fraction
 
 
 def _anchor(problem, reference, deadline):
@@ -82,38 +75,11 @@ def _assess(evidence: Evidence, deadline: float | None) -> Estimate:
     check_reference(p, manifest, ref)
     upper = objective(p, ref.x)
     affine = minorant(p, evidence.factorization, evidence.anchor, deadline)
-    lower, _ = linear_bounds(p, affine, (), deadline)
+    lower = multipliers(p, affine, deadline).lower
     if lower > upper:
         raise ValueError("Inconsistent global lower bound")
-    gap = upper - lower
-    direct = gap <= epsilon
-    branches = {}
-    retained = manifest.retained_item_ids
-    domain_loss = gap if manifest.excluded_item_ids else Fraction()
-    if not direct and not evidence.fixed_domain:
-        _, branches = linear_bounds(p, affine, manifest.excluded_item_ids, deadline)
-        # With fail, prove the original proposal, even if its bound is weaker.
-        kept_out = {
-            a
-            for a in manifest.excluded_item_ids
-            if not evidence.allow_reinsertion or branches[a] >= upper - epsilon
-        }
-        retained = tuple(a for a in p.asset_ids if a not in kept_out)
-        # A shared reference suffices for the union of excluded branches.
-        domain_loss = max(
-            Fraction(), upper - min((branches[a] for a in kept_out), default=upper)
-        )
     check_time(deadline)
-    return Estimate(
-        evidence,
-        upper,
-        lower,
-        tuple(branches.items()),
-        retained,
-        direct,
-        domain_loss,
-        gap,
-    )
+    return Estimate(evidence, upper, lower)
 
 
 def evaluate(
@@ -124,10 +90,8 @@ def evaluate(
     epsilon: Fraction,
     *,
     deadline: float | None = None,
-    fixed_domain: bool = False,
-    allow_reinsertion: bool = True,
 ) -> Estimate:
-    """Screen a candidate or use only the global gap on an already solved domain."""
+    """Reconstruct the incumbent and generate evidence for one global bound."""
     check_time(deadline)
     try:
         ref = reconstruct(problem, manifest, variable_values, options)
@@ -142,8 +106,6 @@ def evaluate(
             factor(problem),
             anchor,
             epsilon,
-            fixed_domain,
-            allow_reinsertion,
         ),
         deadline,
     )
@@ -171,4 +133,4 @@ def replay(
             "Evidence does not match the requested instance, manifest, witness or budget"
         )
     if _assess(e, deadline) != result:
-        raise ValueError("Inconsistent experimental bounds or domain")
+        raise ValueError("Inconsistent experimental bounds")

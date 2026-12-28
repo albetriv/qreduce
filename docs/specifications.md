@@ -1875,19 +1875,33 @@ unsupported_problem_structure
 Uno stato `success` richiede un risultato classico post-check feasible senza time limit e con adozione della soluzione. Uno stato `partial_success` deve descrivere precisamente quale parte del workflow ha prodotto un risultato valido e quale garanzia manca; include almeno il caso di incumbent feasible adottato dopo time limit. Uno stato `failed` richiede `adoption_status = not_adopted` o `unavailable`. Un errore di serializzazione degli artifact e` un errore globale del runner interno: il risultato in memoria resta disponibile al runner, ma nessuna directory finale incompleta viene pubblicata.
 
 In Portfolio MV `--max-absolute-loss` richiede una certificazione con una soglia
-decimale finita e strettamente positiva, nelle unità dell'obiettivo. Un limite
-dimostrato pari a zero la soddisfa. Il target predefinito `domain` riguarda la
-perdita tra il miglior valore ottenibile nel dominio completo e quello nel
-dominio ridotto, non la soluzione numerica del solver. Senza soglia le altre
-opzioni di certificazione sono rifiutate; senza alcuna opzione di certificazione
-il run non avvia Lean.
+decimale finita e strettamente positiva, nelle unità dell'obiettivo. La modalità
+richiede un solo round senza tentativi di recovery. Lean verifica un testimone
+razionale ammissibile con valore esatto `U` e un limite inferiore globale `L`
+per il problema originale. La regola di adozione è `U - L <= soglia`, inclusa
+l'uguaglianza. Da `L <= ottimo_originale <= ottimo_ridotto <= U` segue anche un
+limite sulla perdita del dominio, senza un secondo target né un secondo solve.
+Un bound insufficiente non dimostra che la perdita effettiva superi la soglia.
+Senza soglia non è ammesso `--certification-time-limit-seconds`; la modalità
+ordinaria non avvia Lean.
 
-Il rifiuto dopo il post-check usa `certification` e
-`certification_failed`: conserva gli esiti numerici già osservati ma non pubblica
-una soluzione adottata. Un fallimento precedente mantiene la causa originale.
-La politica delle esclusioni `fail` non consente reinserimenti. Il limite
-`certified_max_solution_loss` è riservato al testimone razionale adottato;
-`certified_max_reference_solution_loss` può descrivere un riferimento non adottato.
+Il timeout del solve non impedisce di verificare un incumbent utilizzabile che
+ha superato il post-check; il motivo di arresto resta registrato. Una scadenza
+complessiva esaurita impedisce l'adozione; il cap opzionale della certificazione
+copre generazione e verifica senza riservare tempo nel budget complessivo.
+Per certificare dopo il timeout del solver deve restare tempo dopo il solve e
+il post-check numerico. In caso di mancata adozione non ci sono
+reinserimenti, secondo solve o ripiego euristico. L'esito usa lo stage
+`certification` e `certification_failed`, con diagnostica distinta in
+`metrics.certification.verification_status` e audit numerico nei risultati dei
+round. `metrics.certification.adopted` è il verdetto; `upper_bound`,
+`lower_bound` e `gap` sono stringhe razionali se verificate. Al massimo un
+`certificate.json` è indicizzato nel manifest. Solo se adottato, il testimone
+ufficiale è `metrics.certification.witness`; `classical_result` contiene la
+proiezione numerica, che non eredita la garanzia esatta. Se la proiezione non
+supera il proprio post-check, `classical_result` e `postcheck_result` sono nulli;
+il testimone resta adottato, lo stato è `partial_success` con `postcheck_status`
+pari a `unavailable` e `metrics.float_projection_failure_reasons` riporta i motivi.
 
 ## 20. Requisiti di test
 

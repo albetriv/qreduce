@@ -244,42 +244,16 @@
 
             <div class="card" style="margin-top:20px">
               <h3>Controllo della degradazione — Lean</h3>
-              <!-- PARAM_DESC: Richiede una prova matematica per un solo round, senza Braket né export del modello. La richiesta non garantisce che la prova riesca. -->
+              <!-- PARAM_DESC: Adotta il portafoglio solo se Lean dimostra che la sua perdita rispetto all'ottimo originale è entro soglia. Richiede un solo round, senza recovery, Braket né export del modello. -->
               <div class="field">
                 <label for="certificationEnabled"><input id="certificationEnabled" type="checkbox" disabled data-favorite-default="false"> Abilita certificazione matematica</label>
                 <p class="help" id="certificationReason" role="status"></p>
               </div>
-              <div class="form-grid three">
-                <!-- PARAM_DESC: Dominio: limita la perdita dell'ottimo nel dominio ridotto. Soluzione: riguarda il valore della soluzione restituita. -->
-                <div class="field">
-                  <label for="certificationTarget">Garanzia su <span class="param">--certification-target</span></label>
-                  <select id="certificationTarget" data-favorite-default="domain" disabled>
-                    <option value="domain">Dominio</option>
-                    <option value="solution">Soluzione</option>
-                  </select>
-                </div>
+              <div class="form-grid">
                 <!-- PARAM_DESC: Soglia strettamente positiva nelle unità dell'obiettivo MV, non in percentuale. Usare il punto decimale. -->
                 <div class="field">
                   <label for="maxAbsoluteLoss">Perdita massima assoluta <span class="param">--max-absolute-loss</span></label>
                   <input id="maxAbsoluteLoss" type="text" inputmode="decimal" data-favorite-default="" disabled>
-                  <p class="error"></p>
-                </div>
-                <!-- PARAM_DESC: strict richiede la prova per adottare la riduzione. best_effort consente di autorizzare esplicitamente l'adozione euristica. -->
-                <div class="field">
-                  <label for="certificationPolicy">Politica di adozione <span class="param">--certification-policy</span></label>
-                  <select id="certificationPolicy" data-favorite-default="strict" disabled>
-                    <option value="strict">strict</option>
-                    <option value="best_effort">best_effort</option>
-                  </select>
-                </div>
-                <!-- PARAM_DESC: restore_uncertified reinserisce gli asset non coperti. fail richiede la prova sul candidato senza reinserimenti. allow_heuristic autorizza l'adozione senza garanzia solo con best_effort. -->
-                <div class="field">
-                  <label for="uncertifiedExclusionPolicy">Esclusioni non certificate <span class="param">--uncertified-exclusion-policy</span></label>
-                  <select id="uncertifiedExclusionPolicy" data-favorite-default="restore_uncertified" disabled>
-                    <option value="restore_uncertified">restore_uncertified</option>
-                    <option value="fail">fail</option>
-                    <option value="allow_heuristic" disabled>allow_heuristic</option>
-                  </select>
                   <p class="error"></p>
                 </div>
                 <!-- PARAM_DESC: Secondi disponibili per la certificazione. Zero o campo vuoto: nessun limite aggiuntivo. Non estende il limite globale della pipeline. -->

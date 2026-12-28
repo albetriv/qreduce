@@ -64,10 +64,7 @@
     ibmQaoaReps: "",
     modelExport: false,
     certificationEnabled: false,
-    certificationTarget: "domain",
     maxAbsoluteLoss: "",
-    certificationPolicy: "strict",
-    uncertifiedExclusionPolicy: "restore_uncertified",
     certificationTimeLimitSeconds: "",
     modelExportPath: "",
     braketDevice: "",
@@ -109,10 +106,7 @@
   }
 
   var certificationFlags = {
-    certificationTarget: "--certification-target",
     maxAbsoluteLoss: "--max-absolute-loss",
-    certificationPolicy: "--certification-policy",
-    uncertifiedExclusionPolicy: "--uncertified-exclusion-policy",
     certificationTimeLimitSeconds: "--certification-time-limit-seconds"
   };
 
@@ -121,6 +115,9 @@
     if (C.number("maxRounds") !== 1) return "Richiede un solo round di riduzione.";
     if (isBraketActive()) return "Non disponibile con Braket.";
     if (C.bool("modelExport")) return "Disattiva l'export del modello per richiedere la garanzia.";
+    if (C.value("domainRecovery") !== "fail" || C.value("infeasibleRecovery") !== "fail") {
+      return "Disattiva il recovery per richiedere la garanzia.";
+    }
     return "";
   }
 
@@ -137,12 +134,8 @@
     Object.keys(certificationFlags).forEach(function (id) {
       C.$(id).disabled = !toggle.checked;
     });
-    C.$("uncertifiedExclusionPolicy").querySelector('[value="allow_heuristic"]').disabled =
-      C.value("certificationPolicy") !== "best_effort";
     C.$("summaryCertification").textContent = toggle.checked
-      ? [C.value("certificationTarget"),
-         "soglia " + (C.value("maxAbsoluteLoss") || "mancante"), C.value("certificationPolicy"),
-         C.value("uncertifiedExclusionPolicy")].join(" · ") : "Nessuna";
+      ? "Soglia " + (C.value("maxAbsoluteLoss") || "mancante") : "Nessuna";
   }
 
   function validateCertification(require) {
@@ -154,8 +147,6 @@
       "Inserisci una perdita finita e positiva nelle unità dell'obiettivo MV.");
     require("certificationTimeLimitSeconds", !time || (decimal.test(time) && Number.isFinite(Number(time))),
       "Inserisci secondi finiti non negativi oppure lascia vuoto.");
-    require("uncertifiedExclusionPolicy", C.value("uncertifiedExclusionPolicy") !== "allow_heuristic" ||
-      C.value("certificationPolicy") === "best_effort", "allow_heuristic richiede best_effort.");
   }
 
   function braketTarget() {

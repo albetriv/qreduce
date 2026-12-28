@@ -127,12 +127,12 @@ def multipliers(
     affine: AffineBound,
     deadline: float | None = None,
 ) -> Multipliers:
-    """Reuse a single budget multiplier for all mandatory-selection branches.
+    """Construct global dual evidence for the original budget and cardinality.
 
     For any price p, g*x = p + sum_i (g_i-p)*x_i. With delta_i=1 each
     summand is bounded below by the cheaper endpoint of [l_i,u_i]; with
     delta_i=0 it vanishes. Minimize these contributions over the cardinality
-    range. A forced selection outside the cheapest k replaces the kth item.
+    range.
     """
     check_time(deadline)
     ids = problem.asset_ids
@@ -155,23 +155,9 @@ def multipliers(
     k_max = problem.max_selected_assets or len(ids)
     k = min(k_max, max(k_min, sum(v < 0 for v in costs.values())))
     lower = affine.intercept + price + sum(costs[a] for a in ordered[:k])
-    # When another selection fits, the forced asset can also be added without
-    # dropping anyone. In that case the replacement penalty uses max(0,c_k).
+    # A nonnegative cutoff is needed when the upper cardinality is slack.
     cutoff = costs[ordered[k - 1]] if k else Fraction()
     if k < k_max:
         cutoff = max(Fraction(), cutoff)
     check_time(deadline)
     return Multipliers(price, cutoff, costs, lower)
-
-
-def linear_bounds(
-    problem: PortfolioProblem,
-    affine: AffineBound,
-    excluded: tuple[str, ...],
-    deadline: float | None = None,
-) -> tuple[Fraction, dict[str, Fraction]]:
-    """Apply mandatory-selection bonuses to the common global lower bound."""
-    dual = multipliers(problem, affine, deadline)
-    return dual.lower, {
-        a: dual.lower + max(Fraction(), dual.costs[a] - dual.cutoff) for a in excluded
-    }

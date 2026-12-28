@@ -7,13 +7,13 @@ from types import SimpleNamespace
 import pytest
 
 from qreduce.experiments.portfolio_mv.adapter import MeanVariancePortfolioAdapter
+from qreduce.experiments.portfolio_mv.certification import publish as publication
 from qreduce.experiments.portfolio_mv.certification.application import (
     Assessment,
     Outcome,
 )
 from qreduce.experiments.portfolio_mv.certification.publish import publish
 from qreduce.experiments.portfolio_mv.certification.quality import (
-    AdoptionDecision,
     QualityRequest,
     VerificationStatus,
 )
@@ -113,57 +113,26 @@ def portfolios():
     return problem, run("original", 2, 0.5), run("expanded", 3, 0.6)
 
 
-def assessment(run, target):
+def assessment(run, status):
     ref = Reference(tuple(map(Fraction, ("1/3", "2/3", 0))), (1, 1, 0))
     return Assessment(
         run.cumulative_fixing_manifest,
-        QualityRequest(mode="certified_bounded", max_absolute_loss="0.0001", target=target),
+        QualityRequest(max_absolute_loss="0.0001"),
         SimpleNamespace(evidence=SimpleNamespace(reference=ref)),
-        Verification(VerificationStatus.VERIFIED, 0),
-        AdoptionDecision(VerificationStatus.VERIFIED, True, "adopt_certified"),
+        Verification(status, 0),
         0,
     )
 
 
-@pytest.mark.parametrize("expanded", [False, True])
-def test_target_selects_witness_or_numerical_final(portfolios, expanded):
-    problem, candidate, full = portfolios
-    final = full if expanded else candidate
-    domain = assessment(final, "domain")
-    solution = assessment(final, "solution")
-    outcome = Outcome(
-        candidate, domain, final, domain.decision, solution if expanded else None
-    )
-    numerical = publish(problem, candidate, outcome)
-    assert numerical.classical_result is final.classical_result
-    if not expanded:
-        assert numerical is candidate
-    else:
-        assert numerical.run_result == candidate.run_result
-        assert numerical.round_results == candidate.round_results
-        assert numerical.resolved_config is candidate.resolved_config
-        assert numerical.cumulative_fixing_manifest is full.cumulative_fixing_manifest
-        assert numerical.residual_variable_counts.binary_free == 3
-        assert numerical.metrics["cumulative_reduction_ratio"] == 0
-        assert (
-            numerical.metrics["objective_value"]
-            == full.classical_result.objective_value
-        )
-    certified = publish(
-        problem,
-        candidate,
-        replace(
-            outcome,
-            initial=domain if expanded else solution,
-            decision=solution.decision,
-        ),
-    )
+def test_publishes_only_the_witness_projection(portfolios):
+    problem, candidate, _ = portfolios
+    outcome = Outcome(candidate, assessment(candidate, VerificationStatus.VERIFIED))
+    certified = publish(problem, candidate, outcome)
+    assert certified.round_results == candidate.round_results
+    assert certified.cumulative_fixing_manifest == candidate.cumulative_fixing_manifest
     assert certified.classical_result.variable_values["x__a"] == 1 / 3
     assert certified.postcheck_result.postcheck_feasible
-    assert (
-        certified.original_primal_bound
-        == certified.postcheck_result.objective_recomputed
-    )
+    assert certified.original_primal_bound is None
     assert (
         certified.run_result.classical_solver_status == ClassicalSolverStatus.FEASIBLE
     )
@@ -173,8 +142,8 @@ def test_target_selects_witness_or_numerical_final(portfolios, expanded):
 
 def test_failure_suppresses_final_solution(portfolios):
     problem, candidate, _ = portfolios
-    proof = assessment(candidate, "domain")
-    for outcome in (None, Outcome(candidate, proof, None, proof.decision)):
+    proof = assessment(candidate, VerificationStatus.INSUFFICIENT_BOUND)
+    for outcome in (None, Outcome(candidate, proof)):
         failed = publish(problem, candidate, outcome, "rejected")
         assert failed.run_result.diagnostic_message == "rejected"
         assert failed.run_result.run_status == RunStatus.FAILED
@@ -188,3 +157,31 @@ def test_failure_suppresses_final_solution(portfolios):
             is None
         )
         assert "objective_value" not in failed.metrics
+
+
+def test_failed_float_projection_does_not_discard_exact_witness(portfolios, monkeypatch):
+    problem, candidate, _ = portfolios
+    outcome = Outcome(candidate, assessment(candidate, VerificationStatus.VERIFIED))
+    projection_failure = replace(
+        candidate.postcheck_result,
+        postcheck_feasible=False,
+        solver_objective_compliance=False,
+        failure_reasons=("objective_recomputation_mismatch",),
+    )
+    monkeypatch.setattr(
+        publication, "validate_portfolio_solution", lambda *args: projection_failure
+    )
+
+    certified = publish(problem, candidate, outcome)
+
+    assert outcome.certified_solution is not None
+    assert certified.run_result.adoption_status == AdoptionStatus.ADOPTED
+    assert certified.run_result.run_status == RunStatus.PARTIAL_SUCCESS
+    assert certified.run_result.postcheck_status == PostcheckStatus.UNAVAILABLE
+    assert certified.classical_result is certified.postcheck_result is None
+    assert certified.round_results == candidate.round_results
+    assert "objective_value" not in certified.metrics
+    assert "postcheck_feasible" not in certified.metrics
+    assert certified.metrics["float_projection_failure_reasons"] == (
+        "objective_recomputation_mismatch",
+    )

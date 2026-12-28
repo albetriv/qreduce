@@ -1,4 +1,4 @@
-"""Exercise exact primal reconstruction and joint screening on known optima."""
+"""Exercise exact primal reconstruction and the global bound on a known optimum."""
 
 from dataclasses import replace
 from fractions import Fraction as F
@@ -40,44 +40,14 @@ def sample():
 
 
 @pytest.mark.parametrize("budget", [0, 1, 2, 3, 4])
-def test_known_optima_and_joint_bound(sample, budget):
+def test_known_optimum_and_global_bound(sample, budget):
     p, m, _, _ = sample
     result = evaluate(*sample, F(budget))
-    costs = dict(zip(p.asset_ids, (0, -3, -1, 2)))
     assert result.upper == 0
     assert result.lower <= -3
-    assert (
-        min(costs[a] for a in result.retained) + 3 <= result.domain_loss_bound <= budget
-    )
-    assert result.solution_loss_bound >= 3
-    if budget == 0:
-        assert "b" in result.retained
-        assert result.domain_loss_bound == 0
-        assert not result.direct
-    if budget == 4:
-        assert result.direct and result.retained == ("a",) and not result.conditional
-    for asset, lb in result.conditional:
-        assert lb <= costs[asset]
+    assert result.upper - result.lower >= 3
+    assert result.evidence.manifest == m
     replay(p, m, result.evidence.reference, F(budget), result)
-
-
-def test_joint_equality_and_partial_reinsertion(sample):
-    p, m, values, options = sample
-    # Separate b and c in the tangent; they tie at the original return of 2.
-    p = replace(p, expected_returns={**p.expected_returns, "c": 1.5})
-    sample = p, m, values, options
-    result = evaluate(*sample, F(0))
-    epsilon = result.upper - dict(result.conditional)["c"]
-    assert 0 < epsilon < result.solution_loss_bound
-    joint = evaluate(*sample, epsilon)
-    assert joint.retained == ("a", "b")
-    assert joint.domain_loss_bound == epsilon
-    assert joint.solution_loss_bound > epsilon
-    strict = evaluate(*sample, epsilon, allow_reinsertion=False)
-    assert strict.retained == m.retained_item_ids
-    assert strict.domain_loss_bound > epsilon
-    replay(p, m, strict.evidence.reference, epsilon, strict)
-    assert m.retained_item_ids == ("a",)
 
 
 def test_mismatched_inputs_bounds_and_claims(sample):
@@ -86,8 +56,6 @@ def test_mismatched_inputs_bounds_and_claims(sample):
     ref = r.evidence.reference
     for wrong in [
         replace(r, lower=F(0)),
-        replace(r, retained=("a",)),
-        replace(r, conditional=()),
         replace(r, upper=F(7)),
     ]:
         with pytest.raises(ValueError):
@@ -119,12 +87,3 @@ def test_reconstruction_and_unusable_reference(sample):
         evaluate(*sample, F(1), deadline=0)
     with pytest.raises(ValueError):
         evaluate(*sample, F(-1))
-
-
-def test_fixed_domain_replay_never_rescreens_the_final_solution(sample):
-    p, m, _, _ = sample
-    estimate = evaluate(*sample, F(0), fixed_domain=True)
-    assert estimate.retained == m.retained_item_ids
-    assert not estimate.conditional and not estimate.direct
-    assert estimate.domain_loss_bound == estimate.solution_loss_bound > 0
-    replay(p, m, estimate.evidence.reference, F(0), estimate)

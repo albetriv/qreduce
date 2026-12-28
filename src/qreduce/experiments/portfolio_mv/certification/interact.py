@@ -10,7 +10,7 @@ from time import perf_counter
 
 from .bounds import check_time
 
-VERSION = "qreduce-mv/1 lean/4.24.0"
+VERSION = "qreduce-mv/2 lean/4.24.0"
 
 
 def _terminate(server):
@@ -202,6 +202,9 @@ class LeanSession:
                 "accepted",
                 "valid",
                 "version",
+                "upper",
+                "lower",
+                "gap",
             }:
                 raise ValueError("Invalid Portfolio MV response")
             if (

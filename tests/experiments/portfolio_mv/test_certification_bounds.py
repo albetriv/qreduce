@@ -10,8 +10,8 @@ from qreduce.experiments.portfolio_mv.certification.bounds import (
     AffineBound,
     GramWitness,
     factor,
-    linear_bounds,
     minorant,
+    multipliers,
     objective,
 )
 from qreduce.experiments.portfolio_mv.models import PortfolioProblem
@@ -35,7 +35,7 @@ def model(**kwargs):
     "minimum,maximum", [(None, None), (1, 1), (2, 2), (2, 3), (1, 2), (3, 3)]
 )
 @pytest.mark.parametrize("floor", [0, 0.125])
-def test_conditional_bounds_for_all_grid_portfolios(minimum, maximum, floor):
+def test_global_bound_for_all_grid_portfolios(minimum, maximum, floor):
     p = model(min_selected_assets=minimum, max_selected_assets=maximum)
     ids = p.asset_ids
     p = replace(
@@ -52,15 +52,14 @@ def test_conditional_bounds_for_all_grid_portfolios(minimum, maximum, floor):
                     (floor <= x <= p.upper_bounds[a] if a in selected else x == 0)
                     for a, x in zip(ids, weights)
                 ):
-                    portfolios.append((weights, selected))
+                    portfolios.append(weights)
     assert portfolios
     for grad in product([F(-3), F(0), F(2)], repeat=3):
         affine = AffineBound(F(-1), grad)
-        global_lb, branches = linear_bounds(p, affine, ids)
-        for x, selected in portfolios:
+        global_lb = multipliers(p, affine).lower
+        for x in portfolios:
             value = affine.intercept + sum(w * g for w, g in zip(x, grad))
             assert global_lb <= value
-            assert all(global_lb <= branches[a] <= value for a in selected)
 
 
 @pytest.mark.parametrize("correlation", [1.0, 1.000000001, 0.3])
@@ -92,7 +91,6 @@ def test_overflow_and_asymmetry_rejected():
 def test_shared_price_conserves_selected_zero_weight():
     p = model()
     affine = AffineBound(F(0), (F(-1), F(0), F(20)))
-    lb, branches = linear_bounds(p, affine, p.asset_ids)
-    assert lb == branches["c"] == -1
+    assert multipliers(p, affine).lower == -1
     p = replace(p, max_selected_assets=1)
-    assert linear_bounds(p, affine, p.asset_ids)[1]["c"] <= 20
+    assert multipliers(p, affine).lower == -1

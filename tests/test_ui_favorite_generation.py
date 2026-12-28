@@ -23,18 +23,22 @@ def test_windows_certification_favorite():
 def test_certification_favorite():
     fields = favorite_from_command(
         MV_SINGLE + " --max-absolute-loss 0.00010000000000000001"
-        " --certification-target solution --certification-policy best_effort"
-        " --uncertified-exclusion-policy allow_heuristic --certification-time-limit-seconds 0"
+        " --certification-time-limit-seconds 0"
     )["entries"][0]["fields"]
     assert fields["certificationEnabled"] is True
     assert fields["maxAbsoluteLoss"] == "0.00010000000000000001"
-    assert fields["certificationTarget"] == "solution"
     assert fields["certificationTimeLimitSeconds"] == "0"
+    assert {name for name in fields if "certification" in name.lower()} == {
+        "certificationEnabled", "certificationTimeLimitSeconds",
+    }
     assert not favorite_from_command(MV_BASELINE_COMMAND)["entries"][0]["fields"]["certificationEnabled"]
 
 
 @pytest.mark.parametrize("options", [
-    "--max-absolute-loss 0", "--certification-target domain", "--certification-mode certified_bounded",
+    "--max-absolute-loss 0", "--certification-time-limit-seconds 1",
+    "--max-absolute-loss 1 --certification-target domain",
+    "--max-absolute-loss 1 --certification-policy strict",
+    "--max-absolute-loss 1 --certification-mode certified_bounded",
     "--max-absolute-loss 1 --model-export-path stale.lp",
     "--max-absolute-loss 1 --model-export",
     "--max-absolute-loss 1 --uncertified-exclusion-policy allow_heuristic",

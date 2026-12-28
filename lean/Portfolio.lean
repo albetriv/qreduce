@@ -57,18 +57,6 @@ theorem nonneg (ids : List Nat) (v : Vec R) (h : ∀ i ∈ ids, 0 ≤ v i) : 0 �
     change 0 ≤ v i + total l v
     grind
 
-theorem one_term (ids : List Nat) (v : Vec R) (h : ∀ i ∈ ids, 0 ≤ v i)
-    (k : Nat) (hk : k ∈ ids) : v k ≤ total ids v := by
-  induction ids with
-  | nil => simp at hk
-  | cons i l ih =>
-    have a := h i (by simp)
-    have b : ∀ j ∈ l, 0 ≤ v j := fun j hj => h j (by simp [hj])
-    change v k ≤ v i + total l v
-    rcases List.mem_cons.mp hk with eq | tail
-    · have := nonneg l v b; grind
-    · have := ih b tail; grind
-
 def quad (ids : List Nat) (x : Vec R) (q : Mat R) :=
   total ids (fun i => x i * total ids (fun j => x j * q i j))
 
@@ -124,7 +112,6 @@ structure Dual (R : Type) where
   alpha : R
   beta : R
   offset : Vec R
-  bonus : Vec R
 
 def objective (p : Model R) (s : Point R) :=
   p.risk * quad p.ids s.x p.covariance - total p.ids (fun i => s.x i * p.mu i)
@@ -138,9 +125,9 @@ def coeff (p : Model R) (d : Dual R) (i : Nat) := 2 * d.slope i - p.mu i - d.pri
 
 def valid (p : Model R) (d : Dual R) : Prop :=
   0 ≤ p.risk ∧ 0 ≤ d.alpha ∧ 0 ≤ d.beta ∧
-  ∀ i ∈ p.ids, d.offset i ≤ 0 ∧ 0 ≤ d.bonus i ∧
-    d.offset i + d.bonus i + (d.alpha - d.beta) ≤ coeff p d i * p.lo i ∧
-    d.offset i + d.bonus i + (d.alpha - d.beta) ≤ coeff p d i * p.hi i ∧
+  ∀ i ∈ p.ids, d.offset i ≤ 0 ∧
+    d.offset i + (d.alpha - d.beta) ≤ coeff p d i * p.lo i ∧
+    d.offset i + (d.alpha - d.beta) ≤ coeff p d i * p.hi i ∧
     ∀ j ∈ p.ids, p.risk * gram p.ids d.factor i j + d.slope i + d.slope j + d.intercept ≤
       p.risk * p.covariance i j
 
@@ -160,7 +147,7 @@ theorem quadratic_bound (ok : valid p d) (hs : feasible p s) :
         (d.slope i + d.intercept) * s.x j + d.slope j * s.x j)
         (g := fun j => p.risk * (s.x j * p.covariance i j)) (by
       intro j hj
-      have h := OrderedRing.mul_le_mul_of_nonneg_right ((ok.2.2.2 i hi).2.2.2.2 j hj) (hs.2.2.2 j hj).1
+      have h := OrderedRing.mul_le_mul_of_nonneg_right ((ok.2.2.2 i hi).2.2.2 j hj) (hs.2.2.2 j hj).1
       unfold g; grind)
     rw [plus, plus, scale, scale, hs.1, scale] at a
     unfold dot; grind
@@ -181,13 +168,10 @@ theorem quadratic_bound (ok : valid p d) (hs : feasible p s) :
   unfold dot g at a
   grind
 
-theorem dual_bounds (ok : valid p d) (hs : feasible p s) :
-    lower p d ≤ objective p s ∧
-    ∀ i ∈ p.ids, s.delta i = 1 → lower p d + d.bonus i ≤ objective p s := by
+theorem dual_bound (ok : valid p d) (hs : feasible p s) : lower p d ≤ objective p s := by
   let slack := fun i => coeff p d i * s.x i + (-1) * d.offset i + (d.beta - d.alpha) * s.delta i
-  have localBound (i : Nat) (hi : i ∈ p.ids) :
-      0 ≤ slack i ∧ (s.delta i = 1 → d.bonus i ≤ slack i) := by
-    obtain ⟨neg, pos, left, right, _⟩ := ok.2.2.2 i hi
+  have localBound (i : Nat) (hi : i ∈ p.ids) : 0 ≤ slack i := by
+    obtain ⟨neg, left, right, _⟩ := ok.2.2.2 i hi
     unfold slack
     rcases (hs.2.2.2 i hi).2 with ⟨zero, off⟩ | ⟨one, lo, hi'⟩
     · rw [zero, off]; grind
@@ -196,7 +180,6 @@ theorem dual_bounds (ok : valid p d) (hs : feasible p s) :
       rcases sign with a | b
       · have := OrderedRing.mul_le_mul_of_nonneg_left lo a; grind
       · have := OrderedRing.mul_le_mul_of_nonneg_left hi' b; grind
-  have all := fun i hi => (localBound i hi).1
   have balance : lower p d + total p.ids slack ≤ objective p s := by
     have a := OrderedRing.mul_le_mul_of_nonneg_left hs.2.1 ok.2.1
     have b := OrderedRing.mul_le_mul_of_nonneg_left hs.2.2.1 ok.2.2.1
@@ -204,58 +187,55 @@ theorem dual_bounds (ok : valid p d) (hs : feasible p s) :
     unfold lower slack
     rw [plus, plus, scale, scale]
     grind
-  constructor
-  · have := nonneg p.ids slack all; grind
-  · intro i hi selected
-    have h := (localBound i hi).2 selected
-    have := one_term p.ids slack all i hi
-    grind
+  have := nonneg p.ids slack localBound
+  grind
 
 def selected (s : Point R) (i : Nat) := s.delta i = 1
 
-def accepts (p : Model R) (s : Point R) (d : Dual R) (excluded : List Nat)
-    (ub lb domainLoss solutionLoss budget : R) (onSolution : Bool) : Prop :=
-  feasible p s ∧ objective p s ≤ ub ∧ valid p d ∧ lb ≤ lower p d ∧
-  0 ≤ domainLoss ∧ ub - lb ≤ solutionLoss ∧
-  (if onSolution then solutionLoss ≤ budget else domainLoss ≤ budget) ∧
-  ∀ i ∈ excluded, i ∈ p.ids ∧ s.delta i = 0 ∧ s.x i = 0 ∧ ub - domainLoss ≤ lb + d.bonus i
+def validEvidence (p : Model R) (s : Point R) (d : Dual R) (excluded : List Nat) : Prop :=
+  feasible p s ∧ valid p d ∧
+  ∀ i ∈ excluded, i ∈ p.ids ∧ s.delta i = 0 ∧ s.x i = 0
 
 instance [DecidableLE R] [DecidableEq R] (p : Model R) (s : Point R) (d : Dual R)
-    (excluded : List Nat) (ub lb domainLoss solutionLoss budget : R) (onSolution : Bool) :
-    Decidable (accepts p s d excluded ub lb domainLoss solutionLoss budget onSolution) := by
-  unfold accepts feasible valid
+    (excluded : List Nat) : Decidable (validEvidence p s d excluded) := by
+  unfold validEvidence feasible valid
   infer_instance
 
 def check [DecidableLE R] [DecidableEq R] (p : Model R) (s : Point R) (d : Dual R)
-    (excluded : List Nat) (ub lb domainLoss solutionLoss budget : R) (onSolution : Bool) : Bool :=
-  decide (accepts p s d excluded ub lb domainLoss solutionLoss budget onSolution)
+    (excluded : List Nat) : Bool :=
+  decide (validEvidence p s d excluded)
 
 theorem certificate_checker_soundness [DecidableLE R] [DecidableEq R]
-    {excluded : List Nat} {ub lb domainLoss solutionLoss budget opt residual : R} {onSolution : Bool}
-    (accepted : check p s d excluded ub lb domainLoss solutionLoss budget onSolution = true)
-    (original : Minimum (feasible p) (objective p) opt)
-    (restricted : Minimum (Restrict (feasible p) selected (· ∈ excluded)) (objective p) residual) :
+    {excluded : List Nat} {budget : R}
+    (checked : check p s d excluded = true)
+    (withinBudget : objective p s - lower p d ≤ budget) :
     Restrict (feasible p) selected (· ∈ excluded) s ∧
-    residual - opt ≤ domainLoss ∧ objective p s - opt ≤ solutionLoss ∧
-    (if onSolution then objective p s - opt ≤ budget else residual - opt ≤ budget) := by
-  simp only [check, decide_eq_true_eq] at accepted
-  obtain ⟨hs, upper, ok, lbValid, pos, gap, target, kept⟩ := accepted
-  have inside : Restrict (feasible p) selected (· ∈ excluded) s := by
-    refine ⟨hs, ?_⟩
+    ∀ x, feasible p x → lower p d ≤ objective p x ∧ objective p s - objective p x ≤ budget := by
+  simp only [check, decide_eq_true_eq] at checked
+  obtain ⟨hs, ok, kept⟩ := checked
+  constructor
+  · refine ⟨hs, ?_⟩
     intro i hi
     have := (kept i hi).2.1
     unfold selected; grind
-  have domain : residual - opt ≤ domainLoss := by
-    apply joint_bounded_exclusion_limits_loss original restricted inside upper pos
-    intro i hi x hx used
-    obtain ⟨member, _, _, bound⟩ := kept i hi
-    have := (dual_bounds ok hx).2 i member used
-    grind
-  have solution : objective p s - opt ≤ solutionLoss := by
-    obtain ⟨x, hx, value⟩ := original.1
-    have := (dual_bounds ok hx).1
-    grind
-  refine ⟨inside, domain, solution, ?_⟩
-  split <;> grind
+  · intro x hx
+    have bound := dual_bound ok hx
+    exact ⟨bound, by grind⟩
+
+theorem certificate_domain_soundness [DecidableLE R] [DecidableEq R]
+    {excluded : List Nat} {budget opt residual : R}
+    (checked : check p s d excluded = true)
+    (withinBudget : objective p s - lower p d ≤ budget)
+    (original : Minimum (feasible p) (objective p) opt)
+    (restricted : Minimum (Restrict (feasible p) selected (· ∈ excluded)) (objective p) residual) :
+    lower p d ≤ opt ∧ opt ≤ residual ∧ residual ≤ objective p s ∧
+    objective p s - opt ≤ budget ∧ residual - opt ≤ budget := by
+  obtain ⟨inside, bounds⟩ := certificate_checker_soundness checked withinBudget
+  obtain ⟨x, hx, value⟩ := original.1
+  obtain ⟨y, hy, other⟩ := restricted.1
+  have low := bounds x hx
+  have sub := original.2 y hy.1
+  have up := restricted.2 s inside
+  grind
 
 end Portfolio

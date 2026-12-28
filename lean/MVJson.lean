@@ -6,7 +6,7 @@ open Lean Portfolio
 
 namespace MVJson
 
-def version := "qreduce-mv/1 lean/" ++ Lean.versionString
+def version := "qreduce-mv/2 lean/" ++ Lean.versionString
 
 private def rational (j : Json) : Except String Rat := do
   let [n, d] := (← j.getStr?).splitOn "/" | throw "expected numerator/denominator"
@@ -14,6 +14,9 @@ private def rational (j : Json) : Except String Rat := do
   let some den := d.toNat? | throw "invalid denominator"
   if den = 0 then throw "zero denominator"
   return Rat.divInt num den
+
+private def encodeRational (r : Rat) : Json :=
+  toJson (toString r.num ++ "/" ++ toString r.den)
 
 private def vector (n : Nat) (j : Json) : Except String (Vec Rat) := do
   let a ← j.getArr?
@@ -42,7 +45,7 @@ private def scaledFactor (n : Nat) (f : Mat Rat) : Mat Int × Int := Id.run do
 
 /-- Decodifica il certificato JSON in strutture Lean per la verifica. -/
 private def decodeCertificate (j : Json) : Except String
-    (Model Rat × Point Rat × Dual Rat × List Nat × String × Rat × Rat × Rat × Rat × Rat × Nat) := do
+    (Model Rat × Point Rat × Dual Rat × List Nat × Rat × Nat) := do
   let str := fun k => j.getObjValAs? String k
   if (← str "model") != "portfolio-mv/1:minimize:original" then throw "unsupported model"
   let ids ← j.getObjValAs? (List String) "assets"
@@ -56,18 +59,12 @@ private def decodeCertificate (j : Json) : Except String
   if p.risk <= 0 then throw "invalid risk"
   let s : Point Rat := ⟨← vec "x", ← vec "delta"⟩
   let d : Dual Rat := ⟨← mat "factor", ← scalar "intercept", ← vec "slope", ← scalar "price",
-    ← scalar "alpha", ← scalar "beta", ← vec "offset", ← vec "bonus"⟩
+    ← scalar "alpha", ← scalar "beta", ← vec "offset"⟩
   let excluded ← j.getObjValAs? (List Nat) "excluded"
   if !excluded.Nodup then throw "duplicate exclusion"
-  let target ← str "target"
-  if target != "domain" && target != "solution" then throw "invalid target"
-  let domain ← scalar "domainLoss"
-  let solution ← scalar "solutionLoss"
   let budget ← scalar "budget"
   if budget < 0 then throw "negative budget"
-  let ub ← scalar "ub"
-  let lb ← scalar "lb"
-  return (p, s, d, excluded, target, domain, solution, budget, ub, lb, n)
+  return (p, s, d, excluded, budget, n)
 
 /-- Prepara il fattore scalato se richiesto (operazione che può essere costosa). -/
 private def prepareScaledFactor (n : Nat) (d : Dual Rat) (useScaled : Bool) : Mat Int × Int :=
@@ -75,12 +72,11 @@ private def prepareScaledFactor (n : Nat) (d : Dual Rat) (useScaled : Bool) : Ma
 
 /-- Esegue la verifica matematica del certificato. -/
 private def runCheck (p : Model Rat) (s : Point Rat) (d : Dual Rat) (excluded : List Nat)
-    (ub lb domain solution threshold : Rat) (onSolution : Bool)
     (useScaled : Bool) (m : Mat Int) (den : Int) : Bool :=
   if useScaled then
-    checkScaled p s d excluded ub lb domain solution threshold onSolution m den
+    checkScaled p s d excluded m den
   else
-    check p s d excluded ub lb domain solution threshold onSolution
+    check p s d excluded
 
 /-- Risponde a una richiesta di verifica con logging degli eventi di fase. -/
 def response (input : Json) (scaled := false) (logger : RuntimeLog.Logger := none)
@@ -99,9 +95,9 @@ def response (input : Json) (scaled := false) (logger : RuntimeLog.Logger := non
     RuntimeLog.info logger "decode_error" op requestId (some decodeDuration)
       (extra := [("error", toJson msg)])
     return Json.mkObj [("error", toJson msg)]
-  | .ok (p, s, d, excluded, target, domain, solution, budget, ub, lb, n) =>
+  | .ok (p, s, d, excluded, budget, n) =>
     RuntimeLog.debug logger "decode_done" op requestId (some decodeDuration)
-      (extra := [("assets", toJson n), ("excluded", toJson excluded.length), ("target", toJson target)])
+      (extra := [("assets", toJson n), ("excluded", toJson excluded.length)])
 
     -- Fase 2: Preparazione fattore scalato (se richiesto)
     let scaleStart ← IO.monoMsNow
@@ -114,24 +110,25 @@ def response (input : Json) (scaled := false) (logger : RuntimeLog.Logger := non
       RuntimeLog.debug logger "scale_done" op requestId (some scaleDuration)
 
     -- Fase 3: Verifica matematica
-    let loss := if target == "solution" then solution else domain
-    let sufficient := decide (loss ≤ budget)
-    let threshold := if sufficient then budget else loss
-    let onSolution := target == "solution"
-
     let checkStart ← IO.monoMsNow
     RuntimeLog.info logger "check_start" op requestId
-      (extra := [("scaled", toJson scaled), ("target", toJson target)])
-    let checked := runCheck p s d excluded ub lb domain solution threshold onSolution scaled m den
+      (extra := [("scaled", toJson scaled)])
+    let checked := runCheck p s d excluded scaled m den
+    let (accepted, upper, lowerBound, gap) := if checked then
+      let u := objective p s
+      let l := lower p d
+      let gap := u - l
+      (decide (gap ≤ budget), encodeRational u, encodeRational l, encodeRational gap)
+    else
+      (false, Json.null, Json.null, Json.null)
     let checkEnd ← IO.monoMsNow
     let checkDuration := checkEnd - checkStart
 
     -- Verdetto
-    let accepted := checked && sufficient
     RuntimeLog.info logger "verdict" op requestId (some checkDuration)
-      (extra := [("accepted", toJson accepted), ("valid", toJson checked), ("sufficient", toJson sufficient)])
+      (extra := [("accepted", toJson accepted), ("valid", toJson checked)])
 
     return Json.mkObj [("accepted", toJson accepted), ("valid", toJson checked),
-      ("version", toJson version)]
+      ("version", toJson version), ("upper", upper), ("lower", lowerBound), ("gap", gap)]
 
 end MVJson

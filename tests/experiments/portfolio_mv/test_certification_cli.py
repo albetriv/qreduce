@@ -21,7 +21,7 @@ def runner(monkeypatch):
     runner.return_value.run_directory = "test"
     runner.return_value.result.run_result.run_status = RunStatus.SUCCESS
     runner.return_value.result.metrics = {
-        "certification": {"verification_status": "verified", "adoption_action": "adopt_certified"}
+        "certification": {"verification_status": "verified", "adopted": True}
     }
     monkeypatch.setattr(execution, "run_portfolio_experiment", runner)
     return runner
@@ -42,52 +42,45 @@ def test_default_omits_certification(runner, monkeypatch, capsys):
 def test_bounded_defaults_and_no_extra_cap(runner, monkeypatch, options):
     assert invoke(monkeypatch, f"{BOUNDED} {options}") == 0
     request = runner.call_args.kwargs["certification"]
-    assert request.mode == "certified_bounded"
+    assert request.max_absolute_loss == "0.0001"
     assert request.allowed_absolute_loss == Fraction(1, 10000)
-    assert request.target == "domain"
-    assert request.policy == "strict"
-    assert request.uncertified_exclusion_policy == "restore_uncertified"
     assert request.time_limit_seconds is None
 
 
 @pytest.mark.parametrize("loss", ["0.10000000000000000000100", "1e-500"])
-def test_bounded_preserves_decimal_and_explicit_policy(runner, monkeypatch, loss):
-    assert invoke(monkeypatch, (
-        f"--max-absolute-loss {loss} "
-        "--certification-target solution --certification-policy best_effort "
-        "--uncertified-exclusion-policy allow_heuristic --certification-time-limit-seconds 2.5"
-    )) == 0
+def test_bounded_preserves_decimal_and_time_cap(runner, monkeypatch, loss):
+    assert invoke(monkeypatch, f"--max-absolute-loss {loss} --certification-time-limit-seconds 2.5") == 0
     assert runner.call_args.kwargs["certification"] == QualityRequest(
-        mode="certified_bounded", target="solution", max_absolute_loss=loss,
-        policy="best_effort", uncertified_exclusion_policy="allow_heuristic", time_limit_seconds=2.5,
+        max_absolute_loss=loss, time_limit_seconds=2.5,
     )
 
 
-@pytest.mark.parametrize("options", [
-    "--certification-target domain", "--certification-policy strict",
-    "--uncertified-exclusion-policy restore_uncertified", "--certification-time-limit-seconds 0",
-])
-def test_other_certification_options_require_threshold(runner, monkeypatch, options, capsys):
+def test_certification_time_limit_requires_threshold(runner, monkeypatch, capsys):
     with pytest.raises(SystemExit) as exc:
-        invoke(monkeypatch, options)
+        invoke(monkeypatch, "--certification-time-limit-seconds 0")
     assert exc.value.code == 2
-    assert "require --max-absolute-loss" in capsys.readouterr().err
+    assert "requires --max-absolute-loss" in capsys.readouterr().err
     runner.assert_not_called()
 
 
-@pytest.mark.parametrize("mode", ["certified_bounded", "certified_exact"])
-def test_removed_mode_flag_is_rejected(runner, monkeypatch, mode, capsys):
+@pytest.mark.parametrize(("flag", "value"), [
+    ("--certification-mode", "certified_bounded"),
+    ("--certification-target", "domain"),
+    ("--certification-policy", "strict"),
+    ("--uncertified-exclusion-policy", "restore_uncertified"),
+])
+def test_removed_flags_are_rejected(runner, monkeypatch, flag, value, capsys):
     with pytest.raises(SystemExit) as exc:
-        invoke(monkeypatch, f"{BOUNDED} --certification-mode {mode}")
+        invoke(monkeypatch, f"{BOUNDED} {flag} {value}")
     assert exc.value.code == 2
-    assert "unrecognized arguments: --certification-mode" in capsys.readouterr().err
+    assert f"unrecognized arguments: {flag}" in capsys.readouterr().err
     runner.assert_not_called()
 
 
 @pytest.mark.parametrize("options", [
     *(f"--max-absolute-loss {v}" for v in ("0", "-0.00", "-1", "nan", "inf", "invalid")),
-    f"{BOUNDED} --uncertified-exclusion-policy allow_heuristic",
     f"{BOUNDED} --max-reduction-rounds 0", f"{BOUNDED} --max-reduction-rounds 2",
+    f"{BOUNDED} --recovery-policy-on-infeasible retry_with_larger_domain --max-recovery-attempts 1",
     f"{BOUNDED} --mis-solver-id aws_braket_hybrid",
     f"{BOUNDED} --model-export", f"{BOUNDED} --model-export-path residual.lp",
     *(f"{BOUNDED} --certification-time-limit-seconds {v}" for v in ("-1", "nan", "inf")),
@@ -112,16 +105,26 @@ def test_unsupported_actions_reject_certification(runner, monkeypatch, prefix, c
     runner.assert_not_called()
 
 
-@pytest.mark.parametrize(("action", "exit_code"), [("fail", 1), ("restore_original", 0)])
-def test_reports_decision_separately_from_verification(runner, monkeypatch, capsys, action, exit_code):
+@pytest.mark.parametrize(("adopted", "status", "exit_code"), [
+    (True, "verified", 0), (False, "insufficient_bound", 1),
+])
+def test_reports_decision_and_details(runner, monkeypatch, capsys, adopted, status, exit_code):
     runner.return_value.result.metrics["certification"] = {
-        "verification_status": "verifier_unavailable", "adoption_action": action,
+        "verification_status": status, "adopted": adopted,
+        "upper_bound": "1/3", "lower_bound": "0", "gap": "1/3",
+        "max_absolute_loss": "0.5" if adopted else "0.1",
+        "diagnostic": None if adopted else "Requested threshold not established",
+        "certificate_reference": "digest", "solver_terminal_reason": "time_limit",
     }
     assert invoke(monkeypatch, BOUNDED) == exit_code
     output = capsys.readouterr()
     assert output.out == "test\n"
-    assert "verifier_unavailable" in output.err
-    assert f"adoption_action={action}" in output.err
+    assert f"verification_status={status}" in output.err
+    assert f"adopted={str(adopted).lower()}" in output.err
+    assert "adoption_action" not in output.err
+    for field in ("upper_bound", "lower_bound", "gap", "max_absolute_loss", "certificate_reference", "solver_terminal_reason"):
+        assert f"{field}={runner.return_value.result.metrics['certification'][field]}" in output.err
+    assert ("diagnostic=Requested threshold not established" in output.err) is not adopted
 
 
 def test_failed_run_is_not_success(runner, monkeypatch):
@@ -133,3 +136,10 @@ def test_missing_certification_is_not_success(runner, monkeypatch, capsys):
     runner.return_value.result.metrics = {}
     assert invoke(monkeypatch, BOUNDED) == 1
     assert "missing certification" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("adopted", [None, "false", 1])
+def test_non_boolean_adoption_is_not_success(runner, monkeypatch, capsys, adopted):
+    runner.return_value.result.metrics["certification"]["adopted"] = adopted
+    assert invoke(monkeypatch, BOUNDED) == 1
+    assert "missing certification result or adoption decision" in capsys.readouterr().err

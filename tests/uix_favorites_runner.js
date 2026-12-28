@@ -96,14 +96,11 @@ async function verifyCertification() {
   assert.doesNotMatch(preview(), /--certification-time/);
   set("certificationTimeLimitSeconds", "-1");
   assert.equal($("copyCommand").disabled, true);
-  set("certificationTimeLimitSeconds", "0");
-  set("uncertifiedExclusionPolicy", "allow_heuristic");
-  assert.equal($("copyCommand").disabled, true);
-  set("certificationPolicy", "best_effort");
-  set("certificationTarget", "solution");
+  set("certificationTimeLimitSeconds", "2.5");
   const command = preview();
-  assert.match(command, /--uncertified-exclusion-policy allow_heuristic/);
-  assert.match($("summaryCertification").textContent, /solution.*best_effort/);
+  assert.match(command, /--certification-time-limit-seconds 2\.5/);
+  assert.doesNotMatch(command, /--certification-(?:target|policy)|--uncertified-exclusion-policy/);
+  assert.match($("summaryCertification").textContent, /Soglia 0\.00010000000000000001/);
   save("Lean");
   let exported;
   w.URL.createObjectURL = blob => { exported = blob; return "blob:test"; };
@@ -121,13 +118,14 @@ async function verifyCertification() {
   restored.$("loadFavorite").click();
   assert.equal(restored.$("certificationEnabled").checked, true);
   assert.equal(restored.$("maxAbsoluteLoss").value, "0.00010000000000000001");
+  assert.equal(restored.$("certificationTimeLimitSeconds").value, "2.5");
   assert.equal(restored.$("cliPreview").textContent, command);
   restored.w.close();
   set("certificationEnabled", false);
   assert.equal($("maxAbsoluteLoss").disabled, true);
   assert.equal(preview(), original);
   set("certificationEnabled", true);
-  for (const [id, value] of [["modelExport", true], ["maxRounds", "0"], ["maxRounds", "2"], ["misSolver", "aws_braket_hybrid"]]) {
+  for (const [id, value] of [["modelExport", true], ["maxRounds", "0"], ["maxRounds", "2"], ["misSolver", "aws_braket_hybrid"], ["infeasibleRecovery", "retry_with_larger_domain"]]) {
     set(id, value);
     assert.equal($("certificationEnabled").disabled, true);
     assert.doesNotMatch(preview(), /--certification|--max-absolute-loss/);

@@ -347,120 +347,70 @@ aumentare il tetto.
 
 ### Certificazione Lean
 
-#### Cos'è e perché serve
+Con `--max-absolute-loss`, QReduce adotta solo il **testimone razionale verificato**
+del portafoglio. Per il problema di minimizzazione, Lean ricava `U` dal testimone
+ammissibile nel dominio ridotto e verifica un limite inferiore globale `L` per
+il problema originale:
 
-La certificazione Lean fornisce una **garanzia matematica verificata** sulla qualità della
-riduzione del dominio. Quando QReduce esclude alcuni asset dal problema originale per
-creare un problema ridotto, l'ottimo del problema ridotto può essere peggiore dell'ottimo
-originale. La certificazione dimostra un **limite superiore su questa perdita**.
-
-Senza certificazione, la riduzione è euristica: può funzionare bene in pratica, ma non
-offre garanzie formali. Con certificazione, un verificatore indipendente (scritto in
-Lean 4 e compilato separatamente) controlla che le esclusioni proposte rispettino il
-budget di perdita richiesto.
-
-#### Come funziona
-
-Il processo coinvolge due componenti separati:
-
-1. **Python (QReduce)**: genera il certificato con tutti i dati necessari per la prova
-2. **Lean (REPL)**: verifica il certificato usando teoremi dimostrati formalmente
-
-```mermaid
-flowchart TB
-    subgraph Python ["Python - QReduce"]
-        P1["Problema originale:<br/> n asset, covarianza, rendimenti"]
-        P2["Riduzione MIS:<br/> propone esclusioni"]
-        P3["Solver classico:<br/> risolve il residuo"]
-        P4["Generazione certificato:<br/> bounds duali, testimone"]
-        P1 --> P2 --> P3 --> P4
-    end
-
-    subgraph Lean ["Lean 4 - REPL verificatore"]
-        L1["Decodifica certificato:<br/> parsing JSON"]
-        L2["Verifica matematica:<br/> check oppure checkScaled"]
-        L3["Verdetto:<br/> accepted e valid"]
-        L1 --> L2 --> L3
-    end
-
-    P4 -->|"JSON stdin"| L1
-    L3 -->|"JSON stdout"| P5["Decisione adozione<br/> in Python"]
-
-    subgraph Teoremi ["Teoremi Lean - gia dimostrati"]
-        T1["certificate_checker_soundness"]
-        T2["dual_bounds"]
-        T3["joint_bounded_exclusion_limits_loss"]
-    end
-
-    L2 -.->|usa| Teoremi
+```text
+L <= ottimo_originale <= ottimo_ridotto <= U
+adozione se U - L <= soglia
 ```
 
-#### Contenuto del certificato
+La stessa prova limita anche la perdita del dominio. Non occorre risolvere il
+problema originale né dimostrare l'ottimalità sul residuo. Se il divario supera
+la soglia, il limite è **insufficiente per certificare**: non dimostra che la
+perdita effettiva sia fuori soglia.
 
-Il certificato JSON inviato al REPL contiene:
+#### Flusso Python / Lean
 
-| Sezione | Contenuto |
+[Apri il diagramma di flusso dettagliato QReduce–Lean (SVG)](./portfolio-mv-qreduce-lean.svg)
+
+1. Python riduce il dominio e avvia un solo solve residuo. Controlla fattibilità
+   numerica e corrispondenza con i fixing, poi ricostruisce un portafoglio esatto.
+2. Il REPL Lean verifica il testimone, il rispetto delle esclusioni e l'evidenza
+   duale riferita al modello originale. Il percorso di produzione verifica la
+   covarianza con il controllo Gram scalato. Lean calcola `U`, `L` e il divario
+   in aritmetica razionale esatta e confronta il divario con la soglia (inclusa
+   l'uguaglianza).
+3. Python adotta il testimone se la verifica lo autorizza entro la scadenza.
+   Non ci sono reinserimenti, altri solve o adozione euristica di ripiego.
+
+Il payload contiene il modello originale (ordine degli asset, covarianza,
+rendimenti, avversione al rischio, vincoli), le esclusioni, i pesi `x`, le
+selezioni `delta`, la soglia ed evidenza duale (fattore Gram, minorante affine,
+moltiplicatori e offset). Non contiene bound o perdite dichiarati dal chiamante.
+I razionali del REPL sono stringhe `numeratore/denominatore`. La verifica usa i
+valori esatti dei coefficienti binari di Python, non i decimali prima della
+conversione. Estrazione, parser, trasporto, compilatore e runtime restano
+fidati; il solver numerico non costituisce la prova.
+
+Un timeout del solver non impedisce l'adozione se c'è un incumbent utilizzabile
+che supera post-check, ricostruzione e verifica entro le scadenze. Il motivo di
+arresto resta registrato e la certificazione non rende il portafoglio ottimo.
+Un timeout senza candidato, una ricostruzione fallita, una scadenza complessiva
+esaurita e un errore del verificatore hanno diagnosi distinte.
+I limiti del solver e del run sono entrambi di 60 secondi per default: se il
+solver usa tutto il tempo residuo, Lean non può certificare l'incumbent. Imposta
+un limite del solver più breve del budget complessivo, lasciando margine anche
+per la riduzione. Il cap della certificazione limita la fase, ma non le riserva tempo.
+
+#### CLI e UIX
+
+| Opzione | Significato |
 |---|---|
-| **Problema** | Covarianza, rendimenti attesi, avversione al rischio, limiti per asset, cardinalità |
-| **Testimone** | Soluzione di riferimento (pesi `x`, selezioni `δ`) ammissibile nel residuo |
-| **Esclusioni** | Lista degli indici degli asset esclusi dalla riduzione |
-| **Evidenza duale** | Fattorizzazione della covarianza, moltiplicatori, intercept, slope, bonus per asset |
-| **Bounds** | Upper bound (dal testimone), lower bound (dalla dualità), perdite calcolate |
-| **Richiesta** | Target (`domain` o `solution`), budget di perdita ammessa |
+| `--max-absolute-loss` | Attiva la certificazione con una soglia decimale finita e strettamente positiva, nelle unità dell'obiettivo MV (non in percentuale). |
+| `--certification-time-limit-seconds` | Cap facoltativo per generazione e verifica, incluso l'avvio del REPL ma escluso il solve. Richiede la soglia; zero o omissione non aggiungono un limite. La scadenza complessiva resta applicabile. |
 
-Tutti i valori numerici sono codificati come **razionali esatti** (`"numeratore/denominatore"`),
-non come decimali approssimati. Il verificatore Lean opera su aritmetica razionale esatta.
+La certificazione è disponibile nell'azione `run` con un solo round, senza
+recovery, export del modello residuo o Braket. Senza richiesta il run non avvia
+Lean. Nella UIX, aprire **02 · Riduzione**, attivare **Abilita certificazione
+matematica** e impostare la soglia. Con la casella disattivata il comando non
+include opzioni di certificazione.
 
-#### Cosa dimostra il verificatore
-
-Il verificatore Lean esegue la funzione `check` (o `checkScaled` per l'ottimizzazione con
-denominatore comune). Se ritorna `true`, il teorema `certificate_checker_soundness` garantisce:
-
-1. **Il testimone è ammissibile** nel problema ristretto (esclusioni rispettate)
-2. **La perdita sul dominio** (ottimo ridotto − ottimo originale) ≤ `domainLoss`
-3. **La perdita sulla soluzione** (obiettivo testimone − ottimo originale) ≤ `solutionLoss`
-4. **Il budget è rispettato**: la perdita target ≤ `budget` richiesto
-
-La dimostrazione si basa sulla **dualità**: i moltiplicatori duali forniscono un lower bound
-sull'ottimo originale. La differenza tra upper bound (dal testimone) e lower bound limita
-la perdita massima. I `bonus` per ogni asset escluso certificano che nessuna soluzione
-che lo seleziona può essere significativamente migliore.
-
-#### Separazione delle responsabilità
-
-| Responsabilità | Componente |
-|---|---|
-| Generare i dati del certificato | Python |
-| Risolvere il MIQP residuo | Solver classico (CPLEX/SCIP) |
-| Verificare la correttezza matematica | Lean REPL |
-| Decisione di adozione | Python (secondo la policy) |
-
-Il solver classico **non è parte della prova**: fornisce solo il testimone numerico.
-La garanzia viene dalla verifica Lean sui valori razionali esatti. Il compilatore Lean,
-il runtime e il trasporto JSON restano confini di fiducia (trusted computing base).
-
-#### Parametri della certificazione
-
-| Opzione | Significato, valori e default |
-|---|---|
-| `--max-absolute-loss` | Attiva la certificazione con una soglia decimale finita e strettamente positiva, nelle unità dell'obiettivo MV (non in percentuale). Obbligatoria per usare le altre opzioni di certificazione. |
-| `--certification-target` | Garanzia sul `domain` (default) o sulla `solution`. |
-| `--certification-policy` | Politica di adozione: `strict` (default) o `best_effort`. |
-| `--uncertified-exclusion-policy` | `restore_uncertified` (default), `fail` o `allow_heuristic` (richiede `best_effort`). |
-| `--certification-time-limit-seconds` | Limite aggiuntivo in secondi; zero o omesso non impone un limite aggiuntivo. |
-
-La CLI ordinaria di Portfolio MV accetta la certificazione facoltativa con un
-solo round, senza export del modello residuo. Non è disponibile con Braket né
-nelle azioni diverse da `run`. Senza richiesta il solve resta euristico e non avvia Lean.
-Nella UIX aprire la tab "**02 · Riduzione**", attivare **Abilita certificazione
-matematica** e inserire una soglia positiva. Il riepilogo è una richiesta, non un
-esito. Con la casella disattivata il comando non include opzioni di certificazione.
-
-Preparazione una tantum dalla radice del repository: installare il gruppo
-`experiments` e predisporre Lean 4.24.0 con `lake` nel PATH. Compilare il progetto
-fidato separatamente dal run. In alternativa impostare `QREDUCE_LEAN_PROJECT`
-sulla directory assoluta di un build locale fidato dello stesso progetto
-(contiene `lean-toolchain` e `.lake/build/bin/repl` o `repl.exe`).
+Preparare una volta la venv con il gruppo `experiments` e Lean 4.24.0 con `lake`
+nel PATH. Il run non esegue build o download. Per un build fidato alternativo,
+impostare `QREDUCE_LEAN_PROJECT` sulla directory assoluta del progetto Lean.
 
 ```powershell
 Push-Location lean
@@ -473,55 +423,39 @@ Esempio nella venv attiva, con un identificatore di run nuovo:
 ```powershell
 python -m qreduce.experiments.portfolio_mv --action run --run-id mv_lean_01 --asset-count 12 `
   --mis-solver-id dwave_simulated_annealing --max-reduction-rounds 1 `
-  --max-absolute-loss 0.0001 --certification-policy strict `
-  --uncertified-exclusion-policy restore_uncertified --certification-time-limit-seconds 30
+  --classical-time-limit-seconds 10 --max-end-to-end-runtime-seconds 60 `
+  --max-absolute-loss 1 --certification-time-limit-seconds 30
 python -m qreduce.experiments.portfolio_mv --action catalog-runs
 ```
 
-- La soglia richiesta deve essere positiva. Un limite dimostrato pari a zero la
-  soddisfa. `domain` limita il peggioramento del miglior valore ottenibile nel
-  dominio ridotto rispetto a quello completo, non valuta la qualità della
-  soluzione numerica. `solution` riguarda il portafoglio razionale verificato,
-  di cui il risultato numerico è una proiezione.
-- `strict` non adotta una riduzione senza la garanzia richiesta. Con
-  `restore_uncertified` sono possibili reinserimenti e un nuovo solve, anche sul
-  dominio intero, senza attribuire una prova al semplice ripristino. `fail`
-  verifica il candidato senza reinserimenti: se la prova non basta, termina
-  senza adozione né solve aggiuntivo. Solo `best_effort` insieme a
-  `allow_heuristic` autorizza esplicitamente il ripiego euristico.
-- Il tempo di certificazione copre generazione e verifiche, esclusi i solve;
-  zero o omissione non aggiungono un limite. Resta il budget complessivo.
-  Nessun download o build automatico. La CLI segnala esito tecnico e adozione;
-  in caso di mancata adozione restituisce codice non nullo.
+La CLI restituisce un codice non nullo se non c'è adozione. La scheda UIX
+**05 · Confronto** mostra un solo verdetto e separa i bound verificati dalla
+differenza osservata rispetto alla baseline.
 
-Nella tab dalla UIX "**05 · Confronto**", i pannelli
-leggono `run_result.json` (`metrics.certification`), separando soglia richiesta,
-limite dimostrato, verdetto, esito dell'adozione e differenza osservata. Un limite
-insufficiente o un timeout non provano una violazione. La garanzia è congiunta,
-non di dominanza dei singoli asset. I domini originale, candidato, verificato e
-finale restano distinti.
-Il testimone `solution_witness` usa l'ordine degli asset originali; consultare
-`solution_witness_adopted` prima di attribuirlo al risultato. Il limite
-`certified_max_reference_solution_loss` riguarda il testimone, anche se non adottato.
-`certified_max_solution_loss` è valorizzato solo per la soluzione razionale adottata.
-Un rifiuto dopo il post-check usa `certification_failed`; `failure_stage` e
-`failure_reason` distinguono gli insuccessi. Un timeout del solve successivo
-non cambia l'esito tecnico della verifica precedente. I payload disponibili
-`certificate_initial.json` e `certificate_final.json` sono indicizzati per SHA-256
-nel manifest, non copiati nel catalogo. La presenza del file non implica validità.
+#### Artefatti e benchmark
 
-`certificate_bytes` somma le dimensioni dei payload salvati. `startup_seconds`
-è già incluso nella verifica. `verifier_sha256` identifica l'eseguibile locale
-letto all'avvio, non attesta la sua provenienza. Il checker opera sui valori
-razionali esatti dei coefficienti binari Python, non sui decimali prima della
-conversione. L'estrazione del modello, il parser JSON, il trasporto, il compilatore
-e il runtime nativo restano fidati. Il trasferimento continuo è parametrico
-rispetto all'immersione ordinata dei razionali e alle ipotesi dei teoremi.
-Il modello estratto in Python, la rappresentazione razionale dei dati, il
-trasporto JSON e il runtime nativo restano confini di fiducia; il solver numerico
-non costituisce la prova. Per i run storici non è necessario rieseguire il solve.
+In `run_result.json`, `metrics.certification.adopted` è il verdetto. I dettagli
+includono `verification_status`, `diagnostic`, `solver_terminal_reason` e, se
+verificati, `upper_bound`, `lower_bound` e `gap` come stringhe razionali esatte.
+Solo se adottato, `metrics.certification.witness` contiene il portafoglio
+ufficiale (`asset_ids`, `x`, `delta`). Il `classical_result` di primo livello è
+una proiezione in virgola mobile per l'interoperabilità e non eredita la prova.
+Se la proiezione non supera il post-check, viene omessa senza revocare l'adozione
+del testimone esatto: il run è `partial_success`, il post-check della proiezione
+pubblicabile è `unavailable` e `metrics.float_projection_failure_reasons`
+riporta i motivi.
+I dati numerici originari del solve restano nell'audit del round.
 
-Per il contesto scientifico, si vedano i [riferimenti sulla certificazione e verifica formale](#certificazione-e-verifica-formale).
+Viene salvato al massimo un `certificate.json`, indicizzato per SHA-256 nel
+manifest. Un file può esistere anche per un bound verificato ma insufficiente:
+la presenza non implica adozione. `certificate_bytes` è la dimensione del file;
+`startup_seconds` è incluso nel tempo di verifica; `verifier_sha256` identifica
+il binario locale, senza attestarne la provenienza.
+
+Su istanze piccole, il benchmark può risolvere separatamente il problema
+originale come riferimento e distinguere perdita del dominio, perdita del
+portafoglio e conservatività del bound. Queste misure non entrano nella
+produzione. Per il contesto, si vedano i [riferimenti sulla certificazione e verifica formale](#certificazione-e-verifica-formale).
 
 ### Logging del verificatore Lean
 

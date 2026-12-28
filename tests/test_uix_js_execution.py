@@ -150,18 +150,18 @@ def facility_parser():
 
 
 @pytest.mark.parametrize("loss", ["0.0001", "1.00000000000000001e-500"])
-@pytest.mark.parametrize("target", ["domain", "solution"])
-def test_mv_certification_command(portfolio_parser, loss, target):
+@pytest.mark.parametrize(("limit", "expected"), [("", None), ("0", None), ("2.5", 2.5)])
+def test_mv_certification_command(portfolio_parser, loss, limit, expected):
     output = run_js_generator("portfolio", {
         "runId": "cert_ui", "maxRounds": "1", "misSolver": "dwave_simulated_annealing",
-        "certificationEnabled": True, "certificationTarget": target,
-        "maxAbsoluteLoss": loss, "certificationTimeLimitSeconds": "0",
+        "certificationEnabled": True,
+        "maxAbsoluteLoss": loss, "certificationTimeLimitSeconds": limit,
     })
     assert output["isValid"], output["errors"]
     args = portfolio_parser.parse_args(extract_cli_args(output["command"]))
     request = args.certification_request
-    assert (request.mode, request.target, request.max_absolute_loss) == ("certified_bounded", target, loss)
-    assert request.time_limit_seconds is None
+    assert request.max_absolute_loss == loss
+    assert request.time_limit_seconds == expected
 
 
 def extract_cli_args(command: str) -> list[str]:

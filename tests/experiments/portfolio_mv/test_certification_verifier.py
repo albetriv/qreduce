@@ -42,27 +42,22 @@ def case():
         m,
         r.evidence.reference,
         r,
-        QualityRequest(mode="certified_bounded", max_absolute_loss="1"),
+        QualityRequest(max_absolute_loss="1"),
     )
 
 
-def test_missing_timeout_and_heuristic_do_not_start_verifier(
-    tmp_path, case, monkeypatch
-):
+def test_expired_request_does_not_start_verifier(tmp_path, case, monkeypatch):
     original = builtins.__import__
 
     def guard(name, *args, **kwargs):
         if name.split(".")[0] == "lean_interact":
-            pytest.fail("heuristic or expired request imported LeanInteract")
+            pytest.fail("expired request imported LeanInteract")
         return original(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", guard)
     with LeanSession(tmp_path) as server:
         monkeypatch.setattr(server, "_launch", lambda: pytest.fail("unexpected launch"))
         assert verify(server, *case, deadline=0).status == Status.VERIFICATION_TIMEOUT
-        assert (
-            verify(server, *case[:-1], QualityRequest()).status == Status.NOT_REQUESTED
-        )
 
 
 def test_exact_coefficients_and_identity(case):
@@ -70,11 +65,15 @@ def test_exact_coefficients_and_identity(case):
     body = json.loads(payload(*case))
     assert Fraction(body["mu"][0]) == Fraction(p.expected_returns[p.asset_ids[0]])
     assert body["excluded"] == [3, 4, 5]
+    assert (
+        not {"ub", "lb", "domainLoss", "solutionLoss", "target", "bonus"} & body.keys()
+    )
     assert body["delta"][2] == "1/1" and body["x"][2] == "0/1"
     with pytest.raises(ValueError):
         payload(replace(p, risk_aversion=2), m, ref, r, q)
     with pytest.raises(ValueError):
-        payload(p, m, ref, replace(r, retained=p.asset_ids), q)
+        payload(p, replace(m, round_index=m.round_index + 1), ref, r, q)
+    assert payload(p, m, ref, replace(r, upper=999, lower=-999), q) == payload(*case)
 
 
 def test_original_model_round_trip_with_nonunit_risk(case):
@@ -109,7 +108,7 @@ def test_original_model_round_trip_with_nonunit_risk(case):
         x * y * matrix[i][j] for i, x in enumerate(ref.x) for j, y in enumerate(ref.x)
     )
     income = sum(x * Fraction(mu) for x, mu in zip(ref.x, body["mu"], strict=True))
-    assert Fraction(body["ub"]) == Fraction(body["risk"]) * variance - income
+    assert result.upper == Fraction(body["risk"]) * variance - income
     rows = result.evidence.factorization.rows
     anchor = result.evidence.anchor
     scale = result.evidence.factorization.scale
@@ -121,12 +120,66 @@ def test_original_model_round_trip_with_nonunit_risk(case):
 
 def test_missing_repl_is_optional_and_never_built(case, tmp_path):
     with LeanSession(tmp_path) as session:
-        assert (
-            verify(session, *case[:-1], QualityRequest()).status == Status.NOT_REQUESTED
-        )
         assert verify(session, *case, deadline=0).status == Status.VERIFICATION_TIMEOUT
         assert verify(session, *case).status == Status.VERIFIER_UNAVAILABLE
         assert session.starts == 0
+
+
+def _reply(**changes):
+    return {
+        "valid": True,
+        "accepted": True,
+        "version": VERSION,
+        "upper": "-1/3",
+        "lower": "-4/3",
+        "gap": "1/1",
+        **changes,
+    }
+
+
+@pytest.mark.parametrize(
+    "reply,status,bounds",
+    [
+        (_reply(), Status.VERIFIED, (Fraction(-1, 3), Fraction(-4, 3), Fraction(1))),
+        (
+            _reply(accepted=False, lower="-7/3", gap="2/1"),
+            Status.INSUFFICIENT_BOUND,
+            (Fraction(-1, 3), Fraction(-7, 3), Fraction(2)),
+        ),
+        (_reply(accepted=False), Status.INVALID_CERTIFICATE, (None, None, None)),
+        (
+            _reply(lower="-7/3", gap="2/1"),
+            Status.INVALID_CERTIFICATE,
+            (None, None, None),
+        ),
+        (_reply(valid=False), Status.INVALID_CERTIFICATE, (None, None, None)),
+        (_reply(gap="9/1"), Status.INVALID_CERTIFICATE, (None, None, None)),
+        (
+            _reply(gap="-1/1", lower="2/3"),
+            Status.INVALID_CERTIFICATE,
+            (None, None, None),
+        ),
+        (_reply(gap="1/0"), Status.INVALID_CERTIFICATE, (None, None, None)),
+        (_reply(gap="1.0"), Status.INVALID_CERTIFICATE, (None, None, None)),
+        (_reply(gap=1), Status.INVALID_CERTIFICATE, (None, None, None)),
+        (_reply(gap=None), Status.INVALID_CERTIFICATE, (None, None, None)),
+    ],
+)
+def test_verification_parses_only_exact_consistent_lean_bounds(
+    case, reply, status, bounds
+):
+    checks = []
+
+    class Session:
+        def check(self, data, *, deadline):
+            checks.append(data)
+            return reply
+
+    result = verify(Session(), *case)
+    assert checks == [json.loads(payload(*case))]
+    assert result.status == status
+    assert (result.upper_bound, result.lower_bound, result.gap) == bounds
+    assert all(value is None or isinstance(value, Fraction) for value in bounds)
 
 
 @pytest.mark.parametrize(
@@ -172,7 +225,7 @@ def test_repl_failure_discards_session_without_retry(
                 seq -= 1
             return {
                 "id": seq,
-                "result": {"accepted": True, "valid": True, "version": VERSION},
+                "result": _reply(),
             }
 
     with LeanSession(tmp_path) as session:
@@ -205,11 +258,7 @@ def test_stalled_operation_cannot_publish_late_server_or_result(
             calls.append(op)
             if op == phase:
                 stall()
-            answer = (
-                VERSION
-                if op == "version"
-                else {"valid": True, "accepted": True, "version": VERSION}
-            )
+            answer = VERSION if op == "version" else _reply()
             return {"id": request["id"], "result": answer}
 
         def kill(self):
@@ -266,8 +315,13 @@ def test_repl_reuse_and_rejection(case, session):
     v = verify(session, p, m, ref, r, request)
     assert v.status == Status.VERIFIED, v.diagnostic
     assert (
-        verify(session, p, m, ref, replace(r, lower=Fraction(1)), request).status
-        == Status.INVALID_CERTIFICATE
+        verify(session, p, m, ref, replace(r, lower=Fraction(1)), request).lower_bound
+        == v.lower_bound
+    )
+    assert (v.upper_bound, v.lower_bound, v.gap) == (
+        r.upper,
+        r.lower,
+        r.upper - r.lower,
     )
     again = verify(session, p, m, ref, r, request)
     assert (
@@ -312,161 +366,64 @@ def test_gram_row_cache_checks_last_column_and_is_request_local(case, session):
 
 
 def test_repl_matches_rational_reference(case, session):
-    from qreduce.experiments.portfolio_mv.certification.benchmark import (
-        compare_checkers,
-    )
-
-    p, m, ref, r, request = case
-    request = replace(request, time_limit_seconds=20)
-    for estimate in (r, replace(r, upper=Fraction(-1))):
-        verification = verify(session, p, m, ref, estimate, request)
-        report = compare_checkers(session, verification, deadline=perf_counter() + 20)
-        assert report["version"] == verification.version == VERSION
-        assert report["certificate_reference"] == verification.certificate_reference
-        assert report["accepted"] is report["valid"] is (estimate == r)
-        assert report["startup_seconds"] == 0
-        assert min(report["reference_seconds"], report["scaled_seconds"]) > 0
+    body = json.loads(payload(*case))
+    for budget in ("1/1", "0/1"):
+        body["budget"] = budget
+        assert session.check(body, deadline=perf_counter() + 10) == session.check(
+            body, deadline=perf_counter() + 10, reference=True
+        )
 
 
-@pytest.mark.parametrize("target", ["domain", "solution"])
-def test_lean_accepts_and_rejects_tampering(case, session, target):
-    p, m, ref, r, req = case
-    q = replace(req, target=target, time_limit_seconds=20)
-    result = verify(session, p, m, ref, r, q)
+def test_lean_accepts_and_rejects_tampering(case, session):
+    result = verify(session, *case, deadline=perf_counter() + 10)
     assert result.status == Status.VERIFIED, result.diagnostic
     assert result.certificate_reference and result.version
-    assert (
-        verify(session, p, m, ref, replace(r, lower=Fraction(1)), q).status
-        == Status.INVALID_CERTIFICATE
-    )
     for key, value in [
-        ("ub", "-1/1"),
         ("excluded", [2]),
         ("excluded", [6]),
         ("factor", [["500/1"] * 6] * 6),
-        ("bonus", ["1/1"] * 6),
+        ("offset", ["1/1"] * 6),
         ("delta", ["0/1"] * 6),
+        ("x", ["0/1"] * 6),
     ]:
         body = json.loads(result.data)
         body[key] = value
-        assert session.check(body, deadline=perf_counter() + 10)["accepted"] is False
+        response = session.check(body, deadline=perf_counter() + 10)
+        assert response == _reply(
+            valid=False, accepted=False, upper=None, lower=None, gap=None
+        )
 
 
-def test_lean_distinguishes_valid_but_insufficient_solution_bound(case, session):
-    from qreduce.experiments.portfolio_mv.certification.benchmark import (
-        compare_checkers,
+def test_lean_distinguishes_exact_threshold_and_valid_insufficient_bound(case, session):
+    p, m, ref, r, q = case
+    positive = verify(session, *case, deadline=perf_counter() + 10)
+    assert positive.status == Status.VERIFIED and positive.gap > 0
+    # Test the exact boundary through Lean, not a rounded decimal budget.
+    body = json.loads(positive.data)
+    body["budget"] = f"{positive.gap.numerator}/{positive.gap.denominator}"
+    boundary = session.check(body, deadline=perf_counter() + 10)
+    assert boundary["accepted"] is True and Fraction(boundary["gap"]) == positive.gap
+
+    # The next rational budget below the boundary at a finer denominator fails.
+    almost = positive.gap - Fraction(1, positive.gap.denominator * 10**30)
+    body["budget"] = f"{almost.numerator}/{almost.denominator}"
+    just_below = session.check(body, deadline=perf_counter() + 10)
+    assert just_below == {**boundary, "accepted": False}
+
+    request = replace(q, max_absolute_loss="1e-30")
+    evidence = replace(r.evidence, epsilon=request.allowed_absolute_loss)
+    insufficient = verify(
+        session,
+        p,
+        m,
+        ref,
+        replace(r, evidence=evidence),
+        request,
+        deadline=perf_counter() + 10,
     )
-
-    p, m, ref, r, _ = case
-    # A full domain cannot lose an optimum. Its feasible witness need not be optimal.
-    full = replace(m, retained_item_ids=p.asset_ids, excluded_item_ids=(), entries=())
-    exact = replace(
-        r,
-        evidence=replace(r.evidence, epsilon=Fraction(1, 10**12)),
-        retained=p.asset_ids,
-        direct=False,
-        domain_loss_bound=Fraction(),
+    assert insufficient.status == Status.INSUFFICIENT_BOUND, insufficient.diagnostic
+    assert (insufficient.upper_bound, insufficient.lower_bound, insufficient.gap) == (
+        positive.upper_bound,
+        positive.lower_bound,
+        positive.gap,
     )
-    request = QualityRequest(
-        mode="certified_bounded", max_absolute_loss="1e-12", target="solution", time_limit_seconds=20
-    )
-    insufficient = verify(session, p, full, ref, exact, request)
-    assert insufficient.status == Status.INSUFFICIENT_BOUND
-    pair = compare_checkers(session, insufficient, deadline=perf_counter() + 20)
-    assert pair["valid"] is True and pair["accepted"] is False
-    assert (
-        verify(session, p, full, ref, exact, replace(request, target="domain")).status
-        == Status.VERIFIED
-    )
-
-
-def test_lean_comparison_keeps_all_five_cases(session):
-    pytest.importorskip("pyscipopt")
-    pytest.importorskip("dwave.samplers")
-    from qreduce.experiments.portfolio_mv.certification.benchmark import measure
-
-    report = measure(
-        asset_count=6, loss="1", checker=session, certification_seconds=0, seconds=30
-    )
-    assert report["C"]["assets"] == report["A"]["assets"] == 6
-    assert report["E"]["assets"] == report["D"]["assets"] == report["B"]["assets"]
-    assert report["C"]["checked_exclusions"] == []
-    for case in ("C", "E"):
-        assert report[case]["backend"] == "lean_interact"
-        assert report[case]["verification_status"] == "verified"
-        assert report[case]["certificate_reference"]
-        assert report[case]["final_solve_seconds"] is None
-        assert Fraction(report[case]["certified_max_domain_loss"]) <= 1
-    assert "verification_status" not in report["D"]
-
-
-def test_lean_strict_solution_after_full_reinsertion(session):
-    pytest.importorskip("pyscipopt")
-    pytest.importorskip("dwave.samplers")
-    from qreduce.experiments.portfolio_mv.certification.benchmark import measure
-
-    report = measure(
-        asset_count=6, loss="1e-30", target="solution", checker=session, seconds=30
-    )
-    e = report["E"]
-    assert e["initial_verification_status"] == "verified"
-    assert e["initial_target"] == "domain" and not e["checked_exclusions"]
-    assert (
-        e["final_verification_status"]
-        == e["verification_status"]
-        == "insufficient_bound"
-    )
-    assert e["final_certificate_reference"] != e["initial_certificate_reference"]
-    assert e["adoption_action"] == "fail" and not e["threshold_met"]
-    assert e["objective"] is e["certified_max_solution_loss"] is None
-    assert e["assets"] is None and e["final_solve_seconds"] is not None
-    (attempt,) = e["solve_attempts"]
-    assert attempt["assets"] == 6 and attempt["reinserted"] == 3
-    assert attempt["postcheck"] == "passed"
-
-
-def test_lean_partial_reinsertion_proves_domain_but_not_solution_threshold(session):
-    pytest.importorskip("pyscipopt")
-    pytest.importorskip("dwave.samplers")
-    from qreduce.experiments.portfolio_mv.certification.benchmark import measure
-
-    report = measure(
-        asset_count=12,
-        seed=17,
-        lower_bound=1e-6,
-        loss="1e-30",
-        min_selected_assets=2,
-        max_selected_assets=4,
-        checker=session,
-        seconds=30,
-    )
-    e = report["E"]
-    assert report["B"]["assets"] == 7 and e["assets"] == 8
-    assert e["reinserted"] == 1 and len(e["checked_exclusions"]) == 4
-    assert e["certified_reduction"] and e["threshold_met"]
-    assert e["certified_max_domain_loss"] == "0"
-    assert e["final_verification_status"] == "insufficient_bound"
-    assert e["certified_max_solution_loss"] is None
-    assert Fraction(e["certified_max_reference_solution_loss"]) > 0
-    assert e["final_certificate_reference"] != e["initial_certificate_reference"]
-
-
-def test_fail_rejects_partial_reinsertion(session):
-    pytest.importorskip("pyscipopt")
-    pytest.importorskip("dwave.samplers")
-    from qreduce.experiments.portfolio_mv.certification.benchmark import measure
-
-    e = measure(
-        asset_count=12,
-        seed=17,
-        lower_bound=1e-6,
-        loss="1e-30",
-        min_selected_assets=2,
-        max_selected_assets=4,
-        checker=session,
-        seconds=30,
-        exclusion_policy="fail",
-    )["E"]
-    assert e["verification_status"] == "insufficient_bound"
-    assert e["adoption_action"] == "fail" and not e["threshold_met"]
-    assert not e["solve_attempts"] and e["objective"] is None

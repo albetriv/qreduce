@@ -46,9 +46,9 @@ private def triangle (p : Model Rat) (d : Dual Rat) (g : Mat Rat) : Prop :=
 
 private def side (p : Model Rat) (d : Dual Rat) : Prop :=
   0 ≤ p.risk ∧ 0 ≤ d.alpha ∧ 0 ≤ d.beta ∧
-  ∀ i ∈ p.ids, d.offset i ≤ 0 ∧ 0 ≤ d.bonus i ∧
-    d.offset i + d.bonus i + (d.alpha - d.beta) ≤ coeff p d i * p.lo i ∧
-    d.offset i + d.bonus i + (d.alpha - d.beta) ≤ coeff p d i * p.hi i
+  ∀ i ∈ p.ids, d.offset i ≤ 0 ∧
+    d.offset i + (d.alpha - d.beta) ≤ coeff p d i * p.lo i ∧
+    d.offset i + (d.alpha - d.beta) ≤ coeff p d i * p.hi i
 
 private theorem triangular_valid (p : Model Rat) (d : Dual Rat) (g : Mat Rat)
     (eq : ∀ i ∈ p.ids, ∀ j ∈ p.ids, g i j = gram p.ids d.factor i j) :
@@ -66,18 +66,18 @@ private theorem triangular_valid (p : Model Rat) (d : Dual Rat) (g : Mat Rat)
   · intro h
     refine ⟨⟨h.1, h.2.1, h.2.2.1, ?_⟩, ?_⟩
     · intro i hi
-      obtain ⟨a,b,c,e,_⟩ := h.2.2.2 i hi
-      exact ⟨a,b,c,e⟩
+      obtain ⟨a,b,c,_⟩ := h.2.2.2 i hi
+      exact ⟨a,b,c⟩
     · intro i hi j hj _
       rw [eq i hi j hj]
       constructor
-      · exact (h.2.2.2 i hi).2.2.2.2 j hj
-      · rw [flip i j]; exact (h.2.2.2 j hj).2.2.2.2 i hi
+      · exact (h.2.2.2 i hi).2.2.2 j hj
+      · rw [flip i j]; exact (h.2.2.2 j hj).2.2.2 i hi
   · rintro ⟨h,t⟩
     refine ⟨h.1, h.2.1, h.2.2.1, ?_⟩
     intro i hi
-    obtain ⟨a,b,c,e⟩ := h.2.2.2 i hi
-    refine ⟨a,b,c,e,?_⟩
+    obtain ⟨a,b,c⟩ := h.2.2.2 i hi
+    refine ⟨a,b,c,?_⟩
     intro j hj
     rcases Nat.le_total i j with ij | ji
     · rw [← eq i hi j hj]
@@ -107,35 +107,33 @@ private theorem cachedTriangle_iff (p : Model Rat) (d : Dual Rat) (m : Mat Int) 
 
 -- The conversion tests are executable; only their proofs are erased.
 private def scaledDecision (p : Model Rat) (s : Point Rat) (d : Dual Rat)
-    (excluded : List Nat) (ub lb domainLoss solutionLoss budget : Rat) (onSolution : Bool)
+    (excluded : List Nat)
     (m : Mat Int) (den : Int) (hd : den ≠ 0)
     (exactFactor : ∀ i ∈ p.ids, ∀ k ∈ p.ids, Rat.divInt (m i k) den = d.factor i k) :
-    Decidable (accepts p s d excluded ub lb domainLoss solutionLoss budget onSolution) := by
+    Decidable (validEvidence p s d excluded) := by
   have eq : ∀ i ∈ p.ids, ∀ j ∈ p.ids, scaledGram p.ids m den i j = gram p.ids d.factor i j := by
     intro i hi j hj
     exact scaledGram_eq _ _ _ hd _ i j (exactFactor i hi) (exactFactor j hj)
-  unfold accepts feasible
+  unfold validEvidence feasible
   rw [triangular_valid p d _ eq, ← cachedTriangle_iff]
   unfold side
   infer_instance
 
 def checkScaled (p : Model Rat) (s : Point Rat) (d : Dual Rat) (excluded : List Nat)
-    (ub lb domainLoss solutionLoss budget : Rat) (onSolution : Bool)
     (m : Mat Int) (den : Int) : Bool :=
   if hd : den ≠ 0 then
     if h : ∀ i ∈ p.ids, ∀ k ∈ p.ids, Rat.divInt (m i k) den = d.factor i k then
-      @decide _ (scaledDecision p s d excluded ub lb domainLoss solutionLoss budget onSolution m den hd h)
-    else check p s d excluded ub lb domainLoss solutionLoss budget onSolution
-  else check p s d excluded ub lb domainLoss solutionLoss budget onSolution
+      @decide _ (scaledDecision p s d excluded m den hd h)
+    else check p s d excluded
+  else check p s d excluded
 
 theorem checkScaled_eq (p : Model Rat) (s : Point Rat) (d : Dual Rat) (excluded : List Nat)
-    (ub lb domainLoss solutionLoss budget : Rat) (onSolution : Bool) (m : Mat Int) (den : Int) :
-    checkScaled p s d excluded ub lb domainLoss solutionLoss budget onSolution m den =
-      check p s d excluded ub lb domainLoss solutionLoss budget onSolution := by
+    (m : Mat Int) (den : Int) :
+    checkScaled p s d excluded m den = check p s d excluded := by
   unfold checkScaled check
   split
   · split
-    · apply congrArg (fun inst => @decide (accepts p s d excluded ub lb domainLoss solutionLoss budget onSolution) inst)
+    · apply congrArg (fun inst => @decide (validEvidence p s d excluded) inst)
       exact Subsingleton.elim _ _
     · rfl
   · rfl

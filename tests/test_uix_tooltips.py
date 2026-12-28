@@ -16,10 +16,7 @@ import pytest
 # Expected parameters for each configurator (exact list - no tolerance)
 PORTFOLIO_PARAMS = [
     "certificationEnabled",
-    "certificationTarget",
     "maxAbsoluteLoss",
-    "certificationPolicy",
-    "uncertifiedExclusionPolicy",
     "certificationTimeLimitSeconds",
     "runId",
     "outputRoot",
@@ -374,7 +371,7 @@ class TestTooltipJSExecution:
         result = subprocess.run(
             ["node", str(runner_path), configurator, test_type],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             timeout=15,
             check=False,
         )
@@ -426,7 +423,7 @@ class TestTooltipJSExecution:
         """Test that tooltip text matches the PARAM_DESC comment exactly."""
         result = self.run_tooltip_test("portfolio")
         html_path = get_uix_path() / "experiment_portfolio_mv.html"
-        html_content = html_path.read_text()
+        html_content = html_path.read_text(encoding="utf-8")
         comments = extract_param_desc_comments(html_content)
 
         mismatches = []
@@ -450,7 +447,7 @@ class TestTooltipJSExecution:
         """Test that tooltip text matches the PARAM_DESC comment exactly."""
         result = self.run_tooltip_test("facility_location")
         html_path = get_uix_path() / "experiment_facility_location.html"
-        html_content = html_path.read_text()
+        html_content = html_path.read_text(encoding="utf-8")
         comments = extract_param_desc_comments(html_content)
 
         mismatches = []

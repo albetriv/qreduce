@@ -4,6 +4,7 @@ import json
 from dataclasses import dataclass
 from fractions import Fraction
 from hashlib import sha256
+from re import fullmatch
 from time import perf_counter
 
 from qreduce.domains import FixingManifest
@@ -47,15 +48,12 @@ def payload(
     if (
         request.allowed_absolute_loss != e.epsilon
         or problem != e.problem
+        or manifest != e.manifest
         or reference != e.reference
     ):
-        raise ValueError("Substituted instance, budget or reference")
-    check_reference(problem, e.manifest, reference)
+        raise ValueError("Substituted instance, manifest, budget or reference")
+    check_reference(problem, manifest, reference)
     check_manifest(problem, manifest)
-    if set(manifest.retained_item_ids) != set(result.retained) or not set(
-        e.manifest.retained_item_ids
-    ).issubset(result.retained):
-        raise ValueError("Unrelated manifest")
     ids = problem.asset_ids
     indices = range(len(ids))
     affine = minorant(problem, e.factorization, e.anchor, deadline)
@@ -86,7 +84,11 @@ def payload(
         "mu": _vector(problem.expected_returns[a] for a in ids),
         "risk": _r(problem.risk_aversion),
         "kmin": _r(problem.min_selected_assets or 0),
-        "kmax": _r(problem.max_selected_assets or len(ids)),
+        "kmax": _r(
+            len(ids)
+            if problem.max_selected_assets is None
+            else problem.max_selected_assets
+        ),
         "lo": _vector(problem.lower_bounds[a] for a in ids),
         "hi": _vector(problem.upper_bounds[a] for a in ids),
         "x": _vector(reference.x),
@@ -102,12 +104,6 @@ def payload(
         "alpha": _r(max(dual.cutoff, 0)),
         "beta": _r(max(-dual.cutoff, 0)),
         "offset": _vector(min(c, 0) for c in adjusted),
-        "bonus": _vector(max(c, 0) for c in adjusted),
-        "ub": _r(result.upper),
-        "lb": _r(result.lower),
-        "domainLoss": _r(result.domain_loss_bound),
-        "solutionLoss": _r(result.solution_loss_bound),
-        "target": request.target,
         "budget": _r(request.allowed_absolute_loss),
     }
     data = json.dumps(
@@ -119,18 +115,27 @@ def payload(
 
 @dataclass(frozen=True, slots=True)
 class Verification:
-    """Retain the exact input and distinguish failure from missing evidence."""
+    """Retain the input and exact bounds for valid Lean evidence, even above budget."""
 
     status: VerificationStatus
     seconds: float
     version: str | None = None
     data: bytes | None = None
     diagnostic: str | None = None
+    upper_bound: Fraction | None = None
+    lower_bound: Fraction | None = None
+    gap: Fraction | None = None
 
     @property
     def certificate_reference(self) -> str | None:
         """Identify the complete instance, restrictions, witness and claim."""
         return sha256(self.data).hexdigest() if self.data is not None else None
+
+
+def _read_bound(value: object) -> Fraction:
+    if not isinstance(value, str) or not fullmatch(r"-?[0-9]+/[1-9][0-9]*", value):
+        raise ValueError("Expected an exact Lean rational bound (n/d)")
+    return Fraction(value)
 
 
 def verify(
@@ -151,15 +156,15 @@ def verify(
     """
     started = perf_counter()
     status = VerificationStatus
-    if request.mode == "heuristic":
-        return Verification(status.NOT_REQUESTED, 0)
     if request.time_limit_seconds:
         cap = started + request.time_limit_seconds
         deadline = min(cap, deadline) if deadline is not None else cap
     version = data = None
 
-    def finish(state, reason=None):
-        return Verification(state, perf_counter() - started, version, data, reason)
+    def finish(state, reason=None, *, bounds=(None, None, None)):
+        return Verification(
+            state, perf_counter() - started, version, data, reason, *bounds
+        )
 
     try:
         check_time(deadline)
@@ -171,20 +176,26 @@ def verify(
         version = response.get("version")
         if version != VERSION:
             return finish(status.UNSUPPORTED_MODEL, "Unexpected verifier version")
-        if response.get("valid") is not True:
+        valid, accepted = response.get("valid"), response.get("accepted")
+        if type(valid) is not bool or type(accepted) is not bool:
+            return finish(status.INVALID_CERTIFICATE, "Malformed verification flags")
+        if not valid:
             return finish(status.INVALID_CERTIFICATE, "Lean rejected the evidence")
-        loss = (
-            result.domain_loss_bound
-            if request.target == "domain"
-            else result.solution_loss_bound
+        upper, lower, gap = bounds = tuple(
+            _read_bound(response.get(key)) for key in ("upper", "lower", "gap")
         )
-        if response.get("accepted") is not (loss <= request.allowed_absolute_loss):
+        if gap < 0 or upper - lower != gap:
+            return finish(status.INVALID_CERTIFICATE, "Inconsistent exact bounds")
+        if accepted != (gap <= request.allowed_absolute_loss):
             return finish(status.INVALID_CERTIFICATE, "Inconsistent threshold response")
-        if not response["accepted"]:
+        check_time(deadline)
+        if not accepted:
             return finish(
-                status.INSUFFICIENT_BOUND, "Requested threshold not established"
+                status.INSUFFICIENT_BOUND,
+                "Requested threshold not established",
+                bounds=bounds,
             )
-        return finish(status.VERIFIED)
+        return finish(status.VERIFIED, bounds=bounds)
     except TimeoutError:
         return finish(status.VERIFICATION_TIMEOUT, "Verification deadline reached")
     except OSError as exc:

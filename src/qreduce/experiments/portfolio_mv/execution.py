@@ -173,9 +173,11 @@ def run_portfolio_experiment(
     )
     processor = None
     adapter = inputs.adapter
-    if certification is not None and certification.mode != "heuristic":
+    if certification is not None:
         if config.reduction.max_reduction_rounds != 1:
             raise ValueError("Certification requires max_reduction_rounds = 1.")
+        if config.reduction.max_recovery_attempts:
+            raise ValueError("Certification requires max_recovery_attempts = 0.")
         if model_export_enabled or model_export_path is not None:
             raise ValueError("Certification does not support residual model export.")
         from .certification.pipeline import TimedAdapter, process_candidate

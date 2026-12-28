@@ -24,46 +24,6 @@ theorem feasible_solution_provides_bound (h : Minimum P cost opt)
   have := h.2 ref feasible
   grind
 
-theorem joint_bounded_exclusion_limits_loss
-    (original : Minimum P cost opt)
-    (restricted : Minimum (Restrict P selected excluded) cost residual)
-    (feasible : Restrict P selected excluded ref) (upper : cost ref ≤ ub)
-    (budget : 0 ≤ eps)
-    (branches : ∀ i, excluded i → ∀ x, P x → selected x i → ub - eps ≤ cost x) :
-    residual - opt ≤ eps := by
-  obtain ⟨x, hx, value⟩ := original.1
-  have hr := feasible_solution_provides_bound restricted feasible upper
-  by_cases outside : ∃ i, excluded i ∧ selected x i
-  · obtain ⟨i, hi, used⟩ := outside
-    have bound := branches i hi x hx used
-    grind
-  · have inside : Restrict P selected excluded x :=
-      ⟨hx, fun i hi used => outside ⟨i, hi, used⟩⟩
-    have h := restricted.2 x inside
-    grind
-
-theorem bounded_exclusion_limits_loss (i : I)
-    (original : Minimum P cost opt)
-    (restricted : Minimum (Restrict P selected (· = i)) cost residual)
-    (feasible : Restrict P selected (· = i) ref) (upper : cost ref ≤ ub)
-    (budget : 0 ≤ eps) (branch : ∀ x, P x → selected x i → ub - eps ≤ cost x) :
-    residual - opt ≤ eps := by
-  apply joint_bounded_exclusion_limits_loss original restricted feasible upper budget
-  intro j eq
-  subst j
-  exact branch
-
-theorem exact_exclusion_preserves_optimum (i : I)
-    (original : Minimum P cost opt)
-    (restricted : Minimum (Restrict P selected (· = i)) cost residual)
-    (feasible : Restrict P selected (· = i) ref) (upper : cost ref ≤ ub)
-    (branch : ∀ x, P x → selected x i → ub ≤ cost x) : residual = opt := by
-  have h := bounded_exclusion_limits_loss i original restricted feasible upper
-    (eps := 0) (by grind) (by intro x hx hi; have := branch x hx hi; grind)
-  obtain ⟨x, hx, value⟩ := restricted.1
-  have other := original.2 x hx.1
-  grind
-
 theorem domain_expansion_preserves_bound (small : Minimum D cost residual)
     (big : Minimum A cost larger) (expansion : ∀ x, D x → A x)
     (bound : residual - opt ≤ eps) : larger - opt ≤ eps := by

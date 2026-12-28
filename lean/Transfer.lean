@@ -26,8 +26,7 @@ def point (s : Point Rat) : Point R :=
 
 def dual (d : Dual Rat) : Dual R :=
   ⟨fun i j => e.cast (d.factor i j), e.cast d.intercept, fun i => e.cast (d.slope i),
-   e.cast d.price, e.cast d.alpha, e.cast d.beta, fun i => e.cast (d.offset i),
-   fun i => e.cast (d.bonus i)⟩
+   e.cast d.price, e.cast d.alpha, e.cast d.beta, fun i => e.cast (d.offset i)⟩
 
 theorem map_total (ids : List Nat) (v : Vec Rat) :
     e.cast (total ids v) = total ids (fun i => e.cast (v i)) := by
@@ -40,6 +39,10 @@ theorem map_total (ids : List Nat) (v : Vec Rat) :
 theorem map_objective (p : Model Rat) (s : Point Rat) :
     e.cast (objective p s) = objective (e.model p) (e.point s) := by
   simp only [objective, quad, model, point, e.map_total, e.sub, e.mul]
+
+theorem map_lower (p : Model Rat) (d : Dual Rat) :
+    e.cast (lower p d) = lower (e.model p) (e.dual d) := by
+  simp only [lower, model, dual, e.map_total, e.add, e.sub, e.mul]
 
 private theorem nonnegative {a : Rat} (h : 0 ≤ a) : 0 ≤ e.cast a := by
   simpa only [e.zero] using e.mono h
@@ -66,49 +69,22 @@ theorem map_valid {p : Model Rat} {d : Dual Rat} (h : valid p d) :
     rw [h2]; grind
   refine ⟨e.nonnegative h.1, e.nonnegative h.2.1, e.nonnegative h.2.2.1, ?_⟩
   intro i hi
-  obtain ⟨offset, bonus, lo, hi', matrix⟩ := h.2.2.2 i hi
-  refine ⟨?_, e.nonnegative bonus, ?_, ?_, ?_⟩
+  obtain ⟨offset, lo, hi', matrix⟩ := h.2.2.2 i hi
+  refine ⟨?_, ?_, ?_, ?_⟩
   · simpa only [dual, e.zero] using e.mono offset
   · simpa only [dual, model, coeff, e.add, e.sub, e.mul, two] using e.mono lo
   · simpa only [dual, model, coeff, e.add, e.sub, e.mul, two] using e.mono hi'
   · intro j hj
     simpa only [dual, model, gram, e.map_total, e.add, e.mul] using e.mono (matrix j hj)
 
-theorem map_accepts {p : Model Rat} {d : Dual Rat} {s : Point Rat} {excluded : List Nat}
-    {ub lb domain solution budget : Rat} {target : Bool}
-    (h : accepts p s d excluded ub lb domain solution budget target) :
-    accepts (e.model p) (e.point s) (e.dual d) excluded (e.cast ub) (e.cast lb)
-      (e.cast domain) (e.cast solution) (e.cast budget) target := by
-  obtain ⟨hs, upper, ok, low, pos, gap, threshold, kept⟩ := h
-  refine ⟨e.map_feasible hs, ?_, e.map_valid ok, ?_, e.nonnegative pos, ?_, ?_, ?_⟩
-  · simpa only [e.map_objective] using e.mono upper
-  · simpa only [lower, model, dual, e.map_total, e.add, e.sub, e.mul] using e.mono low
-  · simpa only [e.sub] using e.mono gap
-  · cases target <;> simp only [Bool.false_eq_true, ↓reduceIte] at threshold ⊢ <;>
-      exact e.mono threshold
-  · intro i hi
-    obtain ⟨mem, δ, weight, branch⟩ := kept i hi
-    refine ⟨mem, (congrArg e.cast δ).trans e.zero, (congrArg e.cast weight).trans e.zero, ?_⟩
-    simpa only [dual, e.sub, e.add] using e.mono branch
-
-variable [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
-
-theorem scaled_transfer {p : Model Rat} {d : Dual Rat} {s : Point Rat} {excluded : List Nat}
-    {ub lb domain solution budget : Rat} {target : Bool} {m : Mat Int} {den : Int}
-    {opt residual : R}
-    (checked : checkScaled p s d excluded ub lb domain solution budget target m den = true)
-    (original : Minimum (feasible (e.model p)) (objective (e.model p)) opt)
-    (restricted : Minimum (Restrict (feasible (e.model p)) selected (· ∈ excluded))
-      (objective (e.model p)) residual) :
-    Restrict (feasible (e.model p)) selected (· ∈ excluded) (e.point s) ∧
-    residual - opt ≤ e.cast domain ∧ e.cast (objective p s) - opt ≤ e.cast solution ∧
-    (if target then e.cast (objective p s) - opt ≤ e.cast budget else residual - opt ≤ e.cast budget) := by
-  classical
-  rw [checkScaled_eq, check, decide_eq_true_eq] at checked
-  rw [e.map_objective]
-  exact certificate_checker_soundness (show check (e.model p) (e.point s) (e.dual d)
-      excluded (e.cast ub) (e.cast lb) (e.cast domain) (e.cast solution) (e.cast budget) target = true
-    from decide_eq_true (e.map_accepts checked)) original restricted
+theorem map_validEvidence {p : Model Rat} {d : Dual Rat} {s : Point Rat} {excluded : List Nat}
+    (h : validEvidence p s d excluded) :
+    validEvidence (e.model p) (e.point s) (e.dual d) excluded := by
+  obtain ⟨hs, ok, kept⟩ := h
+  refine ⟨e.map_feasible hs, e.map_valid ok, ?_⟩
+  intro i hi
+  obtain ⟨mem, δ, weight⟩ := kept i hi
+  exact ⟨mem, (congrArg e.cast δ).trans e.zero, (congrArg e.cast weight).trans e.zero⟩
 
 end RationalEmbedding
 
@@ -166,96 +142,42 @@ theorem fixed_eq (p : Model R) (excluded : List Nat) (members : ∀ i ∈ exclud
     intro i hi
     exact (hs.2.2.2 i (members i hi)).2.resolve_right (fun on => unused i hi on.1)
 
-theorem linked_transfer (e : RationalEmbedding R) {p : Model Rat} {d : Dual Rat}
-    {s : Point Rat} {excluded : List Nat} {ub lb domain solution budget : Rat}
-    {target : Bool} {m : Mat Int} {den : Int} {opt residual : R}
-    (checked : checkScaled p s d excluded ub lb domain solution budget target m den = true)
-    (original : Minimum (linked (e.model p)) (objective (e.model p)) opt)
-    (restricted : Minimum (fixed (e.model p) excluded) (objective (e.model p)) residual) :
-    fixed (e.model p) excluded (e.point s) ∧ residual - opt ≤ e.cast domain ∧
-    e.cast (objective p s) - opt ≤ e.cast solution ∧
-    (if target then e.cast (objective p s) - opt ≤ e.cast budget else residual - opt ≤ e.cast budget) := by
-  have members : ∀ i ∈ excluded, i ∈ (e.model p).ids := by
-    rw [checkScaled_eq, check, decide_eq_true_eq] at checked
-    obtain ⟨_, _, _, _, _, _, _, kept⟩ := checked
-    exact fun i hi => (kept i hi).1
-  rw [linked_eq] at original
-  rw [fixed_eq _ _ members] at restricted ⊢
-  exact e.scaled_transfer checked original restricted
-
--- A pointwise statement needs neither compactness nor attainment. If x uses
--- an excluded asset, the checked witness replaces it. Otherwise keep x itself.
+-- The same checked witness is within the proved gap of every point in the
+-- continuous original model. No compactness or attainment is assumed.
 theorem linked_pointwise (e : RationalEmbedding R) {p : Model Rat} {d : Dual Rat}
-    {s : Point Rat} {excluded : List Nat} {ub lb domain solution budget : Rat}
-    {target : Bool} {m : Mat Int} {den : Int}
-    (checked : checkScaled p s d excluded ub lb domain solution budget target m den = true) :
+    {s : Point Rat} {excluded : List Nat} {m : Mat Int} {den : Int}
+    (checked : checkScaled p s d excluded m den = true) :
     fixed (e.model p) excluded (e.point s) ∧
     ∀ x, linked (e.model p) x →
-      e.cast (objective p s) - objective (e.model p) x ≤ e.cast solution ∧
-      ∃ y, fixed (e.model p) excluded y ∧
-        objective (e.model p) y - objective (e.model p) x ≤ e.cast domain := by
+      e.cast (lower p d) ≤ objective (e.model p) x := by
   rw [checkScaled_eq, check, decide_eq_true_eq] at checked
-  obtain ⟨hs, upper, ok, low, pos, gap, _, kept⟩ := e.map_accepts checked
-  have members : ∀ i ∈ excluded, i ∈ (e.model p).ids := fun i hi => (kept i hi).1
-  rw [fixed_eq _ _ members, linked_eq, e.map_objective]
-  have inside : Restrict (feasible (e.model p)) selected (· ∈ excluded) (e.point s) := by
-    refine ⟨hs, ?_⟩
-    intro i hi
-    have := (kept i hi).2.1
-    unfold selected; grind
-  refine ⟨inside, ?_⟩
+  obtain ⟨hs, ok, kept⟩ := e.map_validEvidence checked
+  refine ⟨⟨by simpa only [linked_eq] using hs, fun i hi => (kept i hi).2⟩, ?_⟩
   intro x hx
-  obtain ⟨globalBound, branch⟩ := dual_bounds ok hx
-  refine ⟨by grind, ?_⟩
-  by_cases outside : ∃ i ∈ excluded, selected x i
-  · obtain ⟨i, hi, used⟩ := outside
-    have bound := branch i (members i hi) used
-    have penalty := (kept i hi).2.2.2
-    exact ⟨e.point s, inside, by grind⟩
-  · exact ⟨x, ⟨hx, fun i hi used => outside ⟨i, hi, used⟩⟩, by grind⟩
-
--- At zero loss, existence of a restricted minimizer is a conclusion, not
--- a hypothesis. This does not claim that the checked witness minimizes.
-theorem linked_exact (e : RationalEmbedding R) {p : Model Rat} {d : Dual Rat}
-    {s : Point Rat} {excluded : List Nat} {ub lb solution budget : Rat}
-    {target : Bool} {m : Mat Int} {den : Int} {opt : R}
-    (checked : checkScaled p s d excluded ub lb 0 solution budget target m den = true)
-    (original : Minimum (linked (e.model p)) (objective (e.model p)) opt) :
-    Minimum (fixed (e.model p) excluded) (objective (e.model p)) opt := by
-  obtain ⟨x, hx, value⟩ := original.1
-  obtain ⟨y, hy, delta⟩ := ((linked_pointwise e checked).2 x hx).2
-  rw [e.zero, value] at delta
-  have lowerBound := original.2 y hy.1
-  exact ⟨⟨y, hy, by grind⟩, fun z hz => original.2 z hz.1⟩
+  rw [e.map_lower]
+  exact dual_bound ok (by simpa only [linked_eq] using hx)
 
 -- Greatest lower bound of the objective values, not necessarily attained.
 def Infimum (P : Point R → Prop) (cost : Point R → R) (v : R) : Prop :=
   (∀ x, P x → v ≤ cost x) ∧ ∀ b, (∀ x, P x → b ≤ cost x) → b ≤ v
 
 theorem linked_infima (e : RationalEmbedding R) {p : Model Rat} {d : Dual Rat}
-    {s : Point Rat} {excluded : List Nat} {ub lb domain solution budget : Rat}
-    {target : Bool} {m : Mat Int} {den : Int} {opt residual : R}
-    (checked : checkScaled p s d excluded ub lb domain solution budget target m den = true)
+    {s : Point Rat} {excluded : List Nat} {budget : Rat}
+    {m : Mat Int} {den : Int} {opt residual : R}
+    (checked : checkScaled p s d excluded m den = true)
+    (withinBudget : objective p s - lower p d ≤ budget)
     (original : Infimum (linked (e.model p)) (objective (e.model p)) opt)
     (restricted : Infimum (fixed (e.model p) excluded) (objective (e.model p)) residual) :
-    opt ≤ residual ∧ residual - opt ≤ e.cast domain ∧
-    e.cast (objective p s) - opt ≤ e.cast solution ∧ (domain = 0 → residual = opt) := by
-  have compare := (linked_pointwise e checked).2
+    fixed (e.model p) excluded (e.point s) ∧
+    e.cast (lower p d) ≤ opt ∧ opt ≤ residual ∧ residual ≤ e.cast (objective p s) ∧
+    e.cast (objective p s) - opt ≤ e.cast budget ∧ residual - opt ≤ e.cast budget := by
+  obtain ⟨inside, globalBound⟩ := linked_pointwise e checked
+  have low := original.2 _ globalBound
   have subset := restricted.2 opt (fun x hx => original.1 x hx.1)
-  have loss : residual - e.cast domain ≤ opt := by
-    apply original.2
-    intro x hx
-    obtain ⟨y, hy, delta⟩ := (compare x hx).2
-    have := restricted.1 y hy
-    grind
-  have witness : e.cast (objective p s) - e.cast solution ≤ opt := by
-    apply original.2
-    intro x hx
-    have := (compare x hx).1
-    grind
-  refine ⟨subset, by grind, by grind, ?_⟩
-  intro zero
-  rw [zero, e.zero] at loss
-  grind
+  have up := restricted.1 _ inside
+  rw [← e.map_objective] at up
+  have gap := e.mono withinBudget
+  rw [e.sub] at gap
+  exact ⟨inside, low, subset, up, by grind, by grind⟩
 
 end Portfolio

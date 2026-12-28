@@ -140,27 +140,12 @@ def _add_certification_options(cert):
     cert.add_argument(
         "--max-absolute-loss",
         metavar="DECIMAL",
-        help="Request certification with a finite, positive loss threshold in MV objective units (not a percentage). Required for all other certification options. Incompatible with model export.",
-    )
-    cert.add_argument(
-        "--certification-target",
-        choices=("domain", "solution"),
-        help="Guarantee target (default: domain).",
-    )
-    cert.add_argument(
-        "--certification-policy",
-        choices=("strict", "best_effort"),
-        help="Adoption policy (default: strict).",
-    )
-    cert.add_argument(
-        "--uncertified-exclusion-policy",
-        choices=("restore_uncertified", "fail", "allow_heuristic"),
-        help="Default: restore_uncertified. fail requires the original candidate without reinsertion. Explicit allow_heuristic requires best_effort.",
+        help="Adopt the portfolio only if Lean proves its loss is within this finite, positive threshold in MV objective units (not a percentage). Incompatible with model export.",
     )
     cert.add_argument(
         "--certification-time-limit-seconds",
         type=float,
-        help="Zero or omitted means no additional cap. Never extends the overall experiment limit.",
+        help="Requires --max-absolute-loss. Zero or omitted means no additional cap. Never extends the overall experiment limit.",
     )
 
 
@@ -304,18 +289,10 @@ def _add_remote_run_locator(parser):
 
 def _certification_request(args):
     loss = getattr(args, "max_absolute_loss", None)
-    options = {
-        name: getattr(args, name, None)
-        for name in (
-            "certification_target",
-            "certification_policy",
-            "uncertified_exclusion_policy",
-            "certification_time_limit_seconds",
-        )
-    }
+    time_limit = getattr(args, "certification_time_limit_seconds", None)
     if loss is None:
-        if any(value is not None for value in options.values()):
-            raise ValueError("Certification options require --max-absolute-loss")
+        if time_limit is not None:
+            raise ValueError("--certification-time-limit-seconds requires --max-absolute-loss")
         return None
     if args.mis_solver_id == _BRAKET:
         raise ValueError("Certification is not supported with AWS Braket")
@@ -323,17 +300,15 @@ def _certification_request(args):
         raise ValueError(
             "--max-absolute-loss is incompatible with --model-export and --model-export-path"
         )
+    if args.max_reduction_rounds != 1:
+        raise ValueError("--max-absolute-loss requires --max-reduction-rounds=1")
+    if args.max_recovery_attempts:
+        raise ValueError("--max-absolute-loss requires --max-recovery-attempts=0")
     from .certification.quality import QualityRequest
 
     return QualityRequest(
-        mode="certified_bounded",
-        target=options["certification_target"] or "domain",
         max_absolute_loss=loss,
-        policy=options["certification_policy"] or "strict",
-        uncertified_exclusion_policy=options["uncertified_exclusion_policy"]
-        or "restore_uncertified",
-        time_limit_seconds=options["certification_time_limit_seconds"],
-        max_reduction_rounds=args.max_reduction_rounds,
+        time_limit_seconds=time_limit,
     )
 
 
@@ -515,17 +490,23 @@ def run(args: argparse.Namespace) -> int:
     print(completed.run_directory)
     if certification is not None:
         report = completed.result.metrics.get("certification")
-        if not isinstance(report, Mapping):
-            print("Error: missing certification result.", file=sys.stderr)
+        if not isinstance(report, Mapping) or type(report.get("adopted")) is not bool:
+            print("Error: missing certification result or adoption decision.", file=sys.stderr)
             return 1
-        action = report.get("adoption_action")
+        adopted = report["adopted"]
         print(
-            f"Certification: verification_status={report.get('verification_status')} "
-            f"adoption_action={action}",
+            f"Certification: adopted={str(adopted).lower()} "
+            f"verification_status={report.get('verification_status')}",
             file=sys.stderr,
         )
+        for field in (
+            "max_absolute_loss", "upper_bound", "lower_bound", "gap",
+            "diagnostic", "certificate_reference", "solver_terminal_reason",
+        ):
+            if (value := report.get(field)) is not None:
+                print(f"  {field}={value}", file=sys.stderr)
         if (
-            action == "fail"
+            not adopted
             or completed.result.run_result.run_status == RunStatus.FAILED
         ):
             return 1

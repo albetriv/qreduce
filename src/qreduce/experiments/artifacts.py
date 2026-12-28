@@ -12,7 +12,7 @@ from qreduce.artifacts.metadata import sha256_hex
 ARTIFACT_SCHEMA_VERSION = "1.1"
 COMMAND_LINE_FILENAME = "command_line.txt"
 UI_FAVORITE_FILENAME = "ui_favorite.json"
-CERTIFICATE_FILES = ("certificate_initial.json", "certificate_final.json")
+CERTIFICATE_FILES = ("certificate.json",)
 _REQUIRED_ARTIFACT_FILES = (
     "config_used.json",
     "experiment_metadata.json",

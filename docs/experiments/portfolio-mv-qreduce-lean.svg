@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="1500" viewBox="0 0 1120 1500" role="img" aria-labelledby="title description">
+  <title id="title">QReduce–Lean: flusso di certificazione di Portfolio MV</title>
+  <desc id="description">Python costruisce il grafo di ridondanza, aggrega i candidati MIS, fissa a zero gli asset esclusi e risolve una sola volta il MIQP residuo. Se il candidato supera il post-check e rispetta il manifest, Python ricostruisce un portafoglio razionale e prepara l'evidenza duale. Lean verifica la fattibilità e i bound esatti sul problema originale. Python adotta il testimone solo se il divario è entro soglia e la scadenza complessiva non è superata. Un bound insufficiente, un errore o un timeout non autorizzano l'adozione.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10Z" fill="#526581"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: system-ui, 'Segoe UI', sans-serif; fill: #15243b; }
+    .title { font-size: 41px; font-weight: 750; fill: #fff; }
+    .subtitle { font-size: 18px; fill: #d7e5fa; }
+    .phase { font-size: 15px; font-weight: 750; letter-spacing: 1.5px; }
+    .heading { font-size: 20px; font-weight: 700; }
+    .body { font-size: 17px; }
+    .small { font-size: 15px; }
+    .label { font-size: 14px; font-weight: 700; }
+    .mono { font-family: Consolas, monospace; }
+    .box { stroke-width: 1.5; }
+    .python { fill: #edf5ff; stroke: #8eb6e6; }
+    .lean { fill: #f4efff; stroke: #b19bde; }
+    .reject { fill: #fff3e7; stroke: #dfa46e; }
+    .accept { fill: #eaf8ef; stroke: #82bf9b; }
+    .side { fill: #fff; stroke: #bac7d7; }
+    .arrow { fill: none; stroke: #526581; stroke-width: 2; marker-end: url(#arrow); }
+    .note { fill: #334963; }
+  </style>
+
+  <rect width="1120" height="1500" rx="22" fill="#f7f9fc"/>
+  <path d="M22 0H1098Q1120 0 1120 22V120H0V22Q0 0 22 0Z" fill="#142844"/>
+  <text x="48" y="53" class="title">QReduce–Lean · Portfolio MV</text>
+  <text x="48" y="89" class="subtitle">Dalla riduzione euristica alla verifica formale della perdita di obiettivo</text>
+
+  <!-- Main path and branches; endpoints meet the box boundaries. -->
+  <g>
+    <path d="M391 271V294" class="arrow"/>
+    <path d="M391 408V434" class="arrow"/>
+    <path d="M391 540V566" class="arrow"/>
+    <path d="M391 666V695" class="arrow"/>
+    <path d="M391 803V852" class="arrow"/>
+    <path d="M391 978V1000" class="arrow"/>
+    <path d="M391 1112V1170" class="arrow"/>
+    <path d="M734 212H806" class="arrow"/>
+    <path d="M734 616H806" class="arrow"/>
+    <path d="M734 749H806" class="arrow"/>
+    <path d="M734 918H806" class="arrow"/>
+    <path d="M734 1052H806" class="arrow"/>
+  </g>
+
+  <text x="48" y="151" class="phase" fill="#255589">01 / PYTHON · RIDUZIONE E CANDIDATO</text>
+  <g>
+    <rect x="48" y="169" width="686" height="102" rx="13" class="box python"/>
+    <text x="71" y="198" class="heading">Certificazione richiesta per il modello originale?</text>
+    <text x="71" y="224" class="body">Rendimenti sintetici → medie e covarianza campionarie.</text>
+    <text x="71" y="249" class="body">Vincoli: budget, limiti per asset, cardinalità facoltativa.</text>
+    <text x="770" y="199" class="label" text-anchor="middle">NO</text>
+    <rect x="806" y="169" width="266" height="102" rx="13" class="box side"/>
+    <text x="825" y="198" class="heading">Soglia non richiesta</text>
+    <text x="825" y="225" class="small">Run ordinario, senza Lean.</text>
+    <text x="825" y="248" class="small">Zero round → baseline completa.</text>
+    <text x="411" y="287" class="label">SÌ · --max-absolute-loss</text>
+  </g>
+  <g>
+    <rect x="48" y="294" width="686" height="114" rx="13" class="box python"/>
+    <text x="71" y="323" class="heading">Un round di riduzione: grafo → MWIS → dominio</text>
+    <text x="71" y="349" class="body">Nodi: asset pesati per rendimento positivo / varianza, normalizzati.</text>
+    <text x="71" y="372" class="body">Archi: correlazione assoluta; in near_duplicate anche similarità.</text>
+    <text x="71" y="395" class="body">Candidati MIS validi → voto e ranking → limiti del dominio.</text>
+  </g>
+  <g>
+    <rect x="48" y="434" width="686" height="106" rx="13" class="box python"/>
+    <text x="71" y="463" class="heading">Manifest dei fissaggi e unico solve residuo</text>
+    <text x="71" y="490" class="body">Asset esclusi: x = 0 e δ = 0. I mantenuti non sono obbligatori.</text>
+    <text x="71" y="515" class="body">SCIP o CPLEX risolve il MIQP compatto sotto il budget residuo.</text>
+  </g>
+  <g>
+    <rect x="48" y="566" width="686" height="100" rx="13" class="box python"/>
+    <text x="71" y="596" class="heading">Candidato utilizzabile e coerente con i fissaggi?</text>
+    <text x="71" y="622" class="body">Reinserisce gli zeri, applica il post-check numerico e verifica il manifest.</text>
+    <text x="71" y="647" class="body">Un timeout del solver non esclude un incumbent valido.</text>
+    <text x="770" y="604" class="label" text-anchor="middle">NO</text>
+    <text x="411" y="686" class="label">SÌ</text>
+    <rect x="806" y="566" width="266" height="100" rx="13" class="box reject"/>
+    <text x="825" y="596" class="heading">Non adotta</text>
+    <text x="825" y="622" class="small">Candidato assente o non valido,</text>
+    <text x="825" y="645" class="small">dominio incoerente o timeout.</text>
+  </g>
+  <g>
+    <rect x="48" y="695" width="686" height="108" rx="13" class="box python"/>
+    <text x="71" y="724" class="heading">Ricostruzione esatta e generazione dell’evidenza</text>
+    <text x="71" y="751" class="body">Ricostruisce x razionale e δ; prepara fattore Gram, minorante affine,</text>
+    <text x="71" y="776" class="body">moltiplicatori e offset per il problema originale.</text>
+    <text x="770" y="737" class="label" text-anchor="middle">ERRORE</text>
+    <rect x="806" y="695" width="266" height="108" rx="13" class="box reject"/>
+    <text x="825" y="724" class="heading">Non adotta</text>
+    <text x="825" y="751" class="small">Ricostruzione o generazione</text>
+    <text x="825" y="774" class="small">fallita, oppure scadenza esaurita.</text>
+  </g>
+
+  <text x="48" y="836" class="phase" fill="#5b408c">02 / LEAN · VERIFICA ESATTA</text>
+  <text x="411" y="831" class="label">Payload JSON → REPL</text>
+  <g>
+    <rect x="48" y="852" width="686" height="126" rx="13" class="box lean"/>
+    <text x="71" y="881" class="heading">Verifica testimone ed evidenza duale</text>
+    <text x="71" y="908" class="body">Riceve modello originale, esclusioni, testimone, soglia ed evidenza.</text>
+    <text x="71" y="933" class="body">Controlla fattibilità esatta, fissaggi e covarianza via Gram scalato.</text>
+    <text x="71" y="958" class="body">Calcola U dal testimone e verifica L globale; non legge bound dichiarati.</text>
+    <text x="770" y="906" class="label" text-anchor="middle">ERRORE</text>
+    <rect x="806" y="861" width="266" height="109" rx="13" class="box reject"/>
+    <text x="825" y="892" class="heading">Non adotta</text>
+    <text x="825" y="919" class="small">Evidenza respinta, errore del</text>
+    <text x="825" y="942" class="small">verificatore o timeout.</text>
+  </g>
+  <g>
+    <rect x="48" y="1000" width="686" height="112" rx="13" class="box lean"/>
+    <text x="71" y="1030" class="heading">Il divario esatto U − L è entro soglia?</text>
+    <text x="71" y="1058" class="body mono">L ≤ ottimo originale ≤ ottimo ridotto ≤ U</text>
+    <text x="71" y="1085" class="body">Il confronto include l’uguaglianza; non serve un solve dell’originale.</text>
+    <text x="770" y="1040" class="label" text-anchor="middle">NO</text>
+    <rect x="806" y="990" width="266" height="124" rx="13" class="box reject"/>
+    <text x="825" y="1020" class="heading">Bound insufficiente</text>
+    <text x="825" y="1047" class="small">Non adotta. Non è una prova</text>
+    <text x="825" y="1070" class="small">che la perdita effettiva</text>
+    <text x="825" y="1093" class="small">superi la soglia.</text>
+  </g>
+
+  <text x="48" y="1150" class="phase" fill="#245e44">03 / PYTHON · ADOZIONE E PUBBLICAZIONE</text>
+    <text x="411" y="1140" class="label">SÌ · se la scadenza non è superata</text>
+  <path d="M734 1229H806" class="arrow"/>
+  <g>
+    <rect x="48" y="1170" width="686" height="128" rx="13" class="box accept"/>
+    <text x="71" y="1200" class="heading">Adotta solo il testimone razionale, entro la scadenza</text>
+    <text x="71" y="1227" class="body">L’adozione certifica il limite di perdita, non l’ottimalità.</text>
+    <text x="71" y="1252" class="body">La proiezione float è separata e non eredita la prova.</text>
+    <text x="71" y="1277" class="body">Se la proiezione non supera il post-check: omessa, partial_success.</text>
+    <text x="770" y="1217" class="label" text-anchor="middle">SCADUTA</text>
+    <rect x="806" y="1170" width="266" height="108" rx="13" class="box reject"/>
+    <text x="825" y="1200" class="heading">Non adotta</text>
+    <text x="825" y="1227" class="small">Scadenza end-to-end raggiunta</text>
+    <text x="825" y="1250" class="small">prima della pubblicazione.</text>
+  </g>
+  <g>
+    <rect x="48" y="1320" width="1024" height="143" rx="13" class="box side"/>
+    <text x="71" y="1350" class="heading">Artefatti e limiti del flusso certificato</text>
+    <text x="71" y="1377" class="body note">run_result.json: verdetto, diagnostica e, se verificati, bound esatti. Il testimone compare solo se adottato.</text>
+    <text x="71" y="1401" class="body note">certificate.json può esistere anche senza adozione, se il bound è verificato ma insufficiente.</text>
+    <text x="71" y="1425" class="body note">Nessun reinserimento nel dominio, secondo solve o ripiego euristico.</text>
+    <text x="71" y="1449" class="body note">Il cap opzionale di certificazione copre generazione e verifica (avvio REPL incluso), non il solve.</text>
+  </g>
+</svg>

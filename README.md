@@ -220,13 +220,17 @@ default. Selezionare **Manuale** per emettere `--mis-chain-strength`. La scheda
 
 In **Portfolio MV**, con un solo round, **Riduzione** permette di richiedere
 una [certificazione Lean](docs/experiments/portfolio-mv.md#certificazione-lean)
-sul dominio o sulla soluzione. È disattivata per default; si attiva con una soglia
-positiva nelle unità dell'obiettivo (`--max-absolute-loss` da CLI). **Confronto**
-distingue la soglia richiesta e i limiti verificati dalla differenza osservata
-rispetto alla baseline. Il browser non esegue Lean; il verificatore locale
-precompilato serve solo per la prova.
-Per verificare la proposta senza reinserimenti scegliere `--uncertified-exclusion-policy fail`.
-Una prova sul dominio non certifica la soluzione numerica del solver.
+sul portafoglio pubblicato. È disattivata per default; si attiva con una soglia
+positiva nelle unità dell'obiettivo (`--max-absolute-loss` da CLI). Il portafoglio
+adottato è il testimone razionale verificato da Lean, anche se il solver lo ha
+trovato prima di raggiungere il proprio limite di tempo. Se la prova non basta,
+non c'è adozione né solve di ripiego. **Confronto** distingue il verdetto e i
+limiti verificati dalla differenza osservata rispetto alla baseline. Il browser
+non esegue Lean: serve il verificatore locale precompilato.
+Per poter certificare un candidato dopo il timeout del solver, lascia tempo
+prima della scadenza complessiva: ad esempio usa
+`--classical-time-limit-seconds 10 --max-end-to-end-runtime-seconds 60`.
+Il limite opzionale della certificazione non riserva tempo nel budget complessivo.
 
 In **Portfolio SR**, il tab **Riduzione** offre anche la policy opzionale
 **Clique di sostituibilità** (`--edge-mode substitution_cliques`). Cambia la
