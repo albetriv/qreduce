@@ -408,9 +408,11 @@ Lean. Nella UIX, aprire **02 · Riduzione**, attivare **Abilita certificazione
 matematica** e impostare la soglia. Con la casella disattivata il comando non
 include opzioni di certificazione.
 
-Preparare una volta la venv con il gruppo `experiments` e Lean 4.24.0 con `lake`
-nel PATH. Il run non esegue build o download. Per un build fidato alternativo,
-impostare `QREDUCE_LEAN_PROJECT` sulla directory assoluta del progetto Lean.
+Preparare la venv con il gruppo `experiments` e Lean 4.37.1 con `lake` nel
+PATH. Se si dispone già di un REPL compilato con Lean 4.24.0, ricompilarlo
+prima di usare la certificazione. Il run non esegue build o download. Per
+usare una build fidata alternativa, impostare `QREDUCE_LEAN_PROJECT` sulla
+directory assoluta del progetto Lean.
 
 ```powershell
 Push-Location lean

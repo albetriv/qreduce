@@ -10,7 +10,8 @@ from time import perf_counter
 
 from .bounds import check_time
 
-VERSION = "qreduce-mv/2 lean/4.24.0"
+LEAN_VERSION = "4.37.1"
+VERSION = f"qreduce-mv/2 lean/{LEAN_VERSION}"
 
 
 def _terminate(server):
@@ -116,8 +117,8 @@ class LeanSession:
             config = LeanREPLConfig(
                 local_repl_path=self.project, build_repl=False, lake_path=self.lake
             )
-            if config.lean_version != "v4.24.0":
-                raise OSError("Expected Lean 4.24.0 for the local REPL")
+            if config.lean_version != f"v{LEAN_VERSION}":
+                raise OSError(f"Expected Lean {LEAN_VERSION} for the local REPL")
             return SessionServer(config)
         except (ValueError, RuntimeError, AssertionError) as exc:
             raise OSError(f"Cannot start local LeanInteract session: {exc}") from exc

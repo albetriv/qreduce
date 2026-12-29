@@ -41,7 +41,7 @@ variable [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing 
 theorem mono (ids : List Nat) {f g : Vec R} (h : ∀ i ∈ ids, f i ≤ g i) :
     total ids f ≤ total ids g := by
   induction ids with
-  | nil => simp [total]; grind
+  | nil => simp [total]
   | cons i l ih =>
     have a := h i (by simp)
     have b := ih (fun j hj => h j (by simp [hj]))
