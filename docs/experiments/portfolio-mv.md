@@ -139,8 +139,8 @@ della modalità scelta:
 
 $$
 \begin{aligned}
-\texttt{correlation\_only}:\quad & |\rho_{ij}|\geq \tau_\rho,\\
-\texttt{near\_duplicate}:\quad & |\rho_{ij}|\geq \tau_\rho
+\texttt{correlation_only}:\quad & |\rho_{ij}|\geq \tau_\rho,\\
+\texttt{near_duplicate}:\quad & |\rho_{ij}|\geq \tau_\rho
 \quad\text{e}\quad d^\mu_{ij}\leq \tau_\mu
 \quad\text{e}\quad d^v_{ij}\leq \tau_v.
 \end{aligned}
